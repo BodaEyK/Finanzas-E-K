@@ -348,8 +348,12 @@ async function handleAddTx(e) {
   };
 
   try {
-    await API.addTransaccion(tx);
-    await loadData();
+    const res = await API.addTransaccion(tx);
+    // Actualización local (1 solo viaje al servidor): agrego la tx con el id
+    // que devuelve el backend, en vez de re-descargar todo.
+    const nuevaId = res.id || (res.transaccion && res.transaccion.id) || ('tx_' + Date.now());
+    AppState.transacciones.push({ ...tx, id: String(nuevaId) });
+    afterLocalChange();
     showToast('Transacción guardada correctamente', 'success');
     document.getElementById('formNuevaTx').reset();
     document.getElementById('txFecha').value = localDateString();
@@ -431,7 +435,7 @@ function openEditModal(id) {
     saveBtn.disabled = true;
     saveBtn.textContent = '⏳ Guardando…';
     try {
-      await API.updateTransaccion({
+      const datos = {
         id,
         fecha:       document.getElementById('editFecha').value,
         descripcion: document.getElementById('editDesc').value.trim(),
@@ -440,8 +444,12 @@ function openEditModal(id) {
         monto:       parseFloat(document.getElementById('editMonto').value),
         notas:       document.getElementById('editNotas').value.trim(),
         evento:      document.getElementById('editEvento').value.trim(),
-      });
-      await loadData();
+      };
+      await API.updateTransaccion(datos);
+      // Actualización local (1 solo viaje): reemplazo la tx en memoria
+      const idx = AppState.transacciones.findIndex(t => t.id === id);
+      if (idx !== -1) AppState.transacciones[idx] = { ...AppState.transacciones[idx], ...datos };
+      afterLocalChange();
       showToast('Transacción actualizada', 'success');
       closeModal();
       renderRegistro();
@@ -461,7 +469,9 @@ async function handleDeleteTx(id) {
 
   try {
     await API.deleteTransaccion(id);
-    await loadData();
+    // Actualización local (1 solo viaje): quito la tx de memoria
+    AppState.transacciones = AppState.transacciones.filter(t => t.id !== id);
+    afterLocalChange();
     showToast('Transacción eliminada', 'warning');
     renderRegistro();
   } catch (err) {

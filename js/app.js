@@ -278,6 +278,18 @@ async function loadData() {
   updateOfflineBanner();
 }
 
+/* Tras una escritura EXITOSA (alta/edición/borrado), refresca lo derivado
+   (sugerencias, eventos) y la caché SIN volver a descargar del backend.
+   Antes cada guardado hacía 3 viajes a GAS (escribir + 2 lecturas completas);
+   ahora hace solo 1, y ya no puede fingir "no se guardó" si una lectura falla. */
+function afterLocalChange() {
+  AppState.offline = false;
+  AppState.sugerencias = sugerenciasDescripcion(AppState.transacciones);
+  AppState.eventos     = agruparEventos(AppState.transacciones);
+  saveCache(AppState.transacciones, AppState.presupuesto);
+  updateOfflineBanner();
+}
+
 /* ============================================================
    SUGERENCIAS DE DESCRIPCIÓN (autocompletado)
    Junta las descripciones ya usadas y recuerda, de cada una, la categoría,
