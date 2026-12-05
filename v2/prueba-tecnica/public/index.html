@@ -45,6 +45,11 @@
     .una-col { display: flex; flex-direction: column; gap: 12px; }
     .usuario { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #CBD5E1; }
     .enlace { height: 36px; padding: 0 4px; background: none; color: #93C5FD; font-weight: 500; }
+    .campo-clave { position: relative; display: block; }
+    .campo-clave input { padding-right: 52px; }
+    .ver-clave { position: absolute; top: 1px; right: 1px; width: 48px; height: 44px; padding: 0; background: none;
+                 color: #94A3B8; display: flex; align-items: center; justify-content: center; border-radius: 10px; }
+    .ver-clave:hover, .ver-clave[aria-pressed="true"] { color: #E2E8F0; }
     #loginMsg:empty { display: none; }
     #loginMsg.error { color: #FCA5A5; }
   </style>

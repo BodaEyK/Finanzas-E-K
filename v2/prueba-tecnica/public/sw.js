@@ -1,6 +1,6 @@
 /* Service worker: guarda la página en el teléfono para abrirla sin señal.
    La API (/api/*) nunca se guarda en caché: los datos viven en IndexedDB. */
-const CACHE = 'fek-prueba-v4';
+const CACHE = 'fek-prueba-v5';
 const ARCHIVOS = ['/', '/index.html', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
