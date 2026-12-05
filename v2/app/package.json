@@ -1,0 +1,11 @@
+{
+  "name": "finanzas-ek",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8787",
+    "db:local": "wrangler d1 migrations apply finanzas-ek --local",
+    "db:remote": "wrangler d1 migrations apply finanzas-ek --remote",
+    "deploy": "node scripts/version.mjs && wrangler deploy"
+  }
+}

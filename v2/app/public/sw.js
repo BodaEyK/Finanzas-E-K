@@ -1,0 +1,70 @@
+/* ============================================================
+   Service worker: la app abre sin señal.
+   - Los archivos de la app se guardan al instalar (lista ARCHIVOS).
+   - Se sirven desde la caché (rápido) y la versión nueva se instala
+     en segundo plano; la app avisa "Hay una versión nueva".
+   - /api/* nunca se guarda: los datos viven en IndexedDB.
+   VERSION la actualiza scripts/version.mjs antes de cada publicación.
+   ============================================================ */
+
+const VERSION = '4067d67b3a';
+const CACHE = `finanzas-ek-${VERSION}`;
+const ARCHIVOS = [
+  '/',
+  '/manifest.webmanifest',
+  '/css/app.css',
+  '/img/icon-192.png',
+  '/img/icon-512.png',
+  '/js/main.js',
+  '/js/api.js',
+  '/js/calculos.js',
+  '/js/categorias.js',
+  '/js/db.js',
+  '/js/estado.js',
+  '/js/formato.js',
+  '/js/iconos.js',
+  '/js/sync.js',
+  '/js/ui.js',
+  '/js/vistas/entrar.js',
+  '/js/vistas/eventos.js',
+  '/js/vistas/inicio.js',
+  '/js/vistas/movimientos.js',
+  '/js/vistas/presupuesto.js',
+  '/js/vistas/registro.js',
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })))));
+});
+
+self.addEventListener('message', e => {
+  if (e.data === 'activar') self.skipWaiting();
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('finanzas-ek-') && k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+
+  // Navegación (abrir la app o cualquier #/ruta): siempre la página guardada.
+  // Una respuesta que vino de una redirección no se puede usar para navegar,
+  // así que se copia en una respuesta nueva.
+  if (req.mode === 'navigate') {
+    e.respondWith(caches.match('/').then(r => r || fetch('/')).then(limpiar));
+    return;
+  }
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then(r => r || fetch(req)));
+});
+
+function limpiar(res) {
+  if (!res || !res.redirected) return res;
+  return res.blob().then(b => new Response(b, { status: res.status, statusText: res.statusText, headers: res.headers }));
+}

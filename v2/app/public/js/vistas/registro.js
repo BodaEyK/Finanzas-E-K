@@ -1,0 +1,234 @@
+/* ============================================================
+   Registro rápido (hoja inferior) — crear y editar movimientos
+   Pensado para una mano: tipo → descripción (con sugerencias) →
+   monto → categoría. Fecha, evento y notas son opcionales.
+   ============================================================ */
+
+import { estado, guardarTransaccion, borrarTransaccion, restaurarTransaccion, nombreDe } from '../estado.js';
+import { categoriasDe } from '../categorias.js';
+import { sugerenciasDescripcion, categoriasFrecuentes, agruparEventos } from '../calculos.js';
+import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, fechaCorta } from '../formato.js';
+import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { icono } from '../iconos.js';
+
+const CHIPS_VISIBLES = 6;
+
+export function abrirRegistro(existente = null) {
+  const editando = !!existente;
+  const f = {
+    id: existente?.id || null,
+    tipo: existente?.tipo || 'Gasto',
+    descripcion: existente?.descripcion || '',
+    monto: existente ? centimosATexto(existente.monto_cent) : '',
+    categoria: existente?.categoria || null,
+    fecha: existente?.fecha || hoyISO(),
+    evento: existente?.evento || '',
+    notas: existente?.notas || '',
+    todasCats: false,
+    mostrarEvento: !!existente?.evento,
+    mostrarNotas: !!existente?.notas,
+  };
+
+  const sugerencias = sugerenciasDescripcion(estado.transacciones);
+  const eventos = agruparEventos(estado.transacciones).map(e => e.nombre);
+
+  const autor = editando && existente.creado_por
+    ? `<p class="ayuda">Registrado por ${esc(nombreDe(existente.creado_por))}${existente.modificado_por && existente.modificado_por !== existente.creado_por ? ` · editado por ${esc(nombreDe(existente.modificado_por))}` : ''}</p>`
+    : '';
+
+  abrirHoja({
+    titulo: editando ? 'Editar movimiento' : 'Nuevo movimiento',
+    cuerpo: `
+      <form id="fReg" novalidate autocomplete="off">
+        <div class="segmento tipo" role="radiogroup" aria-label="Tipo de movimiento">
+          <button type="button" role="radio" data-valor="Gasto">Gasto</button>
+          <button type="button" role="radio" data-valor="Ingreso">Ingreso</button>
+        </div>
+
+        <div class="campo">
+          <label for="rDesc">Descripción</label>
+          <input id="rDesc" class="entrada" maxlength="120" enterkeyhint="next" placeholder="Ej: Supermercado, Sueldo, Pasaje" value="${esc(f.descripcion)}" aria-describedby="eDesc" />
+          <div id="rSug" class="sugerencias" hidden></div>
+          <div id="eDesc" class="error-campo" aria-live="polite"></div>
+        </div>
+
+        <div class="campo">
+          <label for="rMonto">Monto</label>
+          <div class="monto-grande">
+            <span aria-hidden="true">S/</span>
+            <input id="rMonto" inputmode="decimal" enterkeyhint="done" placeholder="0.00" value="${esc(f.monto)}" aria-describedby="eMonto" />
+          </div>
+          <div id="eMonto" class="error-campo" aria-live="polite"></div>
+        </div>
+
+        <fieldset class="campo" style="border:0;padding:0;margin:0">
+          <legend class="etiqueta" style="margin-bottom:8px">Categoría</legend>
+          <div id="rCats" class="chips" role="radiogroup" aria-describedby="eCat"></div>
+          <div id="eCat" class="error-campo" aria-live="polite"></div>
+        </fieldset>
+
+        <div class="chips">
+          <label class="chip" style="position:relative;cursor:pointer">
+            ${icono.calendario(18)}<span id="rFechaTxt">${esc(fechaBoton(f.fecha))}</span>
+            <input id="rFecha" type="date" value="${f.fecha}" max="2100-12-31" aria-label="Fecha"
+              style="position:absolute;inset:0;opacity:0;width:100%;cursor:pointer" />
+          </label>
+          <button type="button" class="chip" id="rBtnEvento" aria-expanded="${f.mostrarEvento}">${icono.etiqueta(18)}Evento</button>
+          <button type="button" class="chip" id="rBtnNotas" aria-expanded="${f.mostrarNotas}">${icono.nota(18)}Notas</button>
+        </div>
+
+        <div class="campo" id="rEventoCampo" ${f.mostrarEvento ? '' : 'hidden'}>
+          <label for="rEvento">Evento <span class="ayuda">(viaje, cumpleaños, mudanza…)</span></label>
+          <input id="rEvento" class="entrada" maxlength="60" list="rEventos" value="${esc(f.evento)}" placeholder="Ej: Viaje a Cusco" />
+          <datalist id="rEventos">${eventos.map(e => `<option value="${esc(e)}"></option>`).join('')}</datalist>
+        </div>
+
+        <div class="campo" id="rNotasCampo" ${f.mostrarNotas ? '' : 'hidden'}>
+          <label for="rNotas">Notas</label>
+          <textarea id="rNotas" class="entrada" maxlength="500" rows="3">${esc(f.notas)}</textarea>
+        </div>
+        ${autor}
+      </form>`,
+    pie: `
+      <button type="submit" form="fReg" class="btn btn-primario btn-bloque" id="rGuardar">${editando ? 'Guardar cambios' : 'Guardar'}</button>
+      ${editando
+        ? `<button type="button" class="btn btn-peligro btn-bloque" id="rBorrar">${icono.basura(18)}Eliminar movimiento</button>`
+        : '<p class="ayuda">Se guarda en el teléfono al instante y se sincroniza solo.</p>'}`,
+    alMontar: hoja => montar(hoja, f, existente, sugerencias),
+  });
+}
+
+function montar(hoja, f, existente, sugerencias) {
+  const $ = sel => hoja.querySelector(sel);
+  const form = $('#fReg');
+  const inDesc = $('#rDesc'), inMonto = $('#rMonto'), inFecha = $('#rFecha');
+  const cajaSug = $('#rSug'), cajaCats = $('#rCats');
+
+  /* --- Tipo --- */
+  const pintarTipo = () => {
+    hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.valor === f.tipo)));
+  };
+  hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.addEventListener('click', () => {
+    if (f.tipo === b.dataset.valor) return;
+    f.tipo = b.dataset.valor;
+    if (f.categoria && !categoriasDe(f.tipo).includes(f.categoria)) f.categoria = null;
+    pintarTipo(); pintarCats();
+  }));
+
+  /* --- Categorías: las más usadas primero --- */
+  function pintarCats() {
+    const todas = categoriasFrecuentes(estado.transacciones, f.tipo, categoriasDe(f.tipo));
+    let visibles = f.todasCats ? todas : todas.slice(0, CHIPS_VISIBLES);
+    if (f.categoria && !visibles.includes(f.categoria)) visibles = [f.categoria, ...visibles.slice(0, CHIPS_VISIBLES - 1)];
+    cajaCats.innerHTML = visibles.map(c =>
+      `<button type="button" class="chip" role="radio" aria-checked="${c === f.categoria}" data-cat="${esc(c)}">${esc(c)}</button>`
+    ).join('') + (todas.length > visibles.length
+      ? `<button type="button" class="chip" data-todas>Todas…</button>` : '');
+  }
+  cajaCats.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-todas')) { f.todasCats = true; pintarCats(); return; }
+    f.categoria = b.dataset.cat;
+    $('#eCat').textContent = '';
+    pintarCats();
+  });
+
+  /* --- Sugerencias de descripción --- */
+  function pintarSug() {
+    const q = normalizar(inDesc.value);
+    if (q.length < 2) { cajaSug.hidden = true; return; }
+    const lista = sugerencias
+      .filter(s => normalizar(s.descripcion).includes(q) && normalizar(s.descripcion) !== q)
+      .slice(0, 4);
+    if (!lista.length) { cajaSug.hidden = true; return; }
+    cajaSug.innerHTML = lista.map((s, i) => `
+      <button type="button" data-i="${i}">
+        <span class="s1">${esc(s.descripcion)}</span>
+        <span class="s2">${esc(s.categoria)} · último ${esc(soles(s.ultimo))} · ${s.veces}×</span>
+      </button>`).join('');
+    cajaSug._lista = lista;
+    cajaSug.hidden = false;
+  }
+  inDesc.addEventListener('input', () => { $('#eDesc').textContent = ''; pintarSug(); });
+  inDesc.addEventListener('blur', () => setTimeout(() => { cajaSug.hidden = true; }, 150));
+  cajaSug.addEventListener('pointerdown', e => e.preventDefault()); // no perder el foco al tocar
+  cajaSug.addEventListener('click', e => {
+    const b = e.target.closest('button[data-i]');
+    if (!b) return;
+    const s = cajaSug._lista[Number(b.dataset.i)];
+    inDesc.value = s.descripcion;
+    f.tipo = s.tipo; f.categoria = s.categoria;
+    pintarTipo(); pintarCats();
+    cajaSug.hidden = true;
+    if (!inMonto.value) inMonto.placeholder = centimosATexto(s.ultimo);
+    inMonto.focus();
+  });
+  inDesc.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inMonto.focus(); } });
+
+  /* --- Monto: si lo dejan vacío con una sugerencia, se usa el último monto --- */
+  inMonto.addEventListener('input', () => { $('#eMonto').textContent = ''; inMonto.removeAttribute('aria-invalid'); });
+
+  /* --- Fecha --- */
+  inFecha.addEventListener('change', () => {
+    if (inFecha.value) { f.fecha = inFecha.value; $('#rFechaTxt').textContent = fechaBoton(f.fecha); }
+  });
+
+  /* --- Evento y notas (se despliegan) --- */
+  const desplegar = (btn, campo, input) => btn.addEventListener('click', () => {
+    const abrir = campo.hidden;
+    campo.hidden = !abrir;
+    btn.setAttribute('aria-expanded', String(abrir));
+    if (abrir) input.focus();
+  });
+  desplegar($('#rBtnEvento'), $('#rEventoCampo'), $('#rEvento'));
+  desplegar($('#rBtnNotas'), $('#rNotasCampo'), $('#rNotas'));
+
+  /* --- Guardar --- */
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const descripcion = inDesc.value.trim();
+    let monto = aCentimos(inMonto.value);
+    if (monto === null && !inMonto.value.trim() && inMonto.placeholder !== '0.00') monto = aCentimos(inMonto.placeholder);
+
+    let primerError = null;
+    const marcar = (input, caja, msg) => {
+      caja.textContent = msg;
+      if (input) input.setAttribute('aria-invalid', 'true');
+      primerError = primerError || input || caja;
+    };
+    if (!descripcion) marcar(inDesc, $('#eDesc'), 'Escribe una descripción');
+    if (monto === null || monto <= 0) marcar(inMonto, $('#eMonto'), 'Escribe un monto mayor a 0 (ej: 12.50)');
+    if (!f.categoria) marcar(null, $('#eCat'), 'Elige una categoría');
+    if (primerError) { (primerError.focus ? primerError : cajaCats).scrollIntoView({ block: 'center', behavior: 'smooth' }); primerError.focus?.(); return; }
+
+    const btn = $('#rGuardar');
+    btn.disabled = true;
+    try {
+      const fila = await guardarTransaccion({
+        id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha,
+        evento: $('#rEventoCampo').hidden ? '' : $('#rEvento').value,
+        notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,
+      });
+      cerrarHojaYVolver();
+      const cuando = fila.fecha === hoyISO() ? '' : ` (${fechaCorta(fila.fecha)})`;
+      aviso(f.id ? 'Cambios guardados' : `${fila.tipo} de ${soles(fila.monto_cent)} guardado${cuando}`);
+    } catch (err) {
+      console.error(err);
+      aviso('No se pudo guardar. Inténtalo de nuevo.');
+      btn.disabled = false;
+    }
+  });
+
+  /* --- Eliminar (con deshacer) --- */
+  const btnBorrar = $('#rBorrar');
+  if (btnBorrar) btnBorrar.addEventListener('click', async () => {
+    const borrada = await borrarTransaccion(existente.id);
+    cerrarHojaYVolver();
+    if (borrada) aviso('Movimiento eliminado', { accion: 'Deshacer', alAccion: () => restaurarTransaccion(borrada), ms: 6000 });
+  });
+
+  pintarTipo();
+  pintarCats();
+  if (!existente) setTimeout(() => inDesc.focus(), 280);
+}

@@ -1,0 +1,266 @@
+/* ============================================================
+   FINANZAS E&K v2 — Arranque, navegación y marco de la app
+   ============================================================ */
+
+import { estado, alCambiar, avisar, cargarLocal, trasGuardar } from './estado.js';
+import { leerMeta, guardarMeta, leerTodo, borrarTodo } from './db.js';
+import { api, postJSON, alPerderSesion } from './api.js';
+import { sincronizar, iniciarSincronizacion } from './sync.js';
+import { nombreMes, sumarMeses, mesActual, esc } from './formato.js';
+import { icono } from './iconos.js';
+import { abrirHoja, cerrarHojaYVolver, aviso, hayHojaAbierta } from './ui.js';
+import { vistaEntrar } from './vistas/entrar.js';
+import { vistaInicio } from './vistas/inicio.js';
+import { vistaMovimientos } from './vistas/movimientos.js';
+import { vistaPresupuesto } from './vistas/presupuesto.js';
+import { vistaEventos } from './vistas/eventos.js';
+import { abrirRegistro } from './vistas/registro.js';
+
+const RUTAS = {
+  inicio:      { titulo: 'Inicio',      icono: icono.inicio,      vista: vistaInicio,      mes: true },
+  movimientos: { titulo: 'Movimientos', icono: icono.lista,       vista: vistaMovimientos, mes: true },
+  eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false },
+  presupuesto: { titulo: 'Presupuesto', icono: icono.presupuesto, vista: vistaPresupuesto, mes: true },
+};
+
+const raiz = document.getElementById('app');
+let rutaActual = null;
+
+const rutaDeHash = () => {
+  const r = location.hash.replace(/^#\/?/, '').split('?')[0];
+  return RUTAS[r] ? r : 'inicio';
+};
+
+/* ---------- Marco ---------- */
+function montarMarco() {
+  raiz.innerHTML = `
+    <div class="app">
+      <header class="topbar">
+        <div class="topbar-in">
+          <div class="topbar-titulo" id="titulo"></div>
+          <div style="display:flex;align-items:center;gap:4px">
+            <button type="button" id="estadoSync" class="estado" aria-live="polite"></button>
+            <button type="button" id="btnCuenta" class="btn-icono" aria-label="Mi cuenta"></button>
+          </div>
+        </div>
+      </header>
+      <div id="bannerOff" class="aviso warn" style="margin:12px 16px 0;max-width:608px;align-self:center;width:calc(100% - 32px)" hidden role="status"></div>
+      <main id="vista" class="vista" tabindex="-1"></main>
+      <button type="button" class="fab" id="fab" aria-label="Nuevo movimiento">${icono.mas(26)}</button>
+      <nav class="nav" aria-label="Secciones">
+        <div class="nav-in">
+          ${Object.entries(RUTAS).map(([id, r]) => `<a href="#/${id}" data-ruta="${id}">${r.icono(22)}<span>${r.titulo}</span></a>`).join('')}
+        </div>
+      </nav>
+    </div>`;
+
+  document.getElementById('fab').addEventListener('click', () => abrirRegistro());
+  document.getElementById('estadoSync').addEventListener('click', () => sincronizar());
+  document.getElementById('btnCuenta').addEventListener('click', abrirCuenta);
+  document.getElementById('titulo').addEventListener('click', e => {
+    const b = e.target.closest('[data-mes]');
+    if (!b) return;
+    estado.mes = b.dataset.mes === 'hoy' ? mesActual() : sumarMeses(estado.mes, Number(b.dataset.mes));
+    avisar();
+  });
+}
+
+function pintarMarco() {
+  const r = RUTAS[rutaActual];
+  const titulo = document.getElementById('titulo');
+  if (r.mes) {
+    const esHoy = estado.mes === mesActual();
+    titulo.innerHTML = `
+      <div class="mes-nav">
+        <button type="button" class="btn-icono" data-mes="-1" aria-label="Mes anterior">${icono.izq(20)}</button>
+        <h1 class="mes" ${esHoy ? '' : 'role="button" tabindex="0" data-mes="hoy" title="Volver al mes actual"'}>${esc(nombreMes(estado.mes))}</h1>
+        <button type="button" class="btn-icono" data-mes="1" aria-label="Mes siguiente">${icono.der(20)}</button>
+      </div>`;
+  } else {
+    titulo.innerHTML = `<h1 style="padding-left:4px">${esc(r.titulo)}</h1>`;
+  }
+  document.querySelectorAll('[data-ruta]').forEach(a => {
+    if (a.dataset.ruta === rutaActual) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+
+  const inicial = (estado.usuario?.nombre || '?').trim().charAt(0).toUpperCase();
+  document.getElementById('btnCuenta').innerHTML =
+    `<span style="width:32px;height:32px;border-radius:50%;background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:var(--text)">${esc(inicial)}</span>`;
+
+  pintarSync();
+}
+
+function pintarSync() {
+  const el = document.getElementById('estadoSync');
+  if (!el) return;
+  const n = estado.pendientes.size;
+  const modo = estado.sync.modo;
+  let clase = 'estado ok', texto = 'Al día';
+  if (!navigator.onLine || modo === 'off') { clase = 'estado pend'; texto = n ? `Sin señal · ${n}` : 'Sin señal'; }
+  else if (modo === 'sync') { clase = 'estado sync'; texto = 'Sincronizando'; }
+  else if (modo === 'err') { clase = 'estado err'; texto = 'Reintentar'; }
+  else if (n) { clase = 'estado pend'; texto = `${n} por enviar`; }
+  el.className = clase;
+  el.textContent = texto;
+  el.setAttribute('aria-label', `Estado: ${texto}. Toca para sincronizar.`);
+
+  const banner = document.getElementById('bannerOff');
+  const sinSenal = !navigator.onLine || modo === 'off';
+  banner.hidden = !sinSenal;
+  if (sinSenal) banner.innerHTML = n
+    ? `<strong>Sin conexión.</strong> ${n} cambio${n > 1 ? 's están guardados' : ' está guardado'} en el teléfono y se enviará${n > 1 ? 'n' : ''} solo${n > 1 ? 's' : ''} al volver la señal.`
+    : '<strong>Sin conexión.</strong> Puedes seguir registrando; se enviará al volver la señal.';
+}
+
+function pintarVista() {
+  if (!estado.usuario) return;
+  const nueva = rutaDeHash();
+  const vista = document.getElementById('vista');
+  if (nueva !== rutaActual) {
+    rutaActual = nueva;
+    vista.innerHTML = '';
+    window.scrollTo(0, 0);
+  }
+  pintarMarco();
+  RUTAS[rutaActual].vista(vista);
+}
+
+/* ---------- Cuenta ---------- */
+function abrirCuenta() {
+  const u = estado.usuario;
+  const ultima = estado.sync.ultima ? new Date(estado.sync.ultima).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' }) : 'todavía no';
+  abrirHoja({
+    titulo: 'Mi cuenta',
+    cuerpo: `
+      <div>
+        <div style="font-size:17px;font-weight:650">${esc(u.nombre)}</div>
+        <div class="ayuda">${esc(u.email)}</div>
+      </div>
+      <div class="lista">
+        <div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Última sincronización</span><span class="meta" style="display:block">${esc(ultima)}</span></span></div>
+        <div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Cambios por enviar</span><span class="meta" style="display:block">${estado.pendientes.size || 'Ninguno'}</span></span></div>
+        ${estado.miembros.length ? `<div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Familia</span><span class="meta" style="display:block">${estado.miembros.map(m => esc(m.nombre)).join(' y ')}</span></span></div>` : ''}
+      </div>
+      <p id="cMsg" class="ayuda" aria-live="polite"></p>`,
+    pie: `
+      <button type="button" class="btn btn-secundario btn-bloque" id="cSync">Sincronizar ahora</button>
+      <button type="button" class="btn btn-peligro btn-bloque" id="cSalir">${icono.salir(18)}Cerrar sesión</button>`,
+    alMontar: hoja => {
+      hoja.querySelector('#cSync').addEventListener('click', async () => {
+        await sincronizar();
+        hoja.querySelector('#cMsg').textContent = estado.sync.modo === 'ok' ? 'Todo está al día.' : 'No se pudo sincronizar. Revisa tu conexión.';
+      });
+      hoja.querySelector('#cSalir').addEventListener('click', async () => {
+        await sincronizar();
+        const pend = await leerTodo('pendientes');
+        if (pend.length) {
+          hoja.querySelector('#cMsg').textContent = `Tienes ${pend.length} cambio(s) sin enviar. Conéctate a internet antes de cerrar sesión para no perderlos.`;
+          return;
+        }
+        try { await postJSON('/api/logout', {}); } catch { /* igual se limpia lo local */ }
+        cerrarHojaYVolver();
+        await salirLocal();
+      });
+    },
+  });
+}
+
+/* ---------- Sesión ---------- */
+async function salirLocal() {
+  await borrarTodo();
+  estado.usuario = null;
+  estado.transacciones = [];
+  estado.presupuestos = [];
+  estado.pendientes = new Set();
+  rutaActual = null;
+  mostrarEntrar();
+}
+
+function mostrarEntrar() {
+  vistaEntrar(raiz, async u => {
+    // Si entra otra persona en este teléfono, se empieza limpio
+    const anterior = await leerMeta('usuario');
+    if (anterior && anterior.email !== u.email) await borrarTodo();
+    await iniciarApp(u);
+  });
+}
+
+async function iniciarApp(u) {
+  estado.usuario = { email: u.email, nombre: u.nombre };
+  if (u.miembros) estado.miembros = u.miembros;
+  await guardarMeta('usuario', estado.usuario);
+  if (u.miembros) await guardarMeta('miembros', u.miembros);
+  montarMarco();
+  await cargarLocal();
+  // Acceso directo "Nuevo movimiento" (mantener pulsado el ícono de la app)
+  if (/[?&]nuevo=1/.test(location.hash)) {
+    history.replaceState(null, '', '#/inicio');
+    pintarVista();
+    abrirRegistro();
+  } else {
+    pintarVista();
+  }
+  iniciarSincronizacion();
+  // Datos frescos del usuario y la familia (sin bloquear el arranque)
+  if (navigator.onLine) api('/api/yo').then(async yo => {
+    estado.usuario = { email: yo.email, nombre: yo.nombre };
+    estado.miembros = yo.miembros || [];
+    await guardarMeta('usuario', estado.usuario);
+    await guardarMeta('miembros', estado.miembros);
+    avisar();
+  }).catch(() => {});
+}
+
+// Si el servidor dice que la sesión ya no vale, se pide entrar de nuevo.
+// Los datos y pendientes del teléfono se conservan (se envían al volver a entrar).
+alPerderSesion(() => {
+  if (!estado.usuario) return;
+  estado.usuario = null;
+  rutaActual = null;
+  guardarMeta('usuario', null).catch(() => {});
+  if (hayHojaAbierta()) cerrarHojaYVolver();
+  mostrarEntrar();
+  aviso('Tu sesión venció. Vuelve a entrar; tus datos siguen en el teléfono.', { ms: 7000 });
+});
+
+alCambiar(() => { if (estado.usuario) pintarVista(); });
+trasGuardar(() => sincronizar());
+window.addEventListener('hashchange', () => { if (estado.usuario) pintarVista(); });
+window.addEventListener('online', pintarSync);
+window.addEventListener('offline', pintarSync);
+
+/* ---------- Actualizaciones de la app ---------- */
+function registrarSW() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('/sw.js').then(reg => {
+    const ofrecer = w => aviso('Hay una versión nueva de la app', {
+      accion: 'Actualizar', ms: 15000, alAccion: () => w.postMessage('activar'),
+    });
+    if (reg.waiting && navigator.serviceWorker.controller) ofrecer(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w && w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) ofrecer(w);
+      });
+    });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(err => console.warn('SW:', err));
+  let recargando = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recargando) return;
+    recargando = true;
+    location.reload();
+  });
+}
+
+/* ---------- Arranque ---------- */
+(async () => {
+  registrarSW();
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  // Se abre con lo que hay en el teléfono (funciona sin señal);
+  // el servidor confirma la sesión en la primera sincronización.
+  const u = await leerMeta('usuario').catch(() => null);
+  const miembros = await leerMeta('miembros').catch(() => null);
+  if (u) await iniciarApp({ ...u, miembros: miembros || [] });
+  else mostrarEntrar();
+})();
