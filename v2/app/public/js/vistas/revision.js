@@ -1,0 +1,231 @@
+/* ============================================================
+   Revisar boleta: lo que leyó la IA, corregible antes de guardar.
+   · Cabecera con tienda, comprobante, fecha y total (+ cruce con el QR).
+   · Productos: los dudosos se marcan y hay que confirmarlos.
+   · Al guardar: un gasto por categoría + productos al catálogo.
+   ============================================================ */
+
+import { estado, guardarBoleta, avisar } from '../estado.js';
+import { CATEGORIAS_GASTO } from '../categorias.js';
+import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, cantidadTexto } from '../formato.js';
+import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { icono } from '../iconos.js';
+
+const UNIDADES = [['u', 'Unidades'], ['kg', 'Kilos'], ['l', 'Litros']];
+
+export function abrirRevision(leida, qr, previo = null) {
+  const b = previo || {
+    tienda: leida.tienda,
+    ruc: leida.ruc || qr?.ruc || '',
+    comprobante: leida.comprobante || qr?.comprobante || '',
+    fecha: leida.fecha || qr?.fecha || hoyISO(),
+    total_cent: leida.total_cent || qr?.total_cent || 0,
+    items: leida.items.map(it => ({ ...it })),
+  };
+  let guardada = false;
+  let hoja;
+
+  const productoPorNombre = nombre => estado.productos.find(p => normalizar(p.nombre) === normalizar(nombre));
+  const esNuevo = it => !it.producto_id && !productoPorNombre(it.nombre);
+  const suma = () => b.items.reduce((s, it) => s + it.total_cent, 0);
+  const qrCuadra = () => !!qr && qr.total_cent === b.total_cent && (!qr.fecha || qr.fecha === b.fecha);
+  const porCategoria = () => {
+    const m = new Map();
+    for (const it of b.items) m.set(it.categoria, (m.get(it.categoria) || 0) + it.total_cent);
+    return [...m.entries()].filter(([, c]) => c > 0).sort((x, y) => y[1] - x[1]);
+  };
+
+  /* ---------- Lista ---------- */
+  function vistaLista() {
+    hoja.querySelector('#hoja-titulo').textContent = 'Revisar boleta';
+    const dudosos = b.items.filter(it => it.dudoso).length;
+    const dif = suma() - b.total_cent;
+    const reparto = porCategoria();
+
+    let lineaQr = '';
+    if (qr) {
+      lineaQr = qrCuadra()
+        ? `<div class="linea-ok">${icono.check(14)}<span>Total y fecha coinciden con el QR de SUNAT</span></div>`
+        : `<div class="linea-warn">${icono.alerta(14)}<span>El QR dice ${qr.total_cent !== null ? soles(qr.total_cent) : '—'}${qr.fecha ? ` del ${esc(fechaBoton(qr.fecha))}` : ''}. Revisa el total y la fecha.</span></div>`;
+    }
+
+    cuerpo(`
+      <section class="card boleta-cab">
+        <button type="button" class="boleta-cab-btn" data-cab aria-label="Corregir datos de la boleta">
+          <span class="izq">
+            <span class="tienda">${esc(b.tienda)}</span>
+            <span class="meta">${b.comprobante ? `Boleta ${esc(b.comprobante)} · ` : ''}${esc(fechaBoton(b.fecha))}</span>
+          </span>
+          <span class="total">${soles(b.total_cent)}</span>
+        </button>
+        ${lineaQr}
+      </section>
+      ${b.items.length && dif !== 0 ? `<div class="aviso warn">Los productos suman <strong>${soles(suma())}</strong> y el total de la boleta es <strong>${soles(b.total_cent)}</strong>. Se registrará lo que suman los productos; corrige el que esté mal.</div>` : ''}
+      <div class="fila-info"><span>${b.items.length} producto${b.items.length === 1 ? '' : 's'}</span><span>Toca uno para corregirlo</span></div>
+      <section class="lista" aria-label="Productos de la boleta">
+        ${b.items.map((it, i) => `
+          <button type="button" class="item${it.dudoso ? ' dudoso' : ''}" data-item="${i}">
+            <span class="izq">
+              <span class="nombre">${it.dudoso ? '¿' : ''}${esc(it.nombre)}${it.dudoso ? '?' : ''}${esNuevo(it) ? '<span class="insignia">Nuevo</span>' : ''}</span>
+              <span class="texto">${esc(it.texto || 'Agregado a mano')}${it.categoria !== 'Alimentación' ? ` · ${esc(it.categoria)}` : ''}</span>
+            </span>
+            <span class="der">
+              <span class="monto">${soles(it.total_cent)}</span>
+              <span class="detalle">${it.dudoso ? 'Confirmar' : `${esc(cantidadTexto(it.cantidad, it.unidad))} × ${soles(it.precio_cent)}`}</span>
+            </span>
+          </button>`).join('') || '<p class="ayuda" style="padding:16px">No hay productos. Agrega al menos uno.</p>'}
+      </section>
+      <button type="button" class="btn-texto" data-agregar style="align-self:flex-start">${icono.mas(18)} Agregar un producto que falta</button>`);
+
+    pie(`
+      ${reparto.length ? `<div class="ayuda" style="text-align:left">Se registrará como ${reparto.length} gasto${reparto.length > 1 ? 's' : ''}:</div>
+      <div class="reparto">${reparto.map(([c, cent]) => `<span><span>${esc(c)}</span><strong>${soles(cent)}</strong></span>`).join('')}</div>` : ''}
+      <button type="button" class="btn btn-primario btn-bloque" id="vGuardar" ${dudosos || !b.items.length ? 'disabled' : ''}>
+        ${dudosos ? `Confirma ${dudosos} producto${dudosos > 1 ? 's' : ''} marcado${dudosos > 1 ? 's' : ''}` : 'Guardar boleta'}</button>`);
+
+    hoja.querySelector('[data-cab]').addEventListener('click', vistaCabecera);
+    hoja.querySelector('[data-agregar]').addEventListener('click', () => vistaItem(-1));
+    hoja.querySelectorAll('[data-item]').forEach(x => x.addEventListener('click', () => vistaItem(Number(x.dataset.item))));
+    hoja.querySelector('#vGuardar').addEventListener('click', guardar);
+  }
+
+  /* ---------- Editar un producto ---------- */
+  function vistaItem(i) {
+    const nuevo = i < 0;
+    const it = nuevo
+      ? { texto: '', nombre: '', producto_id: '', cantidad: 1, unidad: 'u', precio_cent: 0, total_cent: 0, categoria: 'Alimentación', dudoso: false }
+      : b.items[i];
+    let unidad = it.unidad;
+    hoja.querySelector('#hoja-titulo').textContent = nuevo ? 'Agregar producto' : 'Producto';
+    cuerpo(`
+      <form id="fItem" novalidate autocomplete="off">
+        <div class="campo">
+          <label for="iNombre">Nombre</label>
+          <input id="iNombre" class="entrada" maxlength="80" list="iProductos" value="${esc(it.nombre)}" placeholder="Ej: Leche evaporada 400 g" />
+          <datalist id="iProductos">${estado.productos.map(p => `<option value="${esc(p.nombre)}"></option>`).join('')}</datalist>
+          ${it.texto ? `<p class="ayuda">En la boleta dice <code class="codigo">${esc(it.texto)}</code></p>` : ''}
+        </div>
+        <div class="campo">
+          <label for="iCat">Categoría</label>
+          <select id="iCat" class="entrada">${CATEGORIAS_GASTO.map(c => `<option ${c === it.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        </div>
+        <div class="dos-col">
+          <div class="campo">
+            <label for="iCant">Cantidad</label>
+            <input id="iCant" class="entrada" inputmode="decimal" value="${esc(String(it.cantidad))}" />
+          </div>
+          <div class="campo">
+            <span class="etiqueta">Se mide en</span>
+            <div class="segmento" role="radiogroup" aria-label="Unidad" id="iUni">
+              ${UNIDADES.map(([u, n]) => `<button type="button" role="radio" data-u="${u}" aria-label="${n}">${u === 'u' ? 'Unid.' : u}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="campo">
+          <label for="iTotal">Total pagado por este producto</label>
+          <div class="monto-grande"><span aria-hidden="true">S/</span><input id="iTotal" inputmode="decimal" value="${it.total_cent ? centimosATexto(it.total_cent) : ''}" placeholder="0.00" /></div>
+        </div>
+        <div id="iErr" class="error-campo" aria-live="polite"></div>
+      </form>`);
+    pie(`
+      <button type="submit" form="fItem" class="btn btn-primario btn-bloque">${it.dudoso ? 'Confirmar' : 'Listo'}</button>
+      ${nuevo ? '' : `<button type="button" class="btn btn-peligro btn-bloque" id="iQuitar">${icono.basura(18)}Quitar de la boleta</button>`}
+      <button type="button" class="btn-texto" id="iVolver">Volver sin cambiar</button>`);
+
+    const pintarUni = () => hoja.querySelectorAll('#iUni button').forEach(x => x.setAttribute('aria-checked', String(x.dataset.u === unidad)));
+    hoja.querySelectorAll('#iUni button').forEach(x => x.addEventListener('click', () => { unidad = x.dataset.u; pintarUni(); }));
+    pintarUni();
+
+    hoja.querySelector('#iVolver').addEventListener('click', vistaLista);
+    hoja.querySelector('#iQuitar')?.addEventListener('click', () => { b.items.splice(i, 1); vistaLista(); });
+    hoja.querySelector('#fItem').addEventListener('submit', e => {
+      e.preventDefault();
+      const nombre = hoja.querySelector('#iNombre').value.trim().replace(/\s+/g, ' ');
+      const cantidad = Number.parseFloat(hoja.querySelector('#iCant').value.replace(',', '.'));
+      const total = aCentimos(hoja.querySelector('#iTotal').value);
+      const err = hoja.querySelector('#iErr');
+      if (!nombre) { err.textContent = 'Escribe el nombre del producto'; return; }
+      if (!(cantidad > 0) || cantidad > 10000) { err.textContent = 'Escribe una cantidad válida (ej: 1, 3 o 1.25)'; return; }
+      if (!total) { err.textContent = 'Escribe el total pagado (ej: 12.60)'; return; }
+
+      // Si cambió el nombre, se vuelve a buscar en el catálogo
+      const previo = it.producto_id && estado.productos.find(p => p.id === it.producto_id);
+      let producto_id = it.producto_id;
+      if (!previo || normalizar(previo.nombre) !== normalizar(nombre)) producto_id = productoPorNombre(nombre)?.id || '';
+
+      const listo = {
+        ...it, nombre, producto_id, unidad,
+        cantidad: Math.round(cantidad * 1000) / 1000,
+        total_cent: total, precio_cent: Math.round(total / cantidad),
+        categoria: hoja.querySelector('#iCat').value, dudoso: false,
+      };
+      if (nuevo) b.items.push(listo); else b.items[i] = listo;
+      vistaLista();
+    });
+    if (nuevo) setTimeout(() => hoja.querySelector('#iNombre').focus(), 50);
+  }
+
+  /* ---------- Editar cabecera ---------- */
+  function vistaCabecera() {
+    hoja.querySelector('#hoja-titulo').textContent = 'Datos de la boleta';
+    cuerpo(`
+      <form id="fCab" novalidate autocomplete="off">
+        <div class="campo"><label for="cTienda">Tienda</label>
+          <input id="cTienda" class="entrada" maxlength="80" value="${esc(b.tienda)}" /></div>
+        <div class="dos-col">
+          <div class="campo"><label for="cFecha">Fecha</label>
+            <input id="cFecha" class="entrada" type="date" value="${esc(b.fecha)}" max="2100-12-31" /></div>
+          <div class="campo"><label for="cComp">Comprobante</label>
+            <input id="cComp" class="entrada" maxlength="30" value="${esc(b.comprobante)}" placeholder="B001-000123" /></div>
+        </div>
+        <div class="campo"><label for="cTotal">Total de la boleta</label>
+          <div class="monto-grande"><span aria-hidden="true">S/</span><input id="cTotal" inputmode="decimal" value="${centimosATexto(b.total_cent)}" /></div></div>
+        <div id="cErr" class="error-campo" aria-live="polite"></div>
+      </form>`);
+    pie(`<button type="submit" form="fCab" class="btn btn-primario btn-bloque">Listo</button>
+         <button type="button" class="btn-texto" id="cVolver">Volver sin cambiar</button>`);
+    hoja.querySelector('#cVolver').addEventListener('click', vistaLista);
+    hoja.querySelector('#fCab').addEventListener('submit', e => {
+      e.preventDefault();
+      const tienda = hoja.querySelector('#cTienda').value.trim();
+      const fecha = hoja.querySelector('#cFecha').value;
+      const total = aCentimos(hoja.querySelector('#cTotal').value);
+      const err = hoja.querySelector('#cErr');
+      if (!tienda) { err.textContent = 'Escribe el nombre de la tienda'; return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { err.textContent = 'Elige la fecha'; return; }
+      if (total === null) { err.textContent = 'Escribe el total (ej: 86.40)'; return; }
+      Object.assign(b, { tienda, fecha, total_cent: total, comprobante: hoja.querySelector('#cComp').value.trim() });
+      vistaLista();
+    });
+  }
+
+  /* ---------- Guardar ---------- */
+  async function guardar() {
+    const btn = hoja.querySelector('#vGuardar');
+    btn.disabled = true;
+    const { gastos } = await guardarBoleta({ ...b, qr_ok: qrCuadra() });
+    guardada = true;
+    const total = gastos.reduce((s, g) => s + g.monto_cent, 0);
+    estado.mes = b.fecha.slice(0, 7);
+    cerrarHojaYVolver();
+    if (location.hash !== '#/productos') location.hash = '#/productos'; else avisar();
+    aviso(`Boleta guardada: ${gastos.length} gasto${gastos.length > 1 ? 's' : ''} por ${soles(total)}`);
+  }
+
+  const cuerpo = html => { const c = hoja.querySelector('.hoja-cuerpo'); c.innerHTML = html; c.scrollTop = 0; };
+  const pie = html => { hoja.querySelector('.hoja-pie').innerHTML = html; };
+
+  hoja = abrirHoja({
+    titulo: 'Revisar boleta',
+    cuerpo: '',
+    pie: ' ',
+    alCerrar: () => {
+      if (guardada) return;
+      aviso('La boleta no se guardó', {
+        accion: 'Volver a abrir', ms: 10000,
+        alAccion: () => setTimeout(() => abrirRevision(leida, qr, b), 50),
+      });
+    },
+    alMontar: h => { hoja = h; vistaLista(); },
+  });
+}

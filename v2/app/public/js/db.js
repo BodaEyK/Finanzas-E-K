@@ -1,15 +1,15 @@
 /* ============================================================
    Base de datos del teléfono (IndexedDB)
 
-   transacciones / presupuestos : copia local de los datos
+   transacciones / presupuestos / boletas / productos : copia local
    pendientes                   : cambios por enviar (clave 'tabla:id';
                                   solo el último cambio de cada fila)
    meta                         : rev, usuario, miembros, última sync
    ============================================================ */
 
 const NOMBRE = 'finanzas-ek';
-const VERSION = 1;
-export const TABLAS = ['transacciones', 'presupuestos'];
+const VERSION = 2;
+export const TABLAS = ['transacciones', 'presupuestos', 'boletas', 'productos'];
 
 let _db;
 
@@ -19,9 +19,10 @@ function abrir() {
     const req = indexedDB.open(NOMBRE, VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      for (const t of TABLAS) db.createObjectStore(t, { keyPath: 'id' });
-      db.createObjectStore('pendientes', { keyPath: 'clave' });
-      db.createObjectStore('meta');
+      // Crea solo lo que falta: así una actualización conserva los datos
+      for (const t of TABLAS) if (!db.objectStoreNames.contains(t)) db.createObjectStore(t, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('pendientes')) db.createObjectStore('pendientes', { keyPath: 'clave' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
     };
     req.onsuccess = () => {
       _db = req.result;

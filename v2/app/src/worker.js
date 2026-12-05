@@ -6,10 +6,14 @@
 
    Sesión  (auth.js): /api/registro, /api/login, /api/logout, /api/yo
    Datos   (sync.js): /api/cambios   (requiere sesión)
+   Escáner (escaner.js): /api/escanear (requiere sesión)
+   Respaldo semanal (respaldo.js): tarea programada (cron)
    ============================================================ */
 
 import { manejarAuth, usuarioDeSesion } from './auth.js';
 import { leerCambios, recibirCambios } from './sync.js';
+import { escanear } from './escaner.js';
+import { respaldar } from './respaldo.js';
 
 export default {
   async fetch(request, env) {
@@ -41,11 +45,24 @@ export default {
         return res;
       }
 
+      if (url.pathname === '/api/escanear') {
+        if (request.method !== 'POST') return json({ error: 'Método no permitido' }, 405);
+        const usuario = await usuarioDeSesion(request, env);
+        if (!usuario) return json({ error: 'Sin sesión' }, 401);
+        const res = await escanear(request, env, usuario, json);
+        if (usuario.setCookie) res.headers.append('Set-Cookie', usuario.setCookie);
+        return res;
+      }
+
       return json({ error: 'No encontrado' }, 404);
     } catch (err) {
       console.error(err);
       return json({ error: 'Error interno' }, 500);
     }
+  },
+
+  async scheduled(evento, env, ctx) {
+    ctx.waitUntil(respaldar(env));
   },
 };
 

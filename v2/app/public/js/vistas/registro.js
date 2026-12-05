@@ -10,23 +10,27 @@ import { sugerenciasDescripcion, categoriasFrecuentes, agruparEventos } from '..
 import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, fechaCorta } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
+import { abrirEscaner } from './escanear.js';
+import { abrirBoleta } from './boleta.js';
 
 const CHIPS_VISIBLES = 6;
 
-export function abrirRegistro(existente = null) {
+/** existente: movimiento a editar. previo: datos para precargar uno nuevo (ej. desde el QR de una boleta). */
+export function abrirRegistro(existente = null, previo = null) {
   const editando = !!existente;
+  const base = existente || previo;
   const f = {
     id: existente?.id || null,
-    tipo: existente?.tipo || 'Gasto',
-    descripcion: existente?.descripcion || '',
-    monto: existente ? centimosATexto(existente.monto_cent) : '',
-    categoria: existente?.categoria || null,
-    fecha: existente?.fecha || hoyISO(),
-    evento: existente?.evento || '',
-    notas: existente?.notas || '',
+    tipo: base?.tipo || 'Gasto',
+    descripcion: base?.descripcion || '',
+    monto: base?.monto_cent ? centimosATexto(base.monto_cent) : '',
+    categoria: base?.categoria || null,
+    fecha: base?.fecha || hoyISO(),
+    evento: base?.evento || '',
+    notas: base?.notas || '',
     todasCats: false,
-    mostrarEvento: !!existente?.evento,
-    mostrarNotas: !!existente?.notas,
+    mostrarEvento: !!base?.evento,
+    mostrarNotas: !!base?.notas,
   };
 
   const sugerencias = sugerenciasDescripcion(estado.transacciones);
@@ -40,6 +44,9 @@ export function abrirRegistro(existente = null) {
     titulo: editando ? 'Editar movimiento' : 'Nuevo movimiento',
     cuerpo: `
       <form id="fReg" novalidate autocomplete="off">
+        ${editando || previo ? '' : `<button type="button" class="btn btn-secundario btn-bloque" id="rEscanear">${icono.camara(20)}Escanear una boleta</button>`}
+        ${editando && existente.boleta_id && estado.boletas.some(b => b.id === existente.boleta_id)
+          ? `<button type="button" class="aviso info" id="rVerBoleta" style="text-align:left;display:flex;align-items:center;gap:8px">${icono.recibo(18)}<span>Viene de una boleta escaneada. <strong>Ver productos</strong></span></button>` : ''}
         <div class="segmento tipo" role="radiogroup" aria-label="Tipo de movimiento">
           <button type="button" role="radio" data-valor="Gasto">Gasto</button>
           <button type="button" role="radio" data-valor="Ingreso">Ingreso</button>
@@ -100,6 +107,8 @@ export function abrirRegistro(existente = null) {
 
 function montar(hoja, f, existente, sugerencias) {
   const $ = sel => hoja.querySelector(sel);
+  $('#rEscanear')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirEscaner, 300); });
+  $('#rVerBoleta')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(() => abrirBoleta(existente.boleta_id), 300); });
   const form = $('#fReg');
   const inDesc = $('#rDesc'), inMonto = $('#rMonto'), inFecha = $('#rFecha');
   const cajaSug = $('#rSug'), cajaCats = $('#rCats');

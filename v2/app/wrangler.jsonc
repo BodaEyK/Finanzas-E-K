@@ -1,6 +1,7 @@
 // Finanzas E&K v2 — configuración de Cloudflare
 // Un solo Worker: Cloudflare sirve public/ y el código atiende /api/*.
 // Secretos (no van en el repo): CODIGO_INVITACION, EMAILS_PERMITIDOS
+// Opcional: ANTHROPIC_API_KEY → el escáner usa Claude (de pago) en vez de Workers AI (gratis)
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "finanzas-ek",
@@ -22,5 +23,12 @@
       "migrations_dir": "migraciones"
     }
   ],
+  // Respaldo semanal: domingo 08:00 UTC (03:00 en Lima)
+  "kv_namespaces": [
+    { "binding": "RESPALDOS", "id": "43495a66dfa64dd7962c5c036ab3b63f" }
+  ],
+  "triggers": { "crons": ["0 8 * * SUN"] },
+  // Workers AI: lee las boletas (gratis dentro del cupo diario)
+  "ai": { "binding": "AI" },
   "observability": { "enabled": true }
 }

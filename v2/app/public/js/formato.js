@@ -94,3 +94,15 @@ export function esc(s) {
 export function normalizar(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
+
+/** "ene", "feb"… para ejes de gráficos */
+export function mesCorto(mes) {
+  const m = Number(mes.split('-')[1]);
+  return MESES_CORTOS[m - 1];
+}
+
+/** Cantidad legible: 3 → "3", 1.2 kg → "1.2 kg" */
+export function cantidadTexto(cantidad, unidad) {
+  const n = Number.isInteger(cantidad) ? String(cantidad) : cantidad.toLocaleString('es-PE', { maximumFractionDigits: 3 });
+  return unidad === 'u' ? n : `${n} ${unidad}`;
+}

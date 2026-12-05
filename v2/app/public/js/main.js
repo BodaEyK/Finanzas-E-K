@@ -6,7 +6,7 @@ import { estado, alCambiar, avisar, cargarLocal, trasGuardar } from './estado.js
 import { leerMeta, guardarMeta, leerTodo, borrarTodo } from './db.js';
 import { api, postJSON, alPerderSesion } from './api.js';
 import { sincronizar, iniciarSincronizacion } from './sync.js';
-import { nombreMes, sumarMeses, mesActual, esc } from './formato.js';
+import { nombreMes, sumarMeses, mesActual, mesCorto, esc } from './formato.js';
 import { icono } from './iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso, hayHojaAbierta } from './ui.js';
 import { vistaEntrar } from './vistas/entrar.js';
@@ -14,11 +14,14 @@ import { vistaInicio } from './vistas/inicio.js';
 import { vistaMovimientos } from './vistas/movimientos.js';
 import { vistaPresupuesto } from './vistas/presupuesto.js';
 import { vistaEventos } from './vistas/eventos.js';
+import { vistaProductos } from './vistas/productos.js';
+import { exportarMes, exportarHistorial } from './exportar.js';
 import { abrirRegistro } from './vistas/registro.js';
 
 const RUTAS = {
   inicio:      { titulo: 'Inicio',      icono: icono.inicio,      vista: vistaInicio,      mes: true },
   movimientos: { titulo: 'Movimientos', icono: icono.lista,       vista: vistaMovimientos, mes: true },
+  productos:   { titulo: 'Productos',   icono: icono.bolsa,       vista: vistaProductos,   mes: true },
   eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false },
   presupuesto: { titulo: 'Presupuesto', icono: icono.presupuesto, vista: vistaPresupuesto, mes: true },
 };
@@ -141,11 +144,21 @@ function abrirCuenta() {
         <div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Cambios por enviar</span><span class="meta" style="display:block">${estado.pendientes.size || 'Ninguno'}</span></span></div>
         ${estado.miembros.length ? `<div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Familia</span><span class="meta" style="display:block">${estado.miembros.map(m => esc(m.nombre)).join(' y ')}</span></span></div>` : ''}
       </div>
+      <div class="card" style="padding:14px">
+        <div style="font-size:14px;font-weight:650;margin-bottom:10px">Descargar en Excel</div>
+        <div class="dos-botones">
+          <button type="button" class="btn btn-secundario" id="cXlsMes">${icono.descarga(18)}${esc(mesCorto(estado.mes).replace(/^./, c => c.toUpperCase()) + ' ' + estado.mes.slice(0, 4))}</button>
+          <button type="button" class="btn btn-secundario" id="cXlsTodo">${icono.descarga(18)}Todo</button>
+        </div>
+        <p class="ayuda" style="margin-top:8px">Movimientos, presupuesto, resumen por mes y productos.</p>
+      </div>
       <p id="cMsg" class="ayuda" aria-live="polite"></p>`,
     pie: `
       <button type="button" class="btn btn-secundario btn-bloque" id="cSync">Sincronizar ahora</button>
       <button type="button" class="btn btn-peligro btn-bloque" id="cSalir">${icono.salir(18)}Cerrar sesión</button>`,
     alMontar: hoja => {
+      hoja.querySelector('#cXlsMes').addEventListener('click', () => exportarMes());
+      hoja.querySelector('#cXlsTodo').addEventListener('click', () => exportarHistorial());
       hoja.querySelector('#cSync').addEventListener('click', async () => {
         await sincronizar();
         hoja.querySelector('#cMsg').textContent = estado.sync.modo === 'ok' ? 'Todo está al día.' : 'No se pudo sincronizar. Revisa tu conexión.';
@@ -171,6 +184,8 @@ async function salirLocal() {
   estado.usuario = null;
   estado.transacciones = [];
   estado.presupuestos = [];
+  estado.boletas = [];
+  estado.productos = [];
   estado.pendientes = new Set();
   rutaActual = null;
   mostrarEntrar();

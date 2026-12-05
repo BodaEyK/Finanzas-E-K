@@ -32,7 +32,8 @@ export async function leerCambios(url, env, json) {
         'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria,
         'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento,
         'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en,
-        'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila
+        'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev,
+        'boleta_id', boleta_id) AS fila
        FROM transacciones WHERE rev > ?1
      UNION ALL
      SELECT 'presupuestos' AS tabla, rev, json_object(
@@ -40,6 +41,19 @@ export async function leerCambios(url, env, json) {
         'borrado', borrado, 'actualizado_en', actualizado_en,
         'modificado_por', modificado_por, 'rev', rev) AS fila
        FROM presupuestos WHERE rev > ?1
+     UNION ALL
+     SELECT 'boletas' AS tabla, rev, json_object(
+        'id', id, 'fecha', fecha, 'tienda', tienda, 'ruc', ruc, 'comprobante', comprobante,
+        'total_cent', total_cent, 'qr_ok', qr_ok, 'items', json(items), 'borrado', borrado,
+        'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en,
+        'modificado_por', modificado_por, 'rev', rev) AS fila
+       FROM boletas WHERE rev > ?1
+     UNION ALL
+     SELECT 'productos' AS tabla, rev, json_object(
+        'id', id, 'nombre', nombre, 'categoria', categoria, 'alias', json(alias),
+        'borrado', borrado, 'actualizado_en', actualizado_en,
+        'modificado_por', modificado_por, 'rev', rev) AS fila
+       FROM productos WHERE rev > ?1
      ORDER BY rev
      LIMIT ?2`
   ).bind(desde, MAX_FILAS_POR_LECTURA).all();
@@ -68,15 +82,12 @@ export async function recibirCambios(request, env, usuario, json) {
     const tabla = c && c.tabla;
     const f = c && c.fila;
     const id = f && typeof f.id === 'string' ? f.id : null;
-    const limpia = tabla === 'transacciones' ? limpiarTransaccion(f)
-                 : tabla === 'presupuestos'  ? limpiarPresupuesto(f)
-                 : { error: 'tabla desconocida' };
+    const tipo = TABLAS[tabla];
+    const limpia = tipo ? tipo.limpiar(f) : { error: 'tabla desconocida' };
     if (limpia.error) { rechazados.push({ tabla, id, error: limpia.error }); continue; }
 
     sentencias.push(subir);
-    sentencias.push(tabla === 'transacciones'
-      ? sqlTransaccion(env, limpia.fila, usuario.email, ahora)
-      : sqlPresupuesto(env, limpia.fila, usuario.email));
+    sentencias.push(tipo.sql(env, limpia.fila, usuario.email, ahora));
     aceptados.push({ tabla, id: limpia.fila.id });
   }
 
@@ -90,16 +101,42 @@ const REV = '(SELECT valor FROM secuencia WHERE id = 1)';
 function sqlTransaccion(env, f, email, ahora) {
   return env.DB.prepare(
     `INSERT INTO transacciones (id, fecha, descripcion, categoria, tipo, monto_cent, notas, evento,
-                                borrado, creado_por, creado_en, actualizado_en, modificado_por, rev)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV})
+                                borrado, creado_por, creado_en, actualizado_en, modificado_por, rev, boleta_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13)
      ON CONFLICT(id) DO UPDATE SET
        fecha = excluded.fecha, descripcion = excluded.descripcion, categoria = excluded.categoria,
        tipo = excluded.tipo, monto_cent = excluded.monto_cent, notas = excluded.notas,
-       evento = excluded.evento, borrado = excluded.borrado,
+       evento = excluded.evento, borrado = excluded.borrado, boleta_id = excluded.boleta_id,
        actualizado_en = excluded.actualizado_en, modificado_por = excluded.modificado_por,
        rev = excluded.rev`
   ).bind(f.id, f.fecha, f.descripcion, f.categoria, f.tipo, f.monto_cent, f.notas, f.evento,
+         f.borrado, email, ahora, f.actualizado_en, f.boleta_id);
+}
+
+function sqlBoleta(env, f, email, ahora) {
+  return env.DB.prepare(
+    `INSERT INTO boletas (id, fecha, tienda, ruc, comprobante, total_cent, qr_ok, items,
+                          borrado, creado_por, creado_en, actualizado_en, modificado_por, rev)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV})
+     ON CONFLICT(id) DO UPDATE SET
+       fecha = excluded.fecha, tienda = excluded.tienda, ruc = excluded.ruc,
+       comprobante = excluded.comprobante, total_cent = excluded.total_cent, qr_ok = excluded.qr_ok,
+       items = excluded.items, borrado = excluded.borrado,
+       actualizado_en = excluded.actualizado_en, modificado_por = excluded.modificado_por,
+       rev = excluded.rev`
+  ).bind(f.id, f.fecha, f.tienda, f.ruc, f.comprobante, f.total_cent, f.qr_ok, JSON.stringify(f.items),
          f.borrado, email, ahora, f.actualizado_en);
+}
+
+function sqlProducto(env, f, email) {
+  return env.DB.prepare(
+    `INSERT INTO productos (id, nombre, categoria, alias, borrado, actualizado_en, modificado_por, rev)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ${REV})
+     ON CONFLICT(id) DO UPDATE SET
+       nombre = excluded.nombre, categoria = excluded.categoria, alias = excluded.alias,
+       borrado = excluded.borrado, actualizado_en = excluded.actualizado_en,
+       modificado_por = excluded.modificado_por, rev = excluded.rev`
+  ).bind(f.id, f.nombre, f.categoria, JSON.stringify(f.alias), f.borrado, f.actualizado_en, email);
 }
 
 function sqlPresupuesto(env, f, email) {
@@ -144,9 +181,12 @@ function limpiarTransaccion(f) {
   if (evento === null)                                           return { error: 'evento inválido' };
   if (!borradoOk(f.borrado))                                     return { error: 'borrado inválido' };
   if (!fechaIsoOk(f.actualizado_en))                             return { error: 'actualizado_en inválido' };
+  const boleta_id = f.boleta_id === undefined || f.boleta_id === null ? '' : f.boleta_id;
+  if (boleta_id !== '' && (typeof boleta_id !== 'string' || !ID_RE.test(boleta_id))) return { error: 'boleta_id inválido' };
   return { fila: {
     id: f.id, fecha: f.fecha, descripcion, categoria: f.categoria, tipo: f.tipo,
     monto_cent: f.monto_cent, notas, evento, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
+    boleta_id,
   } };
 }
 
@@ -163,3 +203,76 @@ function limpiarPresupuesto(f) {
     borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
   } };
 }
+
+const MAX_ITEMS = 150;
+const UNIDADES = ['u', 'kg', 'l'];
+
+function limpiarBoleta(f) {
+  if (!f || typeof f !== 'object')                               return { error: 'fila vacía' };
+  if (typeof f.id !== 'string' || !ID_RE.test(f.id))             return { error: 'id inválido' };
+  if (typeof f.fecha !== 'string' || !FECHA_RE.test(f.fecha) || !fechaReal(f.fecha)) return { error: 'fecha inválida' };
+  const tienda = texto(f.tienda, 80, true);
+  if (tienda === null)                                           return { error: 'tienda inválida' };
+  const ruc = texto(f.ruc, 11, false);
+  if (ruc === null || (ruc && !/^\d{11}$/.test(ruc)))           return { error: 'RUC inválido' };
+  const comprobante = texto(f.comprobante, 30, false);
+  if (comprobante === null)                                      return { error: 'comprobante inválido' };
+  if (!Number.isInteger(f.total_cent) || f.total_cent < 0 || f.total_cent > MAX_CENT) return { error: 'total inválido' };
+  if (!Array.isArray(f.items) || f.items.length > MAX_ITEMS)     return { error: 'productos inválidos' };
+  const items = [];
+  for (const it of f.items) {
+    const r = limpiarItem(it);
+    if (r.error) return { error: 'producto: ' + r.error };
+    items.push(r.item);
+  }
+  if (!borradoOk(f.borrado))                                     return { error: 'borrado inválido' };
+  if (!fechaIsoOk(f.actualizado_en))                             return { error: 'actualizado_en inválido' };
+  return { fila: {
+    id: f.id, fecha: f.fecha, tienda, ruc, comprobante, total_cent: f.total_cent,
+    qr_ok: f.qr_ok ? 1 : 0, items, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
+  } };
+}
+
+function limpiarItem(it) {
+  if (!it || typeof it !== 'object')                             return { error: 'vacío' };
+  const textoBoleta = texto(it.texto, 80, false);
+  const nombre = texto(it.nombre, 80, true);
+  if (textoBoleta === null || nombre === null)                   return { error: 'nombre' };
+  const producto_id = it.producto_id || '';
+  if (producto_id && (typeof producto_id !== 'string' || !ID_RE.test(producto_id))) return { error: 'producto_id' };
+  if (typeof it.cantidad !== 'number' || !Number.isFinite(it.cantidad) || it.cantidad <= 0 || it.cantidad > 10000) return { error: 'cantidad' };
+  if (!UNIDADES.includes(it.unidad))                             return { error: 'unidad' };
+  if (!Number.isInteger(it.precio_cent) || it.precio_cent < 0 || it.precio_cent > MAX_CENT) return { error: 'precio' };
+  if (!Number.isInteger(it.total_cent) || it.total_cent < 0 || it.total_cent > MAX_CENT) return { error: 'total' };
+  if (!CATEGORIAS_GASTO.includes(it.categoria))                  return { error: 'categoría' };
+  return { item: {
+    texto: textoBoleta, producto_id, nombre, cantidad: Math.round(it.cantidad * 1000) / 1000,
+    unidad: it.unidad, precio_cent: it.precio_cent, total_cent: it.total_cent, categoria: it.categoria,
+  } };
+}
+
+function limpiarProducto(f) {
+  if (!f || typeof f !== 'object')                               return { error: 'fila vacía' };
+  if (typeof f.id !== 'string' || !ID_RE.test(f.id))             return { error: 'id inválido' };
+  const nombre = texto(f.nombre, 80, true);
+  if (nombre === null)                                           return { error: 'nombre inválido' };
+  if (!CATEGORIAS_GASTO.includes(f.categoria))                   return { error: 'categoría inválida' };
+  if (!Array.isArray(f.alias) || f.alias.length > 50)            return { error: 'alias inválidos' };
+  const alias = [];
+  for (const a of f.alias) {
+    const t = texto(a, 80, true);
+    if (t === null)                                              return { error: 'alias inválido' };
+    if (!alias.includes(t)) alias.push(t);
+  }
+  if (!borradoOk(f.borrado))                                     return { error: 'borrado inválido' };
+  if (!fechaIsoOk(f.actualizado_en))                             return { error: 'actualizado_en inválido' };
+  return { fila: { id: f.id, nombre, categoria: f.categoria, alias, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en } };
+}
+
+/* Tablas que sincronizan: cómo se validan y cómo se guardan */
+const TABLAS = {
+  transacciones: { limpiar: limpiarTransaccion, sql: sqlTransaccion },
+  presupuestos:  { limpiar: limpiarPresupuesto, sql: sqlPresupuesto },
+  boletas:       { limpiar: limpiarBoleta,      sql: sqlBoleta },
+  productos:     { limpiar: limpiarProducto,    sql: sqlProducto },
+};

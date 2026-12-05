@@ -7,7 +7,7 @@
    VERSION la actualiza scripts/version.mjs antes de cada publicación.
    ============================================================ */
 
-const VERSION = '4067d67b3a';
+const VERSION = '25d5aa834c';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
@@ -25,7 +25,14 @@ const ARCHIVOS = [
   '/js/iconos.js',
   '/js/sync.js',
   '/js/ui.js',
+  '/js/excel.js',
+  '/js/exportar.js',
+  '/js/vistas/boleta.js',
   '/js/vistas/entrar.js',
+  '/js/vistas/escanear.js',
+  '/js/vistas/producto.js',
+  '/js/vistas/productos.js',
+  '/js/vistas/revision.js',
   '/js/vistas/eventos.js',
   '/js/vistas/inicio.js',
   '/js/vistas/movimientos.js',

@@ -17,7 +17,8 @@ export async function api(ruta, opciones = {}) {
   return data;
 }
 
-export const postJSON = (ruta, body) => api(ruta, {
+export const postJSON = (ruta, body, extra = {}) => api(ruta, {
+  ...extra,
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),

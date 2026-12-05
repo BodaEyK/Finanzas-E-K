@@ -133,3 +133,98 @@ export function categoriasFrecuentes(transacciones, tipo, todas) {
   for (const t of transacciones) if (t.tipo === tipo) n.set(t.categoria, (n.get(t.categoria) || 0) + 1);
   return [...todas].sort((a, b) => (n.get(b) || 0) - (n.get(a) || 0));
 }
+
+/* ============================================================
+   Productos (desde las boletas escaneadas)
+   ============================================================ */
+
+/** Todas las líneas de producto compradas, una por ítem de boleta */
+export function compras(boletas) {
+  const out = [];
+  for (const b of boletas) {
+    for (const it of b.items || []) {
+      out.push({ ...it, fecha: b.fecha, mes: b.fecha.slice(0, 7), tienda: b.tienda, boleta_id: b.id,
+        unitario: it.cantidad > 0 ? Math.round(it.total_cent / it.cantidad) : it.precio_cent });
+    }
+  }
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+const claveProducto = c => c.producto_id || 'n:' + c.nombre.toLowerCase();
+
+/** Resumen del mes: total, productos y comparación de precios con la compra anterior */
+export function productosDelMes(boletas, mes) {
+  const todas = compras(boletas);
+  const delMesC = todas.filter(c => c.mes === mes);
+  const grupos = new Map();
+  for (const c of delMesC) {
+    const k = claveProducto(c);
+    const g = grupos.get(k) || { clave: k, producto_id: c.producto_id, nombre: c.nombre, categoria: c.categoria,
+      unidad: c.unidad, total: 0, cantidad: 0, compras: 0, ultimo: c };
+    g.total += c.total_cent;
+    g.cantidad += c.cantidad;
+    g.compras += 1;
+    g.ultimo = c;
+    grupos.set(k, g);
+  }
+  for (const g of grupos.values()) {
+    const antes = todas.filter(c => claveProducto(c) === g.clave && c.mes < mes);
+    g.precioActual = g.ultimo.unitario;
+    g.precioPrevio = antes.length ? antes[antes.length - 1].unitario : null;
+    g.cambioPct = g.precioPrevio ? (g.precioActual - g.precioPrevio) / g.precioPrevio * 100 : null;
+    g.cantidad = Math.round(g.cantidad * 1000) / 1000;
+  }
+  const filas = [...grupos.values()];
+  return {
+    total: filas.reduce((s, f) => s + f.total, 0),
+    nProductos: filas.length,
+    nBoletas: new Set(delMesC.map(c => c.boleta_id)).size,
+    masGasto: [...filas].sort((a, b) => b.total - a.total),
+    masCompras: [...filas].sort((a, b) => b.compras - a.compras || b.cantidad - a.cantidad || b.total - a.total),
+    subieron: filas.filter(f => f.cambioPct !== null && f.cambioPct > 0.5).sort((a, b) => b.cambioPct - a.cambioPct),
+  };
+}
+
+/** Todo lo que se sabe de un producto, para su pantalla de detalle */
+export function detalleProducto(boletas, productoId, mes, meses) {
+  const cs = compras(boletas).filter(c => c.producto_id === productoId);
+  if (!cs.length) return null;
+  const ultima = cs[cs.length - 1];
+  const delMesC = cs.filter(c => c.mes === mes);
+
+  // Precio por mes (promedio ponderado) para el gráfico
+  const serie = meses.map(m => {
+    const x = cs.filter(c => c.mes === m);
+    const cant = x.reduce((s, c) => s + c.cantidad, 0);
+    return { mes: m, precio: cant ? Math.round(x.reduce((s, c) => s + c.total_cent, 0) / cant) : null };
+  });
+  const conPrecio = serie.filter(p => p.precio !== null);
+  const base = conPrecio.length > 1 ? conPrecio[0] : null;
+  const cambioPct = base ? (ultima.unitario - base.precio) / base.precio * 100 : null;
+
+  // Frecuencia: días entre compras y cantidad típica por compra
+  const dias = [...new Set(cs.map(c => c.fecha))];
+  let cadaDias = null;
+  if (dias.length > 1) {
+    const ms = Date.parse(dias[dias.length - 1]) - Date.parse(dias[0]);
+    cadaDias = Math.max(1, Math.round(ms / 86_400_000 / (dias.length - 1)));
+  }
+  const porCompra = cs.reduce((s, c) => s + c.cantidad, 0) / dias.length;
+
+  // Último precio en cada tienda
+  const tiendas = new Map();
+  for (const c of cs) tiendas.set(c.tienda, { tienda: c.tienda, precio: c.unitario, fecha: c.fecha });
+  const dondeComprar = [...tiendas.values()].sort((a, b) => a.precio - b.precio);
+
+  return {
+    mesTotal: delMesC.reduce((s, c) => s + c.total_cent, 0),
+    mesCantidad: Math.round(delMesC.reduce((s, c) => s + c.cantidad, 0) * 1000) / 1000,
+    unidad: ultima.unidad,
+    precioActual: ultima.unitario,
+    cambioPct, desdeMes: base?.mes || null,
+    cadaDias, porCompra: Math.round(porCompra * 10) / 10,
+    ultima,
+    serie, dondeComprar,
+    historial: [...cs].reverse(),
+  };
+}

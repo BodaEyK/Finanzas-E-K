@@ -114,7 +114,7 @@ h1, h2, h3, p { margin: 0; }
   padding-bottom: var(--safe-bottom);
   background: var(--surface); border-top: 1px solid var(--border);
 }
-.nav-in { max-width: 640px; margin: 0 auto; height: var(--nav-h); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.nav-in { max-width: 640px; margin: 0 auto; height: var(--nav-h); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .nav a {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   font-size: 11px; font-weight: 500; color: var(--muted); text-decoration: none;
@@ -358,3 +358,79 @@ a.enlace:hover { text-decoration: underline; }
 
 /* Formularios dentro de la hoja */
 .hoja-cuerpo > form { display: flex; flex-direction: column; gap: 18px; }
+
+/* ============================================================
+   Fase 2 — escáner, revisión, productos
+   ============================================================ */
+.btn-chico { height: 36px; padding: 0 12px; font-size: 13px; border-radius: 10px; gap: 6px; }
+.dos-botones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dos-botones .btn { min-width: 0; padding: 0 10px; }
+.dos-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.codigo { font-family: var(--font-mono); font-size: 12px; color: var(--text-2); background: var(--surface-2); padding: 2px 6px; border-radius: 6px; word-break: break-word; }
+.linea-ok, .linea-warn { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 550; }
+.linea-ok { color: var(--ingreso); }
+.linea-warn { color: var(--ahorro); }
+.linea-ok svg, .linea-warn svg { flex: none; }
+.fila-info { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 0 4px; }
+
+/* Escáner */
+.visor {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;
+  min-height: 220px; padding: 24px; border-radius: var(--r-md); cursor: pointer;
+  border: 2px dashed var(--border-strong); background: var(--bg); color: var(--muted);
+}
+.visor svg { color: var(--primary-line); }
+.visor strong { color: var(--text); font-size: 15px; }
+.visor span { font-size: 13px; max-width: 260px; }
+.visor:active { background: var(--surface-2); }
+.fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.foto { position: relative; margin: 0; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
+.foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foto figcaption { position: absolute; left: 6px; bottom: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: rgba(15, 23, 42, .85); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.foto .btn-icono { position: absolute; top: 2px; right: 2px; width: 36px; height: 36px; background: rgba(15, 23, 42, .75); color: var(--text); border-radius: 10px; }
+.foto-mas { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; color: var(--muted); font-size: 12px; border-style: dashed; }
+.girando { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, .35); border-top-color: #fff; animation: gira .8s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
+
+/* Revisión y boleta */
+.boleta-cab { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.boleta-cab-btn { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; width: 100%; padding: 0; border: none; background: none; text-align: left; }
+.boleta-cab-btn .izq { min-width: 0; display: flex; flex-direction: column; }
+.boleta-cab-btn .tienda { font-size: 16px; font-weight: 650; }
+.boleta-cab-btn .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.boleta-cab-btn .total { font-size: 18px; font-weight: 750; white-space: nowrap; }
+.item {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 14px; min-height: 58px; border: none; background: none; text-align: left;
+  border-bottom: 1px solid var(--surface-2);
+}
+.item:last-child { border-bottom: none; }
+.item:active { background: var(--surface-2); }
+.item .izq { min-width: 0; display: flex; flex-direction: column; }
+.item .nombre { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.item .texto { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .der { text-align: right; flex: none; display: flex; flex-direction: column; }
+.item .monto { font-size: 14px; font-weight: 650; white-space: nowrap; }
+.item .detalle { font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; }
+.item.dudoso { background: rgba(217, 119, 6, .12); }
+.item.dudoso .nombre, .item.dudoso .detalle { color: var(--ahorro); }
+.insignia { font-size: 10.5px; font-weight: 650; padding: 2px 6px; border-radius: 6px; background: rgba(6, 182, 212, .18); color: #67E8F9; }
+.reparto { display: flex; flex-wrap: wrap; gap: 8px; }
+.reparto > span { flex: 1 1 140px; display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.reparto strong { white-space: nowrap; }
+.hoja-cuerpo select.entrada { appearance: auto; }
+
+/* Producto */
+.alias { display: flex; flex-wrap: wrap; gap: 6px; }
+.grafico { width: 100%; height: auto; display: block; }
+.grafico text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+.grafico text.tenue { opacity: .45; }
+.grafico .guia { stroke: var(--surface-2); stroke-width: 1; stroke-dasharray: 3 4; }
+.grafico .trazo { fill: none; stroke: var(--primary-line); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.grafico .punto { fill: var(--surface); stroke: var(--primary-line); stroke-width: 2; }
+.grafico .punto.ultimo { fill: var(--primary-line); }
+
+@media (max-width: 370px) {
+  .nav a { font-size: 10px; }
+  .mes-nav .mes { min-width: 120px; font-size: 16px; }
+}
