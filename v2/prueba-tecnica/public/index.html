@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F172A" />
+  <title>Finanzas E&amp;K · Prueba</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0F172A; color: #F1F5F9; font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+             padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: #0F172A; border-bottom: 1px solid #1E293B; }
+    h1 { margin: 0; font-size: 17px; }
+    .sub { font-size: 12px; color: #94A3B8; }
+    main { max-width: 560px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .ok   { background: rgba(22,163,74,.15);  color: #4ADE80; }
+    .pend { background: rgba(217,119,6,.18);  color: #FBBF24; }
+    .off  { background: rgba(148,163,184,.15); color: #CBD5E1; }
+    .err  { background: rgba(220,38,38,.18);  color: #FCA5A5; }
+    .card { background: #1E293B; border: 1px solid #334155; border-radius: 14px; padding: 14px; }
+    form { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #CBD5E1; min-width: 0; }
+    input { width: 100%; min-width: 0; height: 46px; padding: 0 12px; border-radius: 10px; border: 1px solid #334155; background: #0F172A; color: #F1F5F9; font: inherit; font-size: 16px; }
+    button { height: 46px; border: none; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
+    .primary { grid-column: 1 / -1; background: #2563EB; color: #fff; }
+    .ghost { height: 40px; padding: 0 14px; background: #253347; color: #E2E8F0; }
+    .banner { padding: 10px 12px; border-radius: 10px; font-size: 13px; background: rgba(217,119,6,.12); border: 1px solid rgba(251,191,36,.35); color: #FDE68A; }
+    .hidden { display: none !important; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #253347; }
+    li:last-child { border-bottom: none; }
+    .monto { font-weight: 600; white-space: nowrap; }
+    .estado { font-size: 11px; color: #FBBF24; }
+    .borrar { height: 36px; width: 36px; background: none; color: #94A3B8; font-size: 18px; }
+    .vacio { color: #94A3B8; font-size: 13px; text-align: center; padding: 12px 0; }
+    .pie { font-size: 12px; color: #94A3B8; text-align: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Prueba técnica</h1>
+      <div class="sub">Finanzas E&amp;K v2 · solo datos de prueba</div>
+    </div>
+    <span id="estado" class="chip off" role="status">Cargando…</span>
+  </header>
+
+  <main>
+    <div id="bannerOffline" class="banner hidden">
+      <strong>Sin conexión.</strong> Lo que registres se guarda en este teléfono y se enviará solo al volver la señal.
+    </div>
+
+    <section id="cardClave" class="card hidden">
+      <form id="formClave" autocomplete="off" style="grid-template-columns: 1fr">
+        <label>Clave de prueba
+          <input id="clave" type="password" required autocomplete="off" placeholder="Pega aquí la clave" />
+        </label>
+        <div id="claveMsg" class="sub">Se pide una sola vez; queda guardada en este teléfono.</div>
+        <button class="primary" type="submit">Entrar</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <form id="form" autocomplete="off">
+        <label>Descripción
+          <input id="texto" required maxlength="200" placeholder="Ej: prueba sin señal" />
+        </label>
+        <label>Monto (S/)
+          <input id="monto" required inputmode="decimal" placeholder="0.00" />
+        </label>
+        <button class="primary" type="submit">Guardar</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <strong>Registros</strong>
+        <button id="btnSync" class="ghost" type="button">↻ Sincronizar</button>
+      </div>
+      <ul id="lista"></ul>
+    </section>
+
+    <p class="pie" id="pie"></p>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

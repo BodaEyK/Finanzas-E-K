@@ -1,0 +1,22 @@
+// Prueba técnica de Finanzas E&K v2.
+// Un solo Worker sirve la página (carpeta public/) y la API (/api/*),
+// así todo está en la misma dirección y no hay problemas de CORS.
+// SOLO DATOS DE PRUEBA: esta versión no tiene inicio de sesión todavía.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "finanzas-ek-v2-prueba",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "finanzas-ek-prueba",
+      "database_id": "f1d30f37-c631-4d50-a85b-2904d81d5321"
+    }
+  ]
+}
