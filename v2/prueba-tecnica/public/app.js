@@ -62,30 +62,96 @@ async function guardarLocal(registro) {
   sincronizar();
 }
 
-/* ---------- Clave de prueba (temporal) ---------- */
-const CLAVE_KEY = 'fek-prueba-clave';
-const leerClave = () => localStorage.getItem(CLAVE_KEY) || '';
+/* ---------- Sesión ----------
+   La sesión real vive en una cookie que JavaScript no puede leer (HttpOnly).
+   Aquí solo se recuerda quién entró, para poder abrir la app sin señal. */
+const USUARIO_KEY = 'fek-usuario';
+const leerUsuario = () => { try { return JSON.parse(localStorage.getItem(USUARIO_KEY)); } catch { return null; } };
 
-class ClaveIncorrecta extends Error {}
+class SinSesion extends Error {}
 
 async function api(ruta, opciones = {}) {
-  const res = await fetch(ruta, {
-    ...opciones,
-    cache: 'no-store',
-    headers: { ...(opciones.headers || {}), 'X-Clave': leerClave() },
-  });
-  if (res.status === 401) {
-    localStorage.removeItem(CLAVE_KEY);
-    mostrarClave('La clave no es correcta. Vuelve a pegarla.');
-    throw new ClaveIncorrecta('Clave incorrecta');
+  const res = await fetch(ruta, { ...opciones, cache: 'no-store', credentials: 'same-origin' });
+  if (res.status === 401 && ruta !== '/api/login') {
+    // La sesión venció o se cerró: se pide entrar de nuevo.
+    // Los datos y pendientes del teléfono se conservan.
+    localStorage.removeItem(USUARIO_KEY);
+    mostrarPantalla();
+    throw new SinSesion('Sin sesión');
   }
-  if (!res.ok) throw new Error('El servidor respondió ' + res.status);
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'El servidor respondió ' + res.status), { status: res.status });
+  return data;
 }
 
-function mostrarClave(msg) {
-  $('cardClave').classList.remove('hidden');
-  if (msg) $('claveMsg').textContent = msg;
+const postJSON = (ruta, body) => api(ruta, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+function mostrarPantalla() {
+  const u = leerUsuario();
+  $('pantallaLogin').classList.toggle('hidden', !!u);
+  $('pantallaApp').classList.toggle('hidden', !u);
+  if (u) $('saludo').textContent = `Hola, ${u.nombre}`;
+}
+
+let _modoRegistro = false;
+function cambiarModo(registro) {
+  _modoRegistro = registro;
+  $('camposRegistro').classList.toggle('hidden', !registro);
+  $('codigo').required = registro;
+  $('nombre').required = registro;
+  $('password').autocomplete = registro ? 'new-password' : 'current-password';
+  $('loginTitulo').textContent = registro ? 'Crear mi cuenta' : 'Entrar';
+  $('btnLogin').textContent = registro ? 'Crear cuenta y entrar' : 'Entrar';
+  $('btnModo').textContent = registro ? 'Ya tengo cuenta: entrar' : 'Primera vez: crear mi cuenta';
+  mensajeLogin('');
+}
+
+function mensajeLogin(texto, error = false) {
+  $('loginMsg').textContent = texto;
+  $('loginMsg').classList.toggle('error', error);
+}
+
+async function enviarLogin(e) {
+  e.preventDefault();
+  if (!navigator.onLine) { mensajeLogin('Necesitas señal para entrar la primera vez.', true); return; }
+  const datos = { email: $('email').value.trim(), password: $('password').value };
+  if (_modoRegistro) Object.assign(datos, { codigo: $('codigo').value.trim(), nombre: $('nombre').value.trim() });
+  $('btnLogin').disabled = true;
+  mensajeLogin(_modoRegistro ? 'Creando tu cuenta…' : 'Entrando…');
+  try {
+    const u = await postJSON(_modoRegistro ? '/api/registro' : '/api/login', datos);
+    localStorage.setItem(USUARIO_KEY, JSON.stringify({ email: u.email, nombre: u.nombre }));
+    $('formLogin').reset();
+    cambiarModo(false);
+    mostrarPantalla();
+    sincronizar();
+  } catch (err) {
+    mensajeLogin(err.message || 'No se pudo entrar', true);
+  } finally {
+    $('btnLogin').disabled = false;
+  }
+}
+
+async function salir() {
+  // Antes de salir se intenta enviar lo pendiente, para no perder nada.
+  await sincronizar();
+  const pendientes = await leerTodos('pendientes');
+  if (pendientes.length) {
+    $('pie').textContent = `Tienes ${pendientes.length} registro(s) sin enviar. Conéctate a internet antes de salir.`;
+    return;
+  }
+  try { await postJSON('/api/logout', {}); } catch { /* si falla, igual se borra lo local */ }
+  // Al salir se borran los datos del teléfono (quedan a salvo en el servidor).
+  await tx(['registros', 'pendientes', 'meta'], 'readwrite', t => {
+    ['registros', 'pendientes', 'meta'].forEach(s => t.objectStore(s).clear());
+  });
+  localStorage.removeItem(USUARIO_KEY);
+  mostrarPantalla();
+  await pintar();
 }
 
 /* ---------- Sincronización ---------- */
@@ -95,7 +161,7 @@ let _ultimoError = null;
 async function sincronizar() {
   if (_sincronizando) return;
   if (!navigator.onLine) { await pintar(); return; }
-  if (!leerClave()) { mostrarClave(); await pintar(); return; }
+  if (!leerUsuario()) { await pintar(); return; }
   _sincronizando = true;
   _ultimoError = null;
   pintarEstado('sync');
@@ -159,9 +225,9 @@ const soles = cent => 'S/ ' + (cent / 100).toLocaleString('es-PE', { minimumFrac
 
 function pintarEstado(modo, nPend = 0) {
   const el = $('estado');
-  if (modo === 'sync')      { el.className = 'chip off';  el.textContent = 'Sincronizando…'; }
+  if (modo === 'nadie')     { el.className = 'chip off';  el.textContent = 'Sin sesión'; }
+  else if (modo === 'sync') { el.className = 'chip off';  el.textContent = 'Sincronizando…'; }
   else if (modo === 'off')  { el.className = 'chip pend'; el.textContent = nPend ? `Sin conexión · ${nPend} pendiente${nPend > 1 ? 's' : ''}` : 'Sin conexión'; }
-  else if (modo === 'clave'){ el.className = 'chip err';  el.textContent = 'Falta la clave'; }
   else if (modo === 'err')  { el.className = 'chip err';  el.textContent = 'Error al sincronizar'; }
   else if (nPend)           { el.className = 'chip pend'; el.textContent = `${nPend} pendiente${nPend > 1 ? 's' : ''}`; }
   else                      { el.className = 'chip ok';   el.textContent = 'Sincronizado'; }
@@ -187,7 +253,7 @@ async function pintar() {
     : '<li class="vacio">Todavía no hay registros. Agrega uno arriba.</li>';
 
   $('bannerOffline').classList.toggle('hidden', navigator.onLine);
-  if (!_sincronizando) pintarEstado(!navigator.onLine ? 'off' : !leerClave() ? 'clave' : _ultimoError ? 'err' : 'ok', pendientes.length);
+  if (!_sincronizando) pintarEstado(!leerUsuario() ? 'nadie' : !navigator.onLine ? 'off' : (_ultimoError && !(_ultimoError instanceof SinSesion)) ? 'err' : 'ok', pendientes.length);
   $('pie').textContent = ultimaSync
     ? 'Última sincronización: ' + new Date(ultimaSync).toLocaleString('es-PE')
     : 'Aún no se ha sincronizado con el servidor.';
@@ -221,15 +287,9 @@ $('lista').addEventListener('click', async e => {
   if (r) await guardarLocal({ ...r, borrado: 1, actualizado_en: new Date().toISOString() });
 });
 
-$('formClave').addEventListener('submit', e => {
-  e.preventDefault();
-  const clave = $('clave').value.trim();
-  if (!clave) return;
-  localStorage.setItem(CLAVE_KEY, clave);
-  $('formClave').reset();
-  $('cardClave').classList.add('hidden');
-  sincronizar();
-});
+$('formLogin').addEventListener('submit', enviarLogin);
+$('btnModo').addEventListener('click', () => cambiarModo(!_modoRegistro));
+$('btnSalir').addEventListener('click', salir);
 
 $('btnSync').addEventListener('click', sincronizar);
 window.addEventListener('online', sincronizar);
@@ -245,6 +305,7 @@ function alertaSuave(msg) {
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(err => console.warn('SW:', err));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  mostrarPantalla();
   await pintar();
   sincronizar();
 })();

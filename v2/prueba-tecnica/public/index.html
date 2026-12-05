@@ -42,6 +42,11 @@
     .borrar { height: 36px; width: 36px; background: none; color: #94A3B8; font-size: 18px; }
     .vacio { color: #94A3B8; font-size: 13px; text-align: center; padding: 12px 0; }
     .pie { font-size: 12px; color: #94A3B8; text-align: center; }
+    .una-col { display: flex; flex-direction: column; gap: 12px; }
+    .usuario { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #CBD5E1; }
+    .enlace { height: 36px; padding: 0 4px; background: none; color: #93C5FD; font-weight: 500; }
+    #loginMsg:empty { display: none; }
+    #loginMsg.error { color: #FCA5A5; }
   </style>
 </head>
 <body>
@@ -58,15 +63,31 @@
       <strong>Sin conexión.</strong> Lo que registres se guarda en este teléfono y se enviará solo al volver la señal.
     </div>
 
-    <section id="cardClave" class="card hidden">
-      <form id="formClave" autocomplete="off" style="grid-template-columns: 1fr">
-        <label>Clave de prueba
-          <input id="clave" type="password" required autocomplete="off" placeholder="Pega aquí la clave" />
+    <section id="pantallaLogin" class="card hidden">
+      <form id="formLogin" class="una-col">
+        <h2 id="loginTitulo" style="margin:0;font-size:18px">Entrar</h2>
+        <div id="camposRegistro" class="una-col hidden">
+          <label>Código de invitación
+            <input id="codigo" type="password" autocomplete="off" placeholder="Pega aquí el código" />
+          </label>
+          <label>Tu nombre
+            <input id="nombre" autocomplete="given-name" maxlength="40" placeholder="Ej: Edgardo" />
+          </label>
+        </div>
+        <label>Correo
+          <input id="email" type="email" required autocomplete="username" inputmode="email" />
         </label>
-        <div id="claveMsg" class="sub">Se pide una sola vez; queda guardada en este teléfono.</div>
-        <button class="primary" type="submit">Entrar</button>
+        <label>Contraseña
+          <input id="password" type="password" required autocomplete="current-password" minlength="10" />
+        </label>
+        <div id="loginMsg" class="sub" role="alert"></div>
+        <button id="btnLogin" class="primary" type="submit">Entrar</button>
+        <button id="btnModo" class="ghost" type="button">Primera vez: crear mi cuenta</button>
       </form>
     </section>
+
+    <div id="pantallaApp" class="hidden" style="display:contents">
+    <div class="usuario"><span id="saludo"></span><button id="btnSalir" class="enlace" type="button">Salir</button></div>
 
     <section class="card">
       <form id="form" autocomplete="off">
@@ -89,6 +110,7 @@
     </section>
 
     <p class="pie" id="pie"></p>
+    </div>
   </main>
 
   <script src="/app.js"></script>
