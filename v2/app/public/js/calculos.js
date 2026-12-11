@@ -139,46 +139,91 @@ export function categoriasFrecuentes(transacciones, tipo, todas) {
    ============================================================ */
 
 /** Todas las líneas de producto compradas, una por ítem de boleta */
-export function compras(boletas) {
+/**
+ * Todas las compras de productos, línea por línea: las de boletas escaneadas
+ * y los gastos sin boleta vinculados a un producto (tienda vacía, sin_boleta).
+ */
+export function compras(boletas, transacciones = [], productos = []) {
   const out = [];
+  const unidadDe = new Map();
+  const precioDe = new Map();   // último precio unitario conocido (de boletas)
   for (const b of boletas) {
     for (const it of b.items || []) {
       out.push({ ...it, fecha: b.fecha, mes: b.fecha.slice(0, 7), tienda: b.tienda, boleta_id: b.id,
         unitario: it.cantidad > 0 ? Math.round(it.total_cent / it.cantidad) : it.precio_cent });
+      if (it.producto_id) {
+        unidadDe.set(it.producto_id, it.unidad);
+        const u = it.cantidad > 0 ? Math.round(it.total_cent / it.cantidad) : it.precio_cent;
+        const prev = precioDe.get(it.producto_id);
+        if (u > 0 && (!prev || prev.fecha <= b.fecha)) precioDe.set(it.producto_id, { fecha: b.fecha, u });
+      }
     }
   }
+  const porId = new Map(productos.map(p => [p.id, p]));
+  for (const t of transacciones) {
+    if (t.borrado || t.tipo !== 'Gasto' || t.boleta_id || !t.producto_id) continue;
+    const p = porId.get(t.producto_id);
+    if (!p) continue;
+    // Sin cantidad no se sabe el precio por unidad: cuenta para el total y la frecuencia,
+    // pero no para los precios; la cantidad se estima con el último precio conocido.
+    const conCantidad = t.cantidad > 0;
+    const ref = precioDe.get(p.id)?.u;
+    const cantidad = conCantidad ? t.cantidad : ref ? Math.max(1, Math.round(t.monto_cent / ref)) : 1;
+    const unitario = conCantidad ? Math.round(t.monto_cent / cantidad) : null;
+    out.push({ texto: t.descripcion, nombre: p.nombre, producto_id: p.id, cantidad, unidad: unidadDe.get(p.id) || 'u',
+      precio_cent: unitario ?? Math.round(t.monto_cent / cantidad), total_cent: t.monto_cent, categoria: t.categoria,
+      fecha: t.fecha, mes: t.fecha.slice(0, 7), tienda: '', boleta_id: '', transaccion_id: t.id, sin_boleta: true,
+      unitario });
+  }
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+const palabras = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .split(/[^a-z0-9ñ]+/).filter(w => w.length >= 4 && !/^\d+$/.test(w));
+const COMUNES = new Set(['compra', 'compras', 'pago', 'para', 'unidad', 'unidades', 'paquete', 'bolsa', 'caja', 'botella', 'sobre', 'gramos', 'litro', 'litros', 'kilo', 'kilos']);
+
+/** ¿La descripción de un gasto parece ser este producto? (ej. "Compra de enterogermina" ↔ "Enterogermina x 10 amp") */
+export function pareceProducto(descripcion, producto) {
+  const desc = new Set(palabras(descripcion));
+  if (!desc.size) return false;
+  const nombres = [producto.nombre, ...(producto.alias || [])];
+  return nombres.some(n => {
+    const clave = palabras(n).find(w => !COMUNES.has(w));   // la primera palabra con significado: "enterogermina", "arroz"
+    return clave ? desc.has(clave) : false;
+  });
 }
 
 const claveProducto = c => c.producto_id || 'n:' + c.nombre.toLowerCase();
 
 /** Resumen del mes: total, productos y comparación de precios con la compra anterior */
-export function productosDelMes(boletas, mes) {
-  const todas = compras(boletas);
+export function productosDelMes(boletas, mes, transacciones = [], productos = []) {
+  const todas = compras(boletas, transacciones, productos);
   const delMesC = todas.filter(c => c.mes === mes);
   const grupos = new Map();
   for (const c of delMesC) {
     const k = claveProducto(c);
     const g = grupos.get(k) || { clave: k, producto_id: c.producto_id, nombre: c.nombre, categoria: c.categoria,
-      unidad: c.unidad, total: 0, cantidad: 0, compras: 0, ultimo: c };
+      unidad: c.unidad, total: 0, cantidad: 0, compras: 0, ultimo: c, ultimoPrecio: null };
     g.total += c.total_cent;
     g.cantidad += c.cantidad;
     g.compras += 1;
     g.ultimo = c;
+    if (c.unitario !== null) g.ultimoPrecio = c;
     grupos.set(k, g);
   }
   for (const g of grupos.values()) {
-    const antes = todas.filter(c => claveProducto(c) === g.clave && c.mes < mes);
-    g.precioActual = g.ultimo.unitario;
+    const antes = todas.filter(c => claveProducto(c) === g.clave && c.mes < mes && c.unitario !== null);
+    g.precioActual = g.ultimoPrecio ? g.ultimoPrecio.unitario : null;
     g.precioPrevio = antes.length ? antes[antes.length - 1].unitario : null;
-    g.cambioPct = g.precioPrevio ? (g.precioActual - g.precioPrevio) / g.precioPrevio * 100 : null;
+    g.cambioPct = g.precioPrevio && g.precioActual !== null ? (g.precioActual - g.precioPrevio) / g.precioPrevio * 100 : null;
     g.cantidad = Math.round(g.cantidad * 1000) / 1000;
   }
   const filas = [...grupos.values()];
   return {
     total: filas.reduce((s, f) => s + f.total, 0),
     nProductos: filas.length,
-    nBoletas: new Set(delMesC.map(c => c.boleta_id)).size,
+    nBoletas: new Set(delMesC.filter(c => c.boleta_id).map(c => c.boleta_id)).size,
+    nSinBoleta: delMesC.filter(c => c.sin_boleta).length,
     masGasto: [...filas].sort((a, b) => b.total - a.total),
     masCompras: [...filas].sort((a, b) => b.compras - a.compras || b.cantidad - a.cantidad || b.total - a.total),
     subieron: filas.filter(f => f.cambioPct !== null && f.cambioPct > 0.5).sort((a, b) => b.cambioPct - a.cambioPct),
@@ -186,21 +231,23 @@ export function productosDelMes(boletas, mes) {
 }
 
 /** Todo lo que se sabe de un producto, para su pantalla de detalle */
-export function detalleProducto(boletas, productoId, mes, meses) {
-  const cs = compras(boletas).filter(c => c.producto_id === productoId);
+export function detalleProducto(boletas, productoId, mes, meses, transacciones = [], productos = []) {
+  const cs = compras(boletas, transacciones, productos).filter(c => c.producto_id === productoId);
   if (!cs.length) return null;
   const ultima = cs[cs.length - 1];
   const delMesC = cs.filter(c => c.mes === mes);
 
   // Precio por mes (promedio ponderado) para el gráfico
+  const conPrecioCs = cs.filter(c => c.unitario !== null);
+  const ultimoPrecio = conPrecioCs[conPrecioCs.length - 1] || null;
   const serie = meses.map(m => {
-    const x = cs.filter(c => c.mes === m);
+    const x = conPrecioCs.filter(c => c.mes === m);
     const cant = x.reduce((s, c) => s + c.cantidad, 0);
     return { mes: m, precio: cant ? Math.round(x.reduce((s, c) => s + c.total_cent, 0) / cant) : null };
   });
   const conPrecio = serie.filter(p => p.precio !== null);
   const base = conPrecio.length > 1 ? conPrecio[0] : null;
-  const cambioPct = base ? (ultima.unitario - base.precio) / base.precio * 100 : null;
+  const cambioPct = base && ultimoPrecio ? (ultimoPrecio.unitario - base.precio) / base.precio * 100 : null;
 
   // Frecuencia: días entre compras y cantidad típica por compra
   const dias = [...new Set(cs.map(c => c.fecha))];
@@ -213,14 +260,14 @@ export function detalleProducto(boletas, productoId, mes, meses) {
 
   // Último precio en cada tienda
   const tiendas = new Map();
-  for (const c of cs) tiendas.set(c.tienda, { tienda: c.tienda, precio: c.unitario, fecha: c.fecha });
+  for (const c of conPrecioCs) if (c.tienda) tiendas.set(c.tienda, { tienda: c.tienda, precio: c.unitario, fecha: c.fecha });
   const dondeComprar = [...tiendas.values()].sort((a, b) => a.precio - b.precio);
 
   return {
     mesTotal: delMesC.reduce((s, c) => s + c.total_cent, 0),
     mesCantidad: Math.round(delMesC.reduce((s, c) => s + c.cantidad, 0) * 1000) / 1000,
     unidad: ultima.unidad,
-    precioActual: ultima.unitario,
+    precioActual: ultimoPrecio ? ultimoPrecio.unitario : null,
     cambioPct, desdeMes: base?.mes || null,
     cadaDias, porCompra: Math.round(porCompra * 10) / 10,
     ultima,

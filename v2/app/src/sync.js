@@ -33,7 +33,7 @@ export async function leerCambios(url, env, json) {
         'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento,
         'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en,
         'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev,
-        'boleta_id', boleta_id) AS fila
+        'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad) AS fila
        FROM transacciones WHERE rev > ?1
      UNION ALL
      SELECT 'presupuestos' AS tabla, rev, json_object(
@@ -101,16 +101,19 @@ const REV = '(SELECT valor FROM secuencia WHERE id = 1)';
 function sqlTransaccion(env, f, email, ahora) {
   return env.DB.prepare(
     `INSERT INTO transacciones (id, fecha, descripcion, categoria, tipo, monto_cent, notas, evento,
-                                borrado, creado_por, creado_en, actualizado_en, modificado_por, rev, boleta_id)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13)
+                                borrado, creado_por, creado_en, actualizado_en, modificado_por, rev, boleta_id,
+                                producto_id, cantidad)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13, COALESCE(?14, ''), COALESCE(?15, 0))
      ON CONFLICT(id) DO UPDATE SET
        fecha = excluded.fecha, descripcion = excluded.descripcion, categoria = excluded.categoria,
        tipo = excluded.tipo, monto_cent = excluded.monto_cent, notas = excluded.notas,
        evento = excluded.evento, borrado = excluded.borrado, boleta_id = excluded.boleta_id,
+       -- Un teléfono con la versión anterior no envía estos campos: se conservan
+       producto_id = COALESCE(?14, transacciones.producto_id), cantidad = COALESCE(?15, transacciones.cantidad),
        actualizado_en = excluded.actualizado_en, modificado_por = excluded.modificado_por,
        rev = excluded.rev`
   ).bind(f.id, f.fecha, f.descripcion, f.categoria, f.tipo, f.monto_cent, f.notas, f.evento,
-         f.borrado, email, ahora, f.actualizado_en, f.boleta_id);
+         f.borrado, email, ahora, f.actualizado_en, f.boleta_id, f.producto_id, f.cantidad);
 }
 
 function sqlBoleta(env, f, email, ahora) {
@@ -183,10 +186,15 @@ function limpiarTransaccion(f) {
   if (!fechaIsoOk(f.actualizado_en))                             return { error: 'actualizado_en inválido' };
   const boleta_id = f.boleta_id === undefined || f.boleta_id === null ? '' : f.boleta_id;
   if (boleta_id !== '' && (typeof boleta_id !== 'string' || !ID_RE.test(boleta_id))) return { error: 'boleta_id inválido' };
+  // producto_id / cantidad: null = no vino el campo (versión anterior de la app) → se conserva lo guardado
+  const producto_id = f.producto_id === undefined || f.producto_id === null ? null : f.producto_id;
+  if (producto_id !== null && producto_id !== '' && (typeof producto_id !== 'string' || !ID_RE.test(producto_id))) return { error: 'producto_id inválido' };
+  const cantidad = f.cantidad === undefined || f.cantidad === null ? null : f.cantidad;
+  if (cantidad !== null && (typeof cantidad !== 'number' || !Number.isFinite(cantidad) || cantidad < 0 || cantidad > 10000)) return { error: 'cantidad inválida' };
   return { fila: {
     id: f.id, fecha: f.fecha, descripcion, categoria: f.categoria, tipo: f.tipo,
     monto_cent: f.monto_cent, notas, evento, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
-    boleta_id,
+    boleta_id, producto_id: f.tipo === 'Gasto' ? producto_id : '', cantidad: f.tipo === 'Gasto' ? cantidad : 0,
   } };
 }
 

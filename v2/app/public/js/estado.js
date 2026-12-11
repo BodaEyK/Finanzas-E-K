@@ -74,6 +74,9 @@ export async function guardarTransaccion(datos) {
     evento: (datos.evento || '').trim().replace(/\s+/g, ' '),
     borrado: 0,
     boleta_id: previa?.boleta_id || '',
+    // Producto vinculado (solo gastos sin boleta)
+    producto_id: datos.tipo === 'Gasto' && !previa?.boleta_id ? (datos.producto_id ?? previa?.producto_id ?? '') : '',
+    cantidad: datos.tipo === 'Gasto' && !previa?.boleta_id ? (datos.cantidad ?? previa?.cantidad ?? 0) : 0,
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
@@ -217,7 +220,20 @@ export async function unirProductos(destinoId, origenId) {
     cambios.push({ tabla: 'boletas', fila: { ...b, actualizado_en: ahora,
       items: b.items.map(it => (it.producto_id === origenId ? { ...it, producto_id: d.id, nombre: d.nombre } : it)) } });
   }
+  for (const t of estado.transacciones) {
+    if (t.producto_id === origenId) cambios.push({ tabla: 'transacciones', fila: { ...t, producto_id: d.id, actualizado_en: ahora } });
+  }
   await aplicar(cambios);
+}
+
+/** Vincula (o desvincula, con productoId '') gastos sin boleta a un producto */
+export async function vincularProducto(ids, productoId) {
+  const ahora = ahoraIso();
+  const cambios = estado.transacciones
+    .filter(t => ids.includes(t.id) && t.tipo === 'Gasto' && !t.boleta_id)
+    .map(t => ({ tabla: 'transacciones', fila: { ...t, producto_id: productoId, cantidad: productoId ? t.cantidad || 0 : 0, actualizado_en: ahora } }));
+  if (cambios.length) await aplicar(cambios);
+  return cambios.length;
 }
 
 /** Deshace el borrado de una boleta (con sus gastos) */

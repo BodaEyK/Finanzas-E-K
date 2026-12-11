@@ -436,3 +436,24 @@ a.enlace:hover { text-decoration: underline; }
   .nav a { font-size: 10px; }
   .mes-nav .mes { min-width: 120px; font-size: 16px; }
 }
+
+/* ---------- Gráficos de columnas (Inicio) ---------- */
+.leyenda { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin: -4px 0 10px; }
+.leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+.leyenda i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.c-fondo-ingreso { background: var(--ingreso); }
+.c-fondo-gasto { background: var(--gasto); }
+.columnas { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; align-items: end; }
+.columna { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 44px; padding: 4px 0 2px;
+  background: none; border: none; border-radius: 10px; color: var(--muted); }
+.columna:hover { background: var(--surface-2); }
+.columna .pila { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 120px; width: 100%; }
+.columna .col { width: 12px; border-radius: 4px 4px 1px 1px; min-height: 0; transition: height .35s ease; }
+.columna .col.ingreso { background: var(--ingreso); }
+.columna .col.gasto { background: var(--gasto); }
+.columna .col.unica { width: 22px; background: var(--primary-line); opacity: .55; }
+.columna.actual .col.unica { opacity: 1; }
+.columna:not(.actual) .col.ingreso, .columna:not(.actual) .col.gasto { opacity: .55; }
+.columna .mes-et { font-size: 12px; }
+.columna.actual .mes-et { color: var(--text); font-weight: 650; }
+.columna .valor { font-size: 11px; color: var(--text-2); min-height: 14px; font-variant-numeric: tabular-nums; }

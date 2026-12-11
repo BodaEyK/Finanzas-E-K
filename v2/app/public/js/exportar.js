@@ -29,7 +29,7 @@ const COL_PROD = [
   { titulo: 'Categoría', ancho: 20 },
   { titulo: 'Texto en la boleta', ancho: 28 },
 ];
-const filaProd = c => [c.fecha, c.tienda, c.nombre, c.cantidad, c.unidad, c.unitario, c.total_cent, c.categoria, c.texto];
+const filaProd = c => [c.fecha, c.tienda || 'Sin boleta', c.nombre, c.cantidad, c.unidad, c.unitario, c.total_cent, c.categoria, c.texto];
 
 export function exportarMes(mes = estado.mes) {
   const hojas = [{ nombre: 'Movimientos', columnas: COL_MOV, filas: ordenar(delMes(estado.transacciones, mes)).map(filaMov) }];
@@ -45,7 +45,7 @@ export function exportarMes(mes = estado.mes) {
       filas: p.filas.map(f => [f.categoria, f.presupuesto, f.gastado, f.presupuesto - f.gastado]),
     });
   }
-  const cs = compras(estado.boletas).filter(c => c.mes === mes);
+  const cs = compras(estado.boletas, estado.transacciones, estado.productos).filter(c => c.mes === mes);
   if (cs.length) hojas.push({ nombre: 'Productos', columnas: COL_PROD, filas: cs.map(filaProd) });
 
   descargar(crearXlsx(hojas), `Finanzas E&K - ${nombreMes(mes)}.xlsx`);
@@ -70,7 +70,7 @@ export function exportarHistorial() {
       filas: resumen,
     },
   ];
-  const cs = compras(estado.boletas);
+  const cs = compras(estado.boletas, estado.transacciones, estado.productos);
   if (cs.length) hojas.push({ nombre: 'Productos', columnas: COL_PROD, filas: cs.map(filaProd) });
 
   const hoy = new Date().toISOString().slice(0, 10);

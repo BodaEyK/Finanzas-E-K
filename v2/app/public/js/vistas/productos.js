@@ -27,7 +27,7 @@ export function vistaProductos(cont) {
     return;
   }
 
-  const r = productosDelMes(estado.boletas, estado.mes);
+  const r = productosDelMes(estado.boletas, estado.mes, estado.transacciones, estado.productos);
   const boletasMes = estado.boletas.filter(b => b.fecha.startsWith(estado.mes))
     .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.actualizado_en.localeCompare(a.actualizado_en));
 
@@ -58,7 +58,7 @@ export function vistaProductos(cont) {
         <button type="button" class="btn btn-secundario btn-chico" data-escanear>${icono.camara(18)}Escanear</button>
       </div>
       <div class="cifra" style="color:var(--text)">${soles(r.total)}</div>
-      <div class="nota">${r.nProductos ? `en ${r.nProductos} producto${r.nProductos > 1 ? 's' : ''} de ${r.nBoletas} boleta${r.nBoletas > 1 ? 's' : ''}` : 'Sin boletas escaneadas este mes'}</div>
+      <div class="nota">${r.nProductos ? `en ${r.nProductos} producto${r.nProductos > 1 ? 's' : ''}${[r.nBoletas ? `de ${r.nBoletas} boleta${r.nBoletas > 1 ? 's' : ''}` : '', r.nSinBoleta ? `${r.nSinBoleta} compra${r.nSinBoleta > 1 ? 's' : ''} sin boleta` : ''].filter(Boolean).map((x, i) => (i ? ' y ' : ' ') + x).join('')}` : 'Sin compras de productos este mes'}</div>
     </section>
 
     ${r.nProductos ? `

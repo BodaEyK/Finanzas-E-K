@@ -1,12 +1,16 @@
 /* Inicio: cómo va el mes de un vistazo */
 
 import { resumenMes, gastoPorCategoria, presupuestoVigente } from '../calculos.js';
-import { soles, solesConSigno, fechaCorta, esc, nombreMes, mesActual } from '../formato.js';
-import { estado, nombreDe, estaPendiente } from '../estado.js';
+import { soles, solesConSigno, fechaCorta, esc, nombreMes, mesActual, mesCorto, sumarMeses } from '../formato.js';
+import { estado, nombreDe, estaPendiente, avisar } from '../estado.js';
+import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
+import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { icono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
 
 const MAX_BARRAS = 5;
+const MESES = 6;
+let categoriaElegida = null;   // la de "Evolución por categoría" (se recuerda mientras la app esté abierta)
 
 export function vistaInicio(cont) {
   const r = resumenMes(estado.transacciones, estado.mes);
@@ -38,10 +42,10 @@ export function vistaInicio(cont) {
     const pres = montos.get(nombre);
     const sub = pres ? ` <span class="c-muted">/ ${soles(pres)}</span>` : '';
     return `
-      <div class="barra-fila">
+      <button type="button" class="barra-fila" ${gris ? 'data-otras' : `data-cat="${esc(nombre)}"`} aria-label="${esc(nombre)}: ${soles(cent)}. Ver detalle">
         <div class="linea"><span>${esc(nombre)}</span><strong>${soles(cent)}${gris ? '' : sub}</strong></div>
         <div class="barra${gris ? ' gris' : pres && cent > pres ? ' excedido' : ''}"><span style="width:${Math.max(2, Math.round(cent / maximo * 100))}%"></span></div>
-      </div>`;
+      </button>`;
   };
 
   const ultimos = [...r.txMes].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.actualizado_en.localeCompare(a.actualizado_en)).slice(0, 4);
@@ -63,11 +67,15 @@ export function vistaInicio(cont) {
 
     <section class="card">
       <div class="card-titulo"><h2>Gastos por categoría</h2><a class="enlace" href="#/presupuesto">Presupuesto</a></div>
+      ${top.length ? '<p class="ayuda" style="margin:-6px 0 12px">Toca una para ver sus gastos</p>' : ''}
       ${top.length ? `<div class="barras">
         ${top.map(c => barra(c.categoria, c.cent)).join('')}
         ${resto.length ? barra(`Otras ${resto.length} categoría${resto.length > 1 ? 's' : ''}`, resto.reduce((s, c) => s + c.cent, 0), true) : ''}
       </div>` : `<p class="ayuda">Sin gastos en ${esc(nombreMes(estado.mes))}.</p>`}
     </section>
+
+    ${tarjetaIngresosGastos()}
+    ${tarjetaEvolucion(cats)}
 
     <section class="card" style="padding:0">
       <div class="card-titulo" style="padding:16px 16px 0;margin-bottom:4px"><h2>${esteMes ? 'Últimos movimientos' : 'Movimientos del mes'}</h2><a class="enlace" href="#/movimientos">Ver todos</a></div>
@@ -78,6 +86,127 @@ export function vistaInicio(cont) {
     const t = estado.transacciones.find(x => x.id === b.dataset.id);
     if (t) abrirRegistro(t);
   }));
+  cont.querySelectorAll('.barras [data-cat]').forEach(b => b.addEventListener('click', () => abrirCategoria(b.dataset.cat)));
+  cont.querySelector('.barras [data-otras]')?.addEventListener('click', () => abrirOtras(resto));
+  // Tocar un mes en los gráficos lleva a ese mes
+  cont.querySelectorAll('[data-ir-mes]').forEach(b => b.addEventListener('click', () => {
+    if (estado.mes === b.dataset.irMes) return;
+    estado.mes = b.dataset.irMes;
+    avisar();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }));
+  cont.querySelector('#evoCat')?.addEventListener('change', e => { categoriaElegida = e.target.value; vistaInicio(cont); });
+}
+
+/* ---------- Gráficos ---------- */
+
+const ultimosMeses = () => Array.from({ length: MESES }, (_, i) => sumarMeses(estado.mes, i - MESES + 1));
+/** Monto corto para encima de una barra: 650, 1.2k, 12k */
+const corto = cent => {
+  const s = cent / 100;
+  if (s >= 10_000) return `${Math.round(s / 1000)}k`;
+  if (s >= 1000) return `${(s / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(Math.round(s));
+};
+const alto = (v, max) => (v > 0 ? Math.max(3, Math.round(v / max * 100)) : 0);
+
+/** Ingresos vs gastos de los últimos 6 meses (tocar un mes lleva a ese mes) */
+function tarjetaIngresosGastos() {
+  const datos = ultimosMeses().map(m => { const r = resumenMes(estado.transacciones, m); return { mes: m, ingresos: r.ingresos, gastos: r.gastos }; });
+  if (!datos.some(d => d.ingresos || d.gastos)) return '';
+  const max = Math.max(1, ...datos.flatMap(d => [d.ingresos, d.gastos]));
+  return `
+    <section class="card">
+      <div class="card-titulo"><h2>Ingresos vs gastos</h2><span class="ayuda">últimos ${MESES} meses</span></div>
+      <div class="leyenda" aria-hidden="true"><span><i class="c-fondo-ingreso"></i>Ingresos</span><span><i class="c-fondo-gasto"></i>Gastos</span></div>
+      <div class="columnas" role="list">
+        ${datos.map(d => `
+          <button type="button" class="columna${d.mes === estado.mes ? ' actual' : ''}" role="listitem" data-ir-mes="${d.mes}"
+            aria-label="${esc(nombreMes(d.mes))}: ingresos ${soles(d.ingresos)}, gastos ${soles(d.gastos)}${d.mes === estado.mes ? ' (mes que estás viendo)' : '. Ir a ese mes'}">
+            <span class="pila">
+              <span class="col ingreso" style="height:${alto(d.ingresos, max)}%"></span>
+              <span class="col gasto" style="height:${alto(d.gastos, max)}%"></span>
+            </span>
+            <span class="mes-et">${mesCorto(d.mes)}</span>
+          </button>`).join('')}
+      </div>
+      ${(() => {
+        const d = datos[datos.length - 1];
+        const bal = d.ingresos - d.gastos;
+        return `<p class="ayuda" style="margin-top:10px">En ${esc(nombreMes(d.mes).split(' ')[0])}: ${soles(d.ingresos)} de ingresos y ${soles(d.gastos)} de gastos · ${bal >= 0 ? 'sobraron' : 'faltaron'} <strong class="${bal >= 0 ? 'c-ingreso' : 'c-gasto'}">${soles(Math.abs(bal))}</strong>.</p>`;
+      })()}
+    </section>`;
+}
+
+/** Cuánto se gastó en una categoría cada mes, con total y promedio */
+function tarjetaEvolucion(catsMes) {
+  const meses = ultimosMeses();
+  const desde = meses[0];
+  const usadas = new Set(estado.transacciones.filter(t => t.tipo === 'Gasto' && t.categoria !== CATEGORIA_AHORRO && t.fecha.slice(0, 7) >= desde && t.fecha.slice(0, 7) <= estado.mes).map(t => t.categoria));
+  if (!usadas.size) return '';
+  const opciones = CATEGORIAS_GASTO.filter(c => usadas.has(c));
+  if (!categoriaElegida || !opciones.includes(categoriaElegida)) categoriaElegida = catsMes[0]?.categoria && opciones.includes(catsMes[0].categoria) ? catsMes[0].categoria : opciones[0];
+  const datos = meses.map(m => ({ mes: m, cent: estado.transacciones.reduce((s, t) => s + (t.tipo === 'Gasto' && t.categoria === categoriaElegida && t.fecha.startsWith(m) ? t.monto_cent : 0), 0) }));
+  const max = Math.max(1, ...datos.map(d => d.cent));
+  const total = datos.reduce((s, d) => s + d.cent, 0);
+  return `
+    <section class="card">
+      <div class="card-titulo"><h2>Evolución por categoría</h2><span class="ayuda">últimos ${MESES} meses</span></div>
+      <select id="evoCat" class="entrada" aria-label="Categoría" style="margin-bottom:14px">
+        ${opciones.map(c => `<option ${c === categoriaElegida ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+      </select>
+      <div class="columnas" role="list">
+        ${datos.map(d => `
+          <button type="button" class="columna${d.mes === estado.mes ? ' actual' : ''}" role="listitem" data-ir-mes="${d.mes}"
+            aria-label="${esc(nombreMes(d.mes))}: ${soles(d.cent)}${d.mes === estado.mes ? ' (mes que estás viendo)' : '. Ir a ese mes'}">
+            <span class="valor">${d.cent ? corto(d.cent) : ''}</span>
+            <span class="pila"><span class="col unica" style="height:${alto(d.cent, max)}%"></span></span>
+            <span class="mes-et">${mesCorto(d.mes)}</span>
+          </button>`).join('')}
+      </div>
+      <p class="ayuda" style="margin-top:10px">${total ? `Total: <strong>${soles(total)}</strong> · Promedio: <strong>${soles(Math.round(total / MESES))}</strong> al mes` : `Sin gastos en ${esc(categoriaElegida)} estos meses.`}</p>
+    </section>`;
+}
+
+/* ---------- Detalle de una categoría del mes ---------- */
+function abrirCategoria(categoria) {
+  const txs = resumenMes(estado.transacciones, estado.mes).txMes
+    .filter(t => t.tipo === 'Gasto' && t.categoria === categoria)
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.actualizado_en.localeCompare(a.actualizado_en));
+  const total = txs.reduce((s, t) => s + t.monto_cent, 0);
+  const { montos } = presupuestoVigente(estado.presupuestos, estado.mes);
+  const pres = montos.get(categoria);
+  abrirHoja({
+    titulo: categoria,
+    cuerpo: `
+      <section class="card hero" style="margin:0">
+        <div class="etiqueta">Gastado en ${esc(nombreMes(estado.mes))}</div>
+        <div class="cifra" style="color:var(--text)">${soles(total)}</div>
+        <div class="nota">${txs.length} movimiento${txs.length === 1 ? '' : 's'}${pres ? ` · presupuesto ${soles(pres)} (${total > pres ? `te pasaste ${soles(total - pres)}` : `quedan ${soles(pres - total)}`})` : ''}</div>
+      </section>
+      <section class="lista">${txs.map(t => filaMovimiento(t)).join('')}</section>`,
+    alMontar: hoja => hoja.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => {
+      const t = estado.transacciones.find(x => x.id === b.dataset.id);
+      if (!t) return;
+      cerrarHojaYVolver();
+      setTimeout(() => abrirRegistro(t), 300);
+    })),
+  });
+}
+
+function abrirOtras(resto) {
+  abrirHoja({
+    titulo: `Otras ${resto.length} categorías`,
+    cuerpo: `<section class="lista">${resto.map(c => `
+      <button type="button" class="mov" data-cat="${esc(c.categoria)}">
+        <span class="izq"><span class="desc" style="display:block">${esc(c.categoria)}</span></span>
+        <span class="der"><span class="monto" style="display:block">${soles(c.cent)}</span></span>
+      </button>`).join('')}</section>`,
+    alMontar: hoja => hoja.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
+      cerrarHojaYVolver();
+      setTimeout(() => abrirCategoria(b.dataset.cat), 300);
+    })),
+  });
 }
 
 export function filaMovimiento(t, { fecha = true } = {}) {

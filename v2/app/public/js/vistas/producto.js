@@ -1,9 +1,9 @@
 /* Detalle de un producto: precio, frecuencia, dónde está más barato y sus nombres en boletas */
 
-import { detalleProducto } from '../calculos.js';
+import { detalleProducto, pareceProducto } from '../calculos.js';
 import { CATEGORIAS_GASTO } from '../categorias.js';
 import { soles, esc, nombreMes, mesCorto, sumarMeses, cantidadTexto, fechaCorta, normalizar } from '../formato.js';
-import { estado, guardarProducto, unirProductos } from '../estado.js';
+import { estado, guardarProducto, unirProductos, vincularProducto } from '../estado.js';
 import { abrirHoja, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 
@@ -21,11 +21,12 @@ export function abrirProducto(id) {
     hoja.querySelector('#hoja-titulo').textContent = p.nombre;
 
     const meses = Array.from({ length: MESES_GRAFICO }, (_, i) => sumarMeses(estado.mes, i - MESES_GRAFICO + 1));
-    const d = detalleProducto(estado.boletas, id, estado.mes, meses);
+    const d = detalleProducto(estado.boletas, id, estado.mes, meses, estado.transacciones, estado.productos);
     if (!d) {
-      cuerpo(`<p class="ayuda">Todavía no hay compras de este producto.</p>${aliasHtml(p)}`);
+      cuerpo(`<p class="ayuda">Todavía no hay compras de este producto.</p>${sinBoletaHtml(p)}${aliasHtml(p)}`);
       pie('');
       montarAlias(p);
+      montarSinBoleta(p);
       return;
     }
 
@@ -45,12 +46,12 @@ export function abrirProducto(id) {
       <div class="kpis">
         <section class="kpi"><div class="etiqueta">En ${esc(nombreMes(estado.mes).split(' ')[0])}</div><div class="cifra">${soles(d.mesTotal)}</div>
           <div class="nota">${d.mesCantidad ? esc(cantidadTexto(d.mesCantidad, d.unidad)) + (d.unidad === 'u' ? (d.mesCantidad === 1 ? ' unidad' : ' unidades') : '') : 'Sin compras este mes'}</div></section>
-        <section class="kpi"><div class="etiqueta">Precio actual</div><div class="cifra">${soles(d.precioActual)}<span class="c-muted" style="font-size:13px">${unidadTxt}</span></div>
-          <div class="nota">${cambio}</div></section>
+        <section class="kpi"><div class="etiqueta">Precio actual</div><div class="cifra">${d.precioActual === null ? '—' : soles(d.precioActual)}<span class="c-muted" style="font-size:13px">${d.precioActual === null ? '' : unidadTxt}</span></div>
+          <div class="nota">${d.precioActual === null ? '<span class="c-muted">Pon la cantidad para saberlo</span>' : cambio}</div></section>
         <section class="kpi"><div class="etiqueta">Lo compran</div><div class="cifra" style="font-size:17px">${d.cadaDias ? `Cada ${d.cadaDias} día${d.cadaDias > 1 ? 's' : ''}` : 'Una vez'}</div>
           <div class="nota">${esc(porVez)}</div></section>
         <section class="kpi"><div class="etiqueta">Última compra</div><div class="cifra" style="font-size:17px">${esc(fechaCorta(d.ultima.fecha))}</div>
-          <div class="nota">${esc(d.ultima.tienda)}</div></section>
+          <div class="nota">${esc(d.ultima.tienda || 'Sin boleta')}</div></section>
       </div>
 
       <section class="card">
@@ -58,7 +59,7 @@ export function abrirProducto(id) {
         ${grafico(d.serie)}
       </section>
 
-      <section class="card" style="padding:0">
+      ${d.dondeComprar.length ? `<section class="card" style="padding:0">
         <div class="card-titulo" style="padding:16px 16px 0;margin-bottom:4px"><h2>Dónde está más barato</h2></div>
         ${d.dondeComprar.map((t, i) => `
           <div class="mov" style="cursor:default;min-height:52px">
@@ -68,13 +69,64 @@ export function abrirProducto(id) {
               <span class="monto">${soles(t.precio)}</span></span>
           </div>`).join('')}
         <p class="ayuda" style="padding:8px 16px 14px">Precio de la última compra en cada tienda.</p>
-      </section>
+      </section>` : ''}
 
+      ${sinBoletaHtml(p)}
       ${aliasHtml(p)}`);
 
     pie(`<button type="button" class="btn btn-secundario btn-bloque" id="pEditar">${icono.lapiz(18)}Cambiar nombre o categoría</button>`);
     hoja.querySelector('#pEditar').addEventListener('click', () => vistaEditar(p));
     montarAlias(p);
+    montarSinBoleta(p);
+  }
+
+  /* Gastos registrados a mano (sin boleta): los vinculados y los que parecen este producto */
+  function sinBoleta(p) {
+    const gastos = estado.transacciones.filter(t => t.tipo === 'Gasto' && !t.boleta_id)
+      .sort((a, b) => b.fecha.localeCompare(a.fecha));
+    return {
+      vinculados: gastos.filter(t => t.producto_id === p.id),
+      parecidos: gastos.filter(t => !t.producto_id && pareceProducto(t.descripcion, p)),
+    };
+  }
+  function sinBoletaHtml(p) {
+    const { vinculados, parecidos } = sinBoleta(p);
+    if (!vinculados.length && !parecidos.length) return '';
+    const fila = (t, accion) => `
+      <div class="mov" style="cursor:default;min-height:52px">
+        <span class="izq"><span class="desc" style="display:block">${esc(t.descripcion)}</span><span class="meta" style="display:block">${esc(fechaCorta(t.fecha))}${t.cantidad > 0 ? ` · ${esc(cantidadTexto(t.cantidad, 'u'))} unid.` : ''}</span></span>
+        <span class="der" style="display:flex;align-items:center;gap:8px"><span class="monto">${soles(t.monto_cent)}</span>${accion}</span>
+      </div>`;
+    return `
+      <section class="card" style="padding:0">
+        <div class="card-titulo" style="padding:16px 16px 0;margin-bottom:4px"><h2>Compras sin boleta</h2></div>
+        ${parecidos.length ? `
+          <p class="ayuda" style="padding:0 16px 8px">${parecidos.length === 1 ? 'Este gasto parece' : `Estos ${parecidos.length} gastos parecen`} ser este producto. Vincúlalos para que cuenten aquí.</p>
+          ${parecidos.map(t => fila(t, `<button type="button" class="btn btn-secundario btn-chico" data-vincular="${esc(t.id)}">Vincular</button>`)).join('')}
+          ${parecidos.length > 1 ? `<div style="padding:10px 16px 14px"><button type="button" class="btn btn-primario btn-bloque" id="pVincularTodos">${icono.check(18)}Vincular los ${parecidos.length}</button></div>` : ''}` : ''}
+        ${vinculados.length ? `
+          <p class="ayuda" style="padding:${parecidos.length ? '8px' : '0'} 16px 8px">Ya cuentan en este producto:</p>
+          ${vinculados.map(t => fila(t, `<button type="button" class="btn-icono" data-desvincular="${esc(t.id)}" aria-label="Quitar ${esc(t.descripcion)} de este producto">${icono.cerrar(18)}</button>`)).join('')}
+          <div style="height:6px"></div>` : ''}
+      </section>`;
+  }
+  function montarSinBoleta(p) {
+    const ids = sinBoleta(p).parecidos.map(t => t.id);
+    hoja.querySelectorAll('[data-vincular]').forEach(b => b.addEventListener('click', async () => {
+      await vincularProducto([b.dataset.vincular], p.id);
+      aviso('Gasto vinculado'); vistaDetalle();
+    }));
+    hoja.querySelector('#pVincularTodos')?.addEventListener('click', async () => {
+      const n = await vincularProducto(ids, p.id);
+      aviso(`${n} gastos vinculados`, { accion: 'Deshacer', ms: 8000, alAccion: async () => { await vincularProducto(ids, ''); vistaDetalle(); } });
+      vistaDetalle();
+    });
+    hoja.querySelectorAll('[data-desvincular]').forEach(b => b.addEventListener('click', async () => {
+      const tid = b.dataset.desvincular;
+      await vincularProducto([tid], '');
+      aviso('Gasto quitado de este producto', { accion: 'Deshacer', ms: 8000, alAccion: async () => { await vincularProducto([tid], p.id); vistaDetalle(); } });
+      vistaDetalle();
+    }));
   }
 
   function aliasHtml(p) {

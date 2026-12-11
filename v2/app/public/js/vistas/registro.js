@@ -6,7 +6,7 @@
 
 import { estado, guardarTransaccion, borrarTransaccion, restaurarTransaccion, nombreDe } from '../estado.js';
 import { categoriasDe } from '../categorias.js';
-import { sugerenciasDescripcion, categoriasFrecuentes, agruparEventos } from '../calculos.js';
+import { sugerenciasDescripcion, categoriasFrecuentes, agruparEventos, pareceProducto } from '../calculos.js';
 import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, fechaCorta } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
@@ -31,6 +31,10 @@ export function abrirRegistro(existente = null, previo = null) {
     todasCats: false,
     mostrarEvento: !!base?.evento,
     mostrarNotas: !!base?.notas,
+    // Producto vinculado: un gasto sin boleta cuenta en la pestaña Productos
+    producto_id: existente?.producto_id || '',
+    cantidad: existente?.cantidad || 0,
+    puedeProducto: !existente?.boleta_id && estado.productos.length > 0,
   };
 
   const sugerencias = sugerenciasDescripcion(estado.transacciones);
@@ -56,6 +60,7 @@ export function abrirRegistro(existente = null, previo = null) {
           <label for="rDesc">Descripción</label>
           <input id="rDesc" class="entrada" maxlength="120" enterkeyhint="next" placeholder="Ej: Supermercado, Sueldo, Pasaje" value="${esc(f.descripcion)}" aria-describedby="eDesc" />
           <div id="rSug" class="sugerencias" hidden></div>
+          <button type="button" class="aviso info" id="rProdSug" hidden style="text-align:left;display:flex;align-items:center;gap:8px;margin-top:8px;width:100%"></button>
           <div id="eDesc" class="error-campo" aria-live="polite"></div>
         </div>
 
@@ -82,6 +87,12 @@ export function abrirRegistro(existente = null, previo = null) {
           </label>
           <button type="button" class="chip" id="rBtnEvento" aria-expanded="${f.mostrarEvento}">${icono.etiqueta(18)}Evento</button>
           <button type="button" class="chip" id="rBtnNotas" aria-expanded="${f.mostrarNotas}">${icono.nota(18)}Notas</button>
+          ${f.puedeProducto ? `<button type="button" class="chip" id="rBtnProd" aria-expanded="${!!f.producto_id}">${icono.bolsa(18)}Producto</button>` : ''}
+        </div>
+
+        <div class="campo" id="rProdCampo" hidden>
+          <span class="etiqueta">Producto <span class="ayuda">(así cuenta en la pestaña Productos)</span></span>
+          <div id="rProdCaja"></div>
         </div>
 
         <div class="campo" id="rEventoCampo" ${f.mostrarEvento ? '' : 'hidden'}>
@@ -193,6 +204,75 @@ function montar(hoja, f, existente, sugerencias) {
   desplegar($('#rBtnEvento'), $('#rEventoCampo'), $('#rEvento'));
   desplegar($('#rBtnNotas'), $('#rNotasCampo'), $('#rNotas'));
 
+  /* --- Producto vinculado (solo gastos sin boleta) --- */
+  const prodSug = $('#rProdSug'), prodCampo = $('#rProdCampo'), prodCaja = $('#rProdCaja'), btnProd = $('#rBtnProd');
+  let buscandoProd = false;
+  const productoDe = id => estado.productos.find(p => p.id === id);
+  function pintarProducto() {
+    if (!f.puedeProducto) return;
+    const gasto = f.tipo === 'Gasto';
+    btnProd.hidden = !gasto;
+    const p = productoDe(f.producto_id);
+    // Sugerencia automática: la descripción se parece a un producto conocido
+    const sugerido = gasto && !p && !buscandoProd && inDesc.value.trim().length >= 4
+      ? estado.productos.find(x => pareceProducto(inDesc.value, x)) : null;
+    prodSug.hidden = !sugerido;
+    if (sugerido) {
+      prodSug.innerHTML = `${icono.bolsa(18)}<span>¿Es <strong>${esc(sugerido.nombre)}</strong>? Toca para vincularlo y que cuente en Productos.</span>`;
+      prodSug.dataset.id = sugerido.id;
+    }
+    prodCampo.hidden = !gasto || (!p && !buscandoProd);
+    btnProd.setAttribute('aria-expanded', String(!prodCampo.hidden));
+    if (prodCampo.hidden) return;
+    if (p) {
+      prodCaja.innerHTML = `
+        <div class="lista"><div class="mov" style="cursor:default">
+          <span class="izq"><span class="desc" style="display:block">${esc(p.nombre)}</span><span class="meta" style="display:block">${esc(p.categoria)}</span></span>
+          <button type="button" class="btn-icono" id="rProdQuitar" aria-label="Quitar producto">${icono.cerrar(18)}</button>
+        </div></div>
+        <div class="campo" style="margin-top:10px">
+          <label for="rProdCant">Cantidad <span class="ayuda">(opcional; sirve para saber el precio por unidad)</span></label>
+          <input id="rProdCant" class="entrada" inputmode="decimal" placeholder="1" value="${f.cantidad > 0 ? String(f.cantidad) : ''}" />
+        </div>`;
+      $('#rProdQuitar').addEventListener('click', () => { f.producto_id = ''; f.cantidad = 0; buscandoProd = false; pintarProducto(); });
+      $('#rProdCant').addEventListener('input', e => {
+        const n = Number.parseFloat(e.target.value.replace(',', '.'));
+        f.cantidad = Number.isFinite(n) && n > 0 && n <= 10000 ? Math.round(n * 1000) / 1000 : 0;
+      });
+    } else {
+      prodCaja.innerHTML = `
+        <div class="buscador">${icono.buscar(18)}<input id="rProdBuscar" class="entrada" type="search" placeholder="Buscar en tus productos" aria-label="Buscar producto" /></div>
+        <div class="lista" id="rProdLista" style="margin-top:8px"></div>`;
+      const pintarLista = () => {
+        const q = normalizar($('#rProdBuscar').value);
+        const xs = estado.productos
+          .filter(x => !q || normalizar(`${x.nombre} ${(x.alias || []).join(' ')}`).includes(q))
+          .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).slice(0, 6);
+        $('#rProdLista').innerHTML = xs.map(x => `
+          <button type="button" class="mov" data-prod="${esc(x.id)}">
+            <span class="izq"><span class="desc" style="display:block">${esc(x.nombre)}</span><span class="meta" style="display:block">${esc(x.categoria)}</span></span>
+          </button>`).join('') || '<p class="ayuda" style="padding:12px 16px">Ningún producto con ese nombre. Los productos nuevos se crean al escanear una boleta.</p>';
+      };
+      $('#rProdBuscar').addEventListener('input', pintarLista);
+      $('#rProdLista').addEventListener('click', e => {
+        const b = e.target.closest('[data-prod]');
+        if (!b) return;
+        f.producto_id = b.dataset.prod; buscandoProd = false; pintarProducto();
+      });
+      pintarLista();
+    }
+  }
+  if (f.puedeProducto) {
+    btnProd.addEventListener('click', () => {
+      if (f.producto_id || buscandoProd) { if (!f.producto_id) { buscandoProd = false; pintarProducto(); } return; }
+      buscandoProd = true; pintarProducto(); $('#rProdBuscar')?.focus();
+    });
+    prodSug.addEventListener('click', () => { f.producto_id = prodSug.dataset.id; pintarProducto(); });
+    inDesc.addEventListener('input', pintarProducto);
+    hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.addEventListener('click', pintarProducto));
+    pintarProducto();
+  }
+
   /* --- Guardar --- */
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -218,6 +298,7 @@ function montar(hoja, f, existente, sugerencias) {
         id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha,
         evento: $('#rEventoCampo').hidden ? '' : $('#rEvento').value,
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,
+        ...(f.puedeProducto ? { producto_id: f.tipo === 'Gasto' ? f.producto_id : '', cantidad: f.tipo === 'Gasto' && f.producto_id ? f.cantidad : 0 } : {}),
       });
       cerrarHojaYVolver();
       const cuando = fila.fecha === hoyISO() ? '' : ` (${fechaCorta(fila.fecha)})`;
