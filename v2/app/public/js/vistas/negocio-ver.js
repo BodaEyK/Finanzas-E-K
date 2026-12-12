@@ -7,6 +7,7 @@ import { estado } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 import { rutaNegocio } from './negocio-comun.js';
+import { htmlCasa, htmlListaCasa, abrirPasarCasa } from './negocio-casa.js';
 
 const MEDIO = { yape: 'Yape/Plin', efectivo: 'Efectivo' };
 
@@ -87,6 +88,8 @@ export function vistaNegocio(cont, negocioId) {
           <div class="stock-bajo-cab"><h3>Se está acabando</h3><a href="${rutaNegocio(negocioId, 'catalogo')}">Ver stock</a></div>
           <div class="chips">${r.stockBajo.map(f => `<span class="chip estatico">${esc(f.producto.nombre)} <strong>${f.stock}</strong></span>`).join('')}</div>
         </section>` : ''}
+      ${htmlCasa(negocio, mes)}
+      ${htmlListaCasa(negocio, mes)}
     </div>
     <div class="col-b">
       <section>
@@ -99,6 +102,11 @@ export function vistaNegocio(cont, negocioId) {
     </div>`;
 
   cont.querySelector('#nVender').addEventListener('click', () => abrirVenta(negocioId));
+  cont.querySelector('#nCasa').addEventListener('click', () => abrirPasarCasa(negocio));
+  cont.querySelectorAll('[data-casa]').forEach(b => b.addEventListener('click', () => {
+    const t = estado.transacciones.find(x => x.id === b.dataset.casa);
+    if (t) abrirPasarCasa(negocio, t);
+  }));
   cont.querySelectorAll('[data-venta]').forEach(b => b.addEventListener('click', () => {
     const v = estado.neg_ventas.find(x => x.id === b.dataset.venta);
     if (v) abrirVenta(negocioId, v);

@@ -127,6 +127,22 @@ export async function guardarNegocio(tabla, datos) {
   return fila;
 }
 
+/** Guarda de una vez las filas de un negocio traídas de un archivo (ya revisadas).
+    Los ids vienen del archivo: volver a importar actualiza, no duplica. */
+export async function importarNegocio(tablas) {
+  const ahora = new Date().toISOString();
+  const cambios = [];
+  for (const tabla of TABLAS_NEGOCIO) {
+    for (const datos of tablas[tabla] || []) {
+      const previa = estado[tabla].find(x => x.id === datos.id);
+      cambios.push({ tabla, fila: { ...(previa || {}), ...datos, borrado: 0,
+        creado_por: previa ? previa.creado_por : estado.usuario?.email, actualizado_en: ahora } });
+    }
+  }
+  await aplicar(cambios);
+  return cambios.length;
+}
+
 /** Borra (marca como borrada) una fila de negocios. Devuelve la fila previa para deshacer. */
 export async function borrarNegocio(tabla, id) {
   const previa = estado[tabla].find(x => x.id === id);

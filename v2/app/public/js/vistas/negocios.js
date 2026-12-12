@@ -11,6 +11,7 @@ import { vistaNegocio } from './negocio-ver.js';
 import { vistaFiados, vistaCliente } from './negocio-clientes.js';
 import { vistaCatalogo, vistaCompras } from './negocio-catalogo.js';
 import { paramsNegocio } from './negocio-comun.js';
+import { abrirImportar } from './negocio-importar.js';
 
 /** id del negocio abierto (#/negocios?id=…), o '' en la lista. */
 export const negocioAbierto = () => new URLSearchParams(location.hash.split('?')[1] || '').get('id') || '';
@@ -52,8 +53,10 @@ export function vistaNegocios(cont) {
         <h3>Todavía no hay negocios</h3>
         <p>Lleva aquí las ventas, los fiados y el stock de un emprendimiento, separado de la plata de la casa.</p>
         <button type="button" class="btn btn-primario" id="nNuevo">${icono.mas(20)}Crear negocio</button>
+        <button type="button" class="btn btn-texto" id="nImportar">Cargar desde un archivo</button>
       </div>`;
     cont.querySelector('#nNuevo').addEventListener('click', () => abrirNuevoNegocio());
+    cont.querySelector('#nImportar').addEventListener('click', () => abrirImportar());
     return;
   }
 
@@ -76,9 +79,11 @@ export function vistaNegocios(cont) {
         <div class="nombre">Pasado a la casa en ${esc(nombreMes(mes).toLowerCase())}</div>
         <div class="meta">${soles(aCasa)}. Cuando saques ganancias, quedan como ingreso “Negocio/Emprendimiento”.</div>
       </div>
-    </section>`;
+    </section>
+    <button type="button" class="btn btn-texto" id="nImportar" style="align-self:center">Cargar un negocio desde un archivo</button>`;
 
   cont.querySelector('#nNuevo').addEventListener('click', () => abrirNuevoNegocio());
+  cont.querySelector('#nImportar').addEventListener('click', () => abrirImportar());
   cont.querySelectorAll('[data-negocio]').forEach(b => b.addEventListener('click', () => {
     location.hash = '#/negocios?id=' + encodeURIComponent(b.dataset.negocio);
   }));

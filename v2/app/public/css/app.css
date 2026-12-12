@@ -863,3 +863,11 @@ a.enlace:hover { text-decoration: underline; }
 .archivados > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); padding: 10px 4px; }
 .archivados .mov { opacity: .65; }
 a.btn { text-decoration: none; }
+
+/* Fase 5: cargar desde archivo */
+.importar-resumen { margin-top: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.importar-resumen .nombre { font-size: 16px; font-weight: 700; }
+.importar-resumen .meta { font-size: 12px; color: var(--muted); }
+.importar-resumen dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0 0; }
+.importar-resumen dt { font-size: 12px; color: var(--muted); }
+.importar-resumen dd { margin: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
