@@ -5,6 +5,7 @@ import { soles, esc, fechaBoton, cantidadTexto } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 import { abrirProducto } from './producto.js';
+import { editarBoleta } from './revision.js';
 
 export function abrirBoleta(id) {
   const b = estado.boletas.find(x => x.id === id);
@@ -25,7 +26,8 @@ export function abrirBoleta(id) {
         </div>
         ${b.qr_ok ? `<div class="linea-ok">${icono.check(14)}<span>Verificada con el QR de SUNAT</span></div>` : ''}
       </section>
-      <div class="fila-info"><span>${b.items.length} producto${b.items.length === 1 ? '' : 's'}</span>${suma !== b.total_cent ? `<span>Suman ${soles(suma)}</span>` : ''}</div>
+      ${suma !== b.total_cent ? `<div class="aviso warn">Los productos suman <strong>${soles(suma)}</strong> y la boleta dice <strong>${soles(b.total_cent)}</strong>. Toca <strong>Editar boleta</strong> para agregar lo que falta o corregir el total.</div>` : ''}
+      <div class="fila-info"><span>${b.items.length} producto${b.items.length === 1 ? '' : 's'}</span></div>
       <section class="lista">
         ${b.items.map(it => `
           <button type="button" class="item" data-prod="${esc(it.producto_id)}">
@@ -36,13 +38,18 @@ export function abrirBoleta(id) {
       ${gastos.length ? `
         <div class="ayuda" style="text-align:left">Registrada como ${gastos.length} gasto${gastos.length > 1 ? 's' : ''}:</div>
         <div class="reparto">${gastos.map(g => `<span><span>${esc(g.categoria)}</span><strong>${soles(g.monto_cent)}</strong></span>`).join('')}</div>` : ''}`,
-    pie: `<button type="button" class="btn btn-peligro btn-bloque" id="bBorrar">${icono.basura(18)}Eliminar boleta y sus gastos</button>`,
+    pie: `<button type="button" class="btn btn-primario btn-bloque" id="bEditar">${icono.lapiz(18)}Editar boleta</button>
+      <button type="button" class="btn btn-peligro btn-bloque" id="bBorrar">${icono.basura(18)}Eliminar boleta y sus gastos</button>`,
     alMontar: hoja => {
       hoja.querySelectorAll('[data-prod]').forEach(x => x.addEventListener('click', () => {
         if (!x.dataset.prod) return;
         cerrarHojaYVolver();
         setTimeout(() => abrirProducto(x.dataset.prod), 300);
       }));
+      hoja.querySelector('#bEditar').addEventListener('click', () => {
+        cerrarHojaYVolver();
+        setTimeout(() => editarBoleta(id), 300);
+      });
       hoja.querySelector('#bBorrar').addEventListener('click', async () => {
         await borrarBoleta(id);
         cerrarHojaYVolver();

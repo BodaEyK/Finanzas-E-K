@@ -121,9 +121,13 @@ export function iconoProducto(nombre, categoria, tam = 20) {
   return S(DIBUJO[d])(tam);
 }
 
-/** Movimiento: un gasto que nombra un producto conocido usa su dibujo; si no, el de su categoría. */
+/** Movimiento de compras que nombra un producto conocido usa su dibujo; si no, el de su categoría. */
+const CON_PRODUCTOS = new Set(['Alimentación', 'Salud', 'Bebé/Familia', 'Otros Gastos']);
+
 export function iconoMovimiento(t, tam = 20) {
-  const d = (t.tipo === 'Gasto' && dibujoPorTexto(t.descripcion)) || POR_CATEGORIA[t.categoria] || 'puntos';
+  // Solo en categorías de compras: "Pasaje a Bazar Mi Gloria" (Transporte) no es leche
+  const porTexto = t.tipo === 'Gasto' && CON_PRODUCTOS.has(t.categoria) ? dibujoPorTexto(t.descripcion) : null;
+  const d = porTexto || POR_CATEGORIA[t.categoria] || 'puntos';
   return S(DIBUJO[d])(tam);
 }
 

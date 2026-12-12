@@ -5,7 +5,7 @@
    · Al guardar: un gasto por categoría + productos al catálogo.
    ============================================================ */
 
-import { estado, guardarBoleta, avisar } from '../estado.js';
+import { estado, guardarBoleta, actualizarBoleta, deshacerEdicionBoleta, avisar } from '../estado.js';
 import { CATEGORIAS_GASTO } from '../categorias.js';
 import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, cantidadTexto } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
@@ -13,7 +13,18 @@ import { icono } from '../iconos.js';
 
 const UNIDADES = [['u', 'Unidades'], ['kg', 'Kilos'], ['l', 'Litros']];
 
-export function abrirRevision(leida, qr, previo = null) {
+/** Editar una boleta ya guardada: la misma pantalla, con sus datos. */
+export function editarBoleta(id) {
+  const g = estado.boletas.find(x => x.id === id);
+  if (!g) { aviso('Esa boleta ya no existe'); return; }
+  abrirRevision(null, null, {
+    tienda: g.tienda, ruc: g.ruc, comprobante: g.comprobante, fecha: g.fecha, total_cent: g.total_cent,
+    items: g.items.map(it => ({ ...it, dudoso: false })),
+  }, { editar: g });
+}
+
+export function abrirRevision(leida, qr, previo = null, opciones = {}) {
+  const original = opciones.editar || null;   // boleta guardada que se está editando
   const b = previo || {
     tienda: leida.tienda,
     ruc: leida.ruc || qr?.ruc || '',
@@ -37,7 +48,7 @@ export function abrirRevision(leida, qr, previo = null) {
 
   /* ---------- Lista ---------- */
   function vistaLista() {
-    hoja.querySelector('#hoja-titulo').textContent = 'Revisar boleta';
+    hoja.querySelector('#hoja-titulo').textContent = original ? 'Editar boleta' : 'Revisar boleta';
     const dudosos = b.items.filter(it => it.dudoso).length;
     const dif = suma() - b.total_cent;
     const reparto = porCategoria();
@@ -81,7 +92,9 @@ export function abrirRevision(leida, qr, previo = null) {
       ${reparto.length ? `<div class="ayuda" style="text-align:left">Se registrará como ${reparto.length} gasto${reparto.length > 1 ? 's' : ''}:</div>
       <div class="reparto">${reparto.map(([c, cent]) => `<span><span>${esc(c)}</span><strong>${soles(cent)}</strong></span>`).join('')}</div>` : ''}
       <button type="button" class="btn btn-primario btn-bloque" id="vGuardar" ${dudosos || !b.items.length ? 'disabled' : ''}>
-        ${dudosos ? `Confirma ${dudosos} producto${dudosos > 1 ? 's' : ''} marcado${dudosos > 1 ? 's' : ''}` : 'Guardar boleta'}</button>`);
+        ${dudosos ? `Confirma ${dudosos} producto${dudosos > 1 ? 's' : ''} marcado${dudosos > 1 ? 's' : ''}` : original ? 'Guardar cambios' : 'Guardar boleta'}</button>
+      ${original ? '<button type="button" class="btn-texto" id="vCancelar">Cancelar sin cambiar</button>' : ''}`);
+    hoja.querySelector('#vCancelar')?.addEventListener('click', () => { guardada = true; cerrarHojaYVolver(); });
 
     hoja.querySelector('[data-cab]').addEventListener('click', vistaCabecera);
     hoja.querySelector('[data-agregar]').addEventListener('click', () => vistaItem(-1));
@@ -203,6 +216,19 @@ export function abrirRevision(leida, qr, previo = null) {
   async function guardar() {
     const btn = hoja.querySelector('#vGuardar');
     btn.disabled = true;
+    if (original) {
+      // El sello del QR se mantiene solo si total y fecha siguen siendo los verificados
+      const qr_ok = !!original.qr_ok && original.total_cent === b.total_cent && original.fecha === b.fecha;
+      let deshacer;
+      try { deshacer = await actualizarBoleta(original.id, { ...b, qr_ok }); }
+      catch (e) { btn.disabled = false; aviso(e.message || 'No se pudo guardar'); return; }
+      guardada = true;
+      estado.mes = b.fecha.slice(0, 7);
+      cerrarHojaYVolver();
+      avisar();
+      aviso('Boleta actualizada', { accion: 'Deshacer', ms: 8000, alAccion: () => deshacerEdicionBoleta(deshacer) });
+      return;
+    }
     const { gastos } = await guardarBoleta({ ...b, qr_ok: qrCuadra() });
     guardada = true;
     const total = gastos.reduce((s, g) => s + g.monto_cent, 0);
@@ -216,14 +242,14 @@ export function abrirRevision(leida, qr, previo = null) {
   const pie = html => { hoja.querySelector('.hoja-pie').innerHTML = html; };
 
   hoja = abrirHoja({
-    titulo: 'Revisar boleta',
+    titulo: original ? 'Editar boleta' : 'Revisar boleta',
     cuerpo: '',
     pie: ' ',
     alCerrar: () => {
       if (guardada) return;
-      aviso('La boleta no se guardó', {
+      aviso(original ? 'No se guardaron los cambios' : 'La boleta no se guardó', {
         accion: 'Volver a abrir', ms: 10000,
-        alAccion: () => setTimeout(() => abrirRevision(leida, qr, b), 50),
+        alAccion: () => setTimeout(() => abrirRevision(leida, qr, b, opciones), 50),
       });
     },
     alMontar: h => { hoja = h; vistaLista(); },

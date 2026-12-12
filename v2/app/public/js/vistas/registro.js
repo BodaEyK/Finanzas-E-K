@@ -50,7 +50,7 @@ export function abrirRegistro(existente = null, previo = null) {
       <form id="fReg" novalidate autocomplete="off">
         ${editando || previo ? '' : `<button type="button" class="btn btn-secundario btn-bloque" id="rEscanear">${icono.camara(20)}Escanear una boleta</button>`}
         ${editando && existente.boleta_id && estado.boletas.some(b => b.id === existente.boleta_id)
-          ? `<button type="button" class="aviso info" id="rVerBoleta" style="text-align:left;display:flex;align-items:center;gap:8px">${icono.recibo(18)}<span>Viene de una boleta escaneada. <strong>Ver productos</strong></span></button>` : ''}
+          ? `<button type="button" class="aviso info" id="rVerBoleta" style="text-align:left;display:flex;align-items:center;gap:8px">${icono.recibo(18)}<span>Viene de una boleta escaneada. <strong>Ver o editar la boleta</strong></span></button>` : ''}
         <div class="segmento tipo" role="radiogroup" aria-label="Tipo de movimiento">
           <button type="button" role="radio" data-valor="Gasto">Gasto</button>
           <button type="button" role="radio" data-valor="Ingreso">Ingreso</button>

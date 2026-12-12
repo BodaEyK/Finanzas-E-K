@@ -122,18 +122,12 @@ const limpio = t => String(t || '').trim().replace(/\s+/g, ' ');
 const clave = t => limpio(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 /**
- * Guarda una boleta revisada:
- *  · crea los productos nuevos y agrega a los conocidos el texto con que aparecen,
- *  · guarda la boleta con sus productos,
- *  · registra un gasto por cada categoría (todo en un solo paso).
- * Devuelve { boleta, gastos }.
+ * Productos de una boleta: crea los nuevos y agrega a los conocidos el texto
+ * con que aparecen. Devuelve los ítems finales y los productos a guardar.
  */
-export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items }) {
-  const ahora = ahoraIso();
-  const cambios = [];
+function prepararItems(items, ahora) {
   const porNombre = new Map(estado.productos.map(p => [clave(p.nombre), p]));
   const tocados = new Map();
-
   const itemsFinales = items.map(it => {
     let prod = it.producto_id && (tocados.get(it.producto_id) || estado.productos.find(p => p.id === it.producto_id));
     if (!prod) prod = porNombre.get(clave(it.nombre));
@@ -153,7 +147,27 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
       total_cent: it.total_cent, categoria: it.categoria,
     };
   });
-  for (const p of tocados.values()) cambios.push({ tabla: 'productos', fila: p });
+  return { itemsFinales, productos: [...tocados.values()] };
+}
+
+/** Suma de los ítems por categoría → [[categoria, cent], …] sin ceros */
+function repartoPorCategoria(items) {
+  const m = new Map();
+  for (const it of items) m.set(it.categoria, (m.get(it.categoria) || 0) + it.total_cent);
+  return [...m.entries()].filter(([, c]) => c > 0);
+}
+
+/**
+ * Guarda una boleta revisada:
+ *  · crea los productos nuevos y agrega a los conocidos el texto con que aparecen,
+ *  · guarda la boleta con sus productos,
+ *  · registra un gasto por cada categoría (todo en un solo paso).
+ * Devuelve { boleta, gastos }.
+ */
+export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items }) {
+  const ahora = ahoraIso();
+  const { itemsFinales, productos } = prepararItems(items, ahora);
+  const cambios = productos.map(p => ({ tabla: 'productos', fila: p }));
 
   const boleta = {
     id: nuevoId(), fecha, tienda: limpio(tienda), ruc: ruc || '', comprobante: limpio(comprobante),
@@ -162,9 +176,7 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
   };
   cambios.push({ tabla: 'boletas', fila: boleta });
 
-  const porCategoria = new Map();
-  for (const it of itemsFinales) porCategoria.set(it.categoria, (porCategoria.get(it.categoria) || 0) + it.total_cent);
-  const gastos = [...porCategoria.entries()].filter(([, c]) => c > 0).map(([categoria, monto_cent]) => ({
+  const gastos = repartoPorCategoria(itemsFinales).map(([categoria, monto_cent]) => ({
     id: nuevoId(), fecha, descripcion: boleta.tienda, categoria, tipo: 'Gasto', monto_cent,
     notas: boleta.comprobante ? `Boleta ${boleta.comprobante}` : 'Boleta escaneada',
     evento: '', borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, actualizado_en: ahora,
@@ -173,6 +185,55 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
 
   await aplicar(cambios);
   return { boleta, gastos };
+}
+
+/**
+ * Guarda los cambios de una boleta ya registrada y rehace sus gastos:
+ * cada categoría reutiliza su gasto anterior (conserva notas y evento),
+ * las que ya no están se borran y las nuevas se crean.
+ * Devuelve lo necesario para deshacer.
+ */
+export async function actualizarBoleta(id, { tienda, comprobante, fecha, total_cent, qr_ok, items }) {
+  const antes = estado.boletas.find(x => x.id === id);
+  if (!antes) throw new Error('Esa boleta ya no existe');
+  const gastosAntes = estado.transacciones.filter(t => t.boleta_id === id);
+  const ahora = ahoraIso();
+  const { itemsFinales, productos } = prepararItems(items, ahora);
+  const cambios = productos.map(p => ({ tabla: 'productos', fila: p }));
+
+  const boleta = {
+    ...antes, fecha, tienda: limpio(tienda), comprobante: limpio(comprobante),
+    total_cent, qr_ok: qr_ok ? 1 : 0, items: itemsFinales, borrado: 0, actualizado_en: ahora,
+  };
+  cambios.push({ tabla: 'boletas', fila: boleta });
+
+  const libres = new Map(gastosAntes.map(g => [g.categoria, g]));
+  const gastos = repartoPorCategoria(itemsFinales).map(([categoria, monto_cent]) => {
+    const previo = libres.get(categoria);
+    libres.delete(categoria);
+    return previo
+      ? { ...previo, fecha, descripcion: boleta.tienda, monto_cent, borrado: 0, actualizado_en: ahora }
+      : { id: nuevoId(), fecha, descripcion: boleta.tienda, categoria, tipo: 'Gasto', monto_cent,
+          notas: boleta.comprobante ? `Boleta ${boleta.comprobante}` : 'Boleta escaneada',
+          evento: gastosAntes[0]?.evento || '', borrado: 0, boleta_id: id,
+          creado_por: estado.usuario?.email, actualizado_en: ahora };
+  });
+  for (const g of gastos) cambios.push({ tabla: 'transacciones', fila: g });
+  for (const g of libres.values()) cambios.push({ tabla: 'transacciones', fila: { ...g, borrado: 1, actualizado_en: ahora } });
+
+  await aplicar(cambios);
+  return { antes, gastosAntes, boleta, gastos };
+}
+
+/** Deshace actualizarBoleta: vuelve la boleta y sus gastos a como estaban. */
+export async function deshacerEdicionBoleta({ antes, gastosAntes, gastos }) {
+  const ahora = ahoraIso();
+  const previos = new Set(gastosAntes.map(g => g.id));
+  await aplicar([
+    { tabla: 'boletas', fila: { ...antes, actualizado_en: ahora } },
+    ...gastosAntes.map(g => ({ tabla: 'transacciones', fila: { ...g, borrado: 0, actualizado_en: ahora } })),
+    ...gastos.filter(g => !previos.has(g.id)).map(g => ({ tabla: 'transacciones', fila: { ...g, borrado: 1, actualizado_en: ahora } })),
+  ]);
 }
 
 /** Elimina una boleta y los gastos que generó. */
