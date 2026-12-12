@@ -6,6 +6,7 @@
         Exige el código de invitación; así nadie más puede crear cuentas.
    POST /api/login     { email, password }  → cookie de sesión (30 días)
    POST /api/logout                          → borra la sesión
+   POST /api/cambiar-clave { actual, nueva }  → con sesión; cierra las otras sesiones
    GET  /api/yo                              → { email, nombre, miembros }
 
    Contraseñas: PBKDF2-SHA256 con sal única por usuario.
@@ -165,6 +166,8 @@ export async function manejarAuth(request, env, url, json) {
     return res;
   }
 
+  if (ruta === '/api/cambiar-clave') return cambiarClave(request, env, json);
+
   if (ruta !== '/api/login' && ruta !== '/api/registro') return null;
 
   let body;
@@ -241,5 +244,50 @@ async function login(env, email, password, claves, json) {
   const { token, expira } = await crearSesion(env, u.email);
   const res = json({ email: u.email, nombre: u.nombre });
   res.headers.append('Set-Cookie', cookieSesion(token, expira));
+  return res;
+}
+
+/**
+ * Cambia la contraseña de quien tiene la sesión abierta.
+ * Pide la actual (una sesión robada no basta) y cierra las sesiones de
+ * los otros equipos; la de este equipo sigue abierta.
+ * La contraseña equivocada responde 403, no 401, para no cerrar la sesión.
+ */
+async function cambiarClave(request, env, json) {
+  const u = await usuarioDeSesion(request, env);
+  if (!u) return json({ error: 'Sin sesión' }, 401);
+
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'JSON inválido' }, 400); }
+  const actual = body && typeof body.actual === 'string' ? body.actual : '';
+  const nueva = body && typeof body.nueva === 'string' ? body.nueva : '';
+  const claves = ['ip:' + ipDe(request), 'email:' + u.email];
+
+  if (await bloqueado(env, claves)) {
+    return json({ error: `Demasiados intentos. Espera ${VENTANA_MIN} minutos.` }, 429);
+  }
+  if (nueva.length < MIN_PASSWORD || nueva.length > 200) {
+    return json({ error: `La contraseña nueva debe tener al menos ${MIN_PASSWORD} caracteres` }, 400);
+  }
+
+  const fila = await env.DB.prepare('SELECT hash, sal, iteraciones FROM usuarios WHERE email = ?').bind(u.email).first();
+  const calculado = b64(await pbkdf2(actual, deB64(fila.sal), fila.iteraciones));
+  if (!igualSeguro(calculado, fila.hash)) {
+    await anotarFallo(env, claves);
+    return json({ error: 'La contraseña actual no es correcta' }, 403);
+  }
+  if (actual === nueva) return json({ error: 'La contraseña nueva debe ser distinta de la actual' }, 400);
+
+  const sal = crypto.getRandomValues(new Uint8Array(16));
+  const hash = b64(await pbkdf2(nueva, sal, ITERACIONES));
+  const esta = await sha256(tokenDeCookie(request));
+  await env.DB.batch([
+    env.DB.prepare('UPDATE usuarios SET hash = ?, sal = ?, iteraciones = ?, cambiado_en = ? WHERE email = ?')
+      .bind(hash, b64(sal), ITERACIONES, iso(ahora()), u.email),
+    env.DB.prepare('DELETE FROM sesiones WHERE email = ? AND token_hash != ?').bind(u.email, esta),
+  ]);
+  await limpiarFallos(env, claves);
+  const res = json({ ok: true });
+  if (u.setCookie) res.headers.append('Set-Cookie', u.setCookie);
   return res;
 }

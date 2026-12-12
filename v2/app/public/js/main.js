@@ -8,7 +8,7 @@ import { api, postJSON, alPerderSesion } from './api.js';
 import { sincronizar, iniciarSincronizacion } from './sync.js';
 import { nombreMes, sumarMeses, mesActual, mesCorto, esc } from './formato.js';
 import { icono } from './iconos.js';
-import { abrirHoja, cerrarHojaYVolver, aviso, hayHojaAbierta } from './ui.js';
+import { abrirHoja, cerrarHojaYVolver, aviso, hayHojaAbierta, conOjo } from './ui.js';
 import { vistaEntrar } from './vistas/entrar.js';
 import { vistaInicio } from './vistas/inicio.js';
 import { vistaMovimientos } from './vistas/movimientos.js';
@@ -144,6 +144,7 @@ function abrirCuenta() {
         <div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Última sincronización</span><span class="meta" style="display:block">${esc(ultima)}</span></span></div>
         <div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Cambios por enviar</span><span class="meta" style="display:block">${estado.pendientes.size || 'Ninguno'}</span></span></div>
         ${estado.miembros.length ? `<div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Familia</span><span class="meta" style="display:block">${estado.miembros.map(m => esc(m.nombre)).join(' y ')}</span></span></div>` : ''}
+        <button type="button" class="mov" id="cClave"><span class="izq"><span class="desc" style="display:block">Cambiar contraseña</span><span class="meta" style="display:block">Cierra la sesión en tus otros equipos</span></span><span class="der c-muted">${icono.der(18)}</span></button>
       </div>
       <div class="card" style="padding:14px">
         <div id="cTemaEt" style="font-size:14px;font-weight:650;margin-bottom:10px">Apariencia</div>
@@ -170,6 +171,7 @@ function abrirCuenta() {
         window.temaApp?.elegir(b.dataset.tema);
         hoja.querySelectorAll('[data-tema]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
       }));
+      hoja.querySelector('#cClave').addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirCambioClave, 300); });
       hoja.querySelector('#cXlsMes').addEventListener('click', () => exportarMes());
       hoja.querySelector('#cXlsTodo').addEventListener('click', () => exportarHistorial());
       hoja.querySelector('#cSync').addEventListener('click', async () => {
@@ -186,6 +188,52 @@ function abrirCuenta() {
         try { await postJSON('/api/logout', {}); } catch { /* igual se limpia lo local */ }
         cerrarHojaYVolver();
         await salirLocal();
+      });
+    },
+  });
+}
+
+/* ---------- Cambiar contraseña ---------- */
+function abrirCambioClave() {
+  abrirHoja({
+    titulo: 'Cambiar contraseña',
+    cuerpo: `
+      <form id="fClave" novalidate>
+        <input type="email" autocomplete="username" value="${esc(estado.usuario.email)}" hidden readonly />
+        <div class="campo"><label for="kActual">Contraseña actual</label>
+          <input id="kActual" class="entrada" type="password" autocomplete="current-password" maxlength="200" required /></div>
+        <div class="campo"><label for="kNueva">Contraseña nueva</label>
+          <input id="kNueva" class="entrada" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="kAyuda" />
+          <p class="ayuda" id="kAyuda">Al menos 10 caracteres. Una frase fácil de recordar es más segura que una palabra rara.</p></div>
+        <div class="campo"><label for="kRepite">Repite la contraseña nueva</label>
+          <input id="kRepite" class="entrada" type="password" autocomplete="new-password" maxlength="200" required /></div>
+        <p id="kErr" class="msg-error" role="alert"></p>
+      </form>`,
+    pie: `<button type="submit" form="fClave" class="btn btn-primario btn-bloque" id="kGuardar">Cambiar contraseña</button>
+          <p class="ayuda">Este equipo sigue con la sesión abierta; en los demás tendrás que entrar con la nueva.</p>`,
+    alMontar: hoja => {
+      ['#kActual', '#kNueva', '#kRepite'].forEach(sel => conOjo(hoja.querySelector(sel)));
+      setTimeout(() => hoja.querySelector('#kActual').focus(), 50);
+      hoja.querySelector('#fClave').addEventListener('submit', async e => {
+        e.preventDefault();
+        const actual = hoja.querySelector('#kActual').value;
+        const nueva = hoja.querySelector('#kNueva').value;
+        const err = hoja.querySelector('#kErr');
+        err.textContent = '';
+        if (!actual) { err.textContent = 'Escribe tu contraseña actual.'; return; }
+        if (nueva.length < 10) { err.textContent = 'La contraseña nueva debe tener al menos 10 caracteres.'; return; }
+        if (nueva !== hoja.querySelector('#kRepite').value) { err.textContent = 'Las contraseñas nuevas no coinciden.'; return; }
+        if (!navigator.onLine) { err.textContent = 'Necesitas internet para cambiar la contraseña.'; return; }
+        const btn = hoja.querySelector('#kGuardar');
+        btn.disabled = true;
+        try {
+          await postJSON('/api/cambiar-clave', { actual, nueva });
+          cerrarHojaYVolver();
+          aviso('Contraseña cambiada. Se cerró la sesión en tus otros equipos.');
+        } catch (x) {
+          err.textContent = x.message || 'No se pudo cambiar la contraseña.';
+          btn.disabled = false;
+        }
       });
     },
   });
