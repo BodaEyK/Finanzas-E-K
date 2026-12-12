@@ -88,7 +88,7 @@ function pintarMarco() {
 
   const inicial = (estado.usuario?.nombre || '?').trim().charAt(0).toUpperCase();
   document.getElementById('btnCuenta').innerHTML =
-    `<span style="width:32px;height:32px;border-radius:50%;background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:var(--text)">${esc(inicial)}</span>`;
+    `<span style="width:32px;height:32px;border-radius:50%;background:var(--primary-soft);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:var(--primary-text)">${esc(inicial)}</span>`;
 
   pintarSync();
 }

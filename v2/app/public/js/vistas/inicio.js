@@ -52,15 +52,19 @@ export function vistaInicio(cont) {
   const esteMes = estado.mes === mesActual();
 
   cont.innerHTML = `
-    <section class="card hero" aria-label="Saldo acumulado">
-      <div class="etiqueta">Saldo acumulado</div>
-      <div class="cifra${r.saldo < 0 ? ' neg' : ''}">${soles(r.saldo)}</div>
-      <div class="nota">${esc(notaSaldo)}</div>
+    <section class="card hero saldo" aria-label="Saldo acumulado">
+      <div>
+        <div class="etiqueta">Saldo acumulado</div>
+        <div class="cifra${r.saldo < 0 ? ' neg' : ''}">${soles(r.saldo)}</div>
+        <div class="nota">${esc(notaSaldo)}</div>
+      </div>
+      <div class="hero-cajas">
+        <div><span>Ingresos</span><strong class="i">${soles(r.ingresos)}</strong></div>
+        <div><span>Gastos</span><strong class="g">${soles(r.gastos)}</strong></div>
+      </div>
     </section>
 
     <div class="kpis">
-      <section class="kpi"><div class="etiqueta">Ingresos</div><div class="cifra c-ingreso">${soles(r.ingresos)}</div></section>
-      <section class="kpi"><div class="etiqueta">Gastos</div><div class="cifra c-gasto">${soles(r.gastos)}</div></section>
       <section class="kpi"><div class="etiqueta">Balance del mes</div><div class="cifra c-balance">${soles(r.balance)}</div></section>
       <section class="kpi"><div class="etiqueta">Tasa de ahorro</div><div class="cifra c-ahorro">${tasa}</div><div class="nota">${esc(notaTasa)}</div></section>
     </div>
