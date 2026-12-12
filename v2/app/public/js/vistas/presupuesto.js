@@ -5,7 +5,7 @@ import { PRESUPUESTO_SUGERIDO, CATEGORIA_AHORRO } from '../categorias.js';
 import { soles, aCentimos, centimosATexto, esc, nombreMes } from '../formato.js';
 import { estado, guardarPresupuestos } from '../estado.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { icono } from '../iconos.js';
+import { icono, iconoCategoria, chipIcono } from '../iconos.js';
 
 const ETIQUETA = { ok: 'En rango', alerta: 'Cerca del límite', excedido: 'Excedido', sin: 'Sin presupuesto' };
 
@@ -67,10 +67,13 @@ export function vistaPresupuesto(cont) {
           ? (f.gastado ? 'Gastaste sin presupuesto' : 'Sin presupuesto · toca para definir')
           : resta >= 0 ? `Quedan ${soles(resta)}` : `Excedido por ${soles(-resta)}`;
         return `
-        <button type="button" class="pres-fila" data-cat="${esc(f.categoria)}">
+        <button type="button" class="pres-fila con-ico" data-cat="${esc(f.categoria)}">
+          ${chipIcono(iconoCategoria(f.categoria))}
+          <span class="cuerpo">
           <span class="linea"><span class="nombre">${esc(f.categoria)}</span><span><strong>${soles(f.gastado)}</strong> <span class="c-muted">/ ${soles(f.presupuesto)}</span></span></span>
           <span class="barra ${f.estado === 'excedido' ? 'excedido' : f.estado === 'alerta' ? 'alerta' : ''}" style="display:block"><span style="width:${Math.min(100, pct)}%"></span></span>
           <span class="sub"><span>${esc(sub)}</span>${ETIQUETA[f.estado] && (f.gastado || f.estado === 'sin') ? `<span class="etiqueta-estado ${f.estado}">${ETIQUETA[f.estado]}${f.presupuesto ? ` · ${pct}%` : ''}</span>` : ''}</span>
+          </span>
         </button>`;
       }).join('')}
     </section>`;

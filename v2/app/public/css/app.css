@@ -564,3 +564,13 @@ a.enlace:hover { text-decoration: underline; }
 .hero-cajas span { font-size: 12px; color: var(--hero-suave); }
 .hero-cajas .i { color: var(--hero-ingreso); } .hero-cajas .g { color: var(--hero-gasto); }
 .hero-cajas strong { font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Íconos de categoría y producto ---------- */
+.ico { flex: none; width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
+  background: var(--primary-soft); color: var(--link); }
+.ico.ingreso { background: var(--ok-bg); color: var(--ingreso); }
+.ico.neutro { background: var(--surface-2); color: var(--muted); }
+.mov .izq { flex: 1; }
+.barra-fila.con-ico, .pres-fila.con-ico { flex-direction: row; align-items: center; gap: 12px; }
+.barra-fila.con-ico .ico { width: 36px; height: 36px; border-radius: 12px; }
+.con-ico .cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }

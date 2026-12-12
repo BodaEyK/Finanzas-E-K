@@ -5,7 +5,7 @@ import { soles, solesConSigno, fechaCorta, esc, nombreMes, mesActual, mesCorto, 
 import { estado, nombreDe, estaPendiente, avisar } from '../estado.js';
 import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
-import { icono } from '../iconos.js';
+import { icono, iconoCategoria, iconoMovimiento, chipIcono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
 
 const MAX_BARRAS = 5;
@@ -42,9 +42,12 @@ export function vistaInicio(cont) {
     const pres = montos.get(nombre);
     const sub = pres ? ` <span class="c-muted">/ ${soles(pres)}</span>` : '';
     return `
-      <button type="button" class="barra-fila" ${gris ? 'data-otras' : `data-cat="${esc(nombre)}"`} aria-label="${esc(nombre)}: ${soles(cent)}. Ver detalle">
-        <div class="linea"><span>${esc(nombre)}</span><strong>${soles(cent)}${gris ? '' : sub}</strong></div>
-        <div class="barra${gris ? ' gris' : pres && cent > pres ? ' excedido' : ''}"><span style="width:${Math.max(2, Math.round(cent / maximo * 100))}%"></span></div>
+      <button type="button" class="barra-fila con-ico" ${gris ? 'data-otras' : `data-cat="${esc(nombre)}"`} aria-label="${esc(nombre)}: ${soles(cent)}. Ver detalle">
+        ${chipIcono(iconoCategoria(gris ? 'Otros Gastos' : nombre, 18), gris ? 'neutro' : '')}
+        <span class="cuerpo">
+          <span class="linea"><span>${esc(nombre)}</span><strong>${soles(cent)}${gris ? '' : sub}</strong></span>
+          <span class="barra${gris ? ' gris' : pres && cent > pres ? ' excedido' : ''}" style="display:block"><span style="width:${Math.max(2, Math.round(cent / maximo * 100))}%"></span></span>
+        </span>
       </button>`;
   };
 
@@ -203,6 +206,7 @@ function abrirOtras(resto) {
     titulo: `Otras ${resto.length} categorías`,
     cuerpo: `<section class="lista">${resto.map(c => `
       <button type="button" class="mov" data-cat="${esc(c.categoria)}">
+        ${chipIcono(iconoCategoria(c.categoria))}
         <span class="izq"><span class="desc" style="display:block">${esc(c.categoria)}</span></span>
         <span class="der"><span class="monto" style="display:block">${soles(c.cent)}</span></span>
       </button>`).join('')}</section>`,
@@ -218,6 +222,7 @@ export function filaMovimiento(t, { fecha = true } = {}) {
   const evento = t.evento ? ` · ${esc(t.evento)}` : '';
   return `
     <button type="button" class="mov" data-id="${esc(t.id)}">
+      ${chipIcono(iconoMovimiento(t), t.tipo === 'Ingreso' ? 'ingreso' : '')}
       <span class="izq">
         <span class="desc" style="display:block">${esc(t.descripcion)}</span>
         <span class="meta" style="display:block">${esc(t.categoria)}${evento}${quien}</span>

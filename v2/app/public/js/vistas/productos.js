@@ -3,7 +3,7 @@
 import { productosDelMes } from '../calculos.js';
 import { soles, esc, cantidadTexto, fechaCorta } from '../formato.js';
 import { estado } from '../estado.js';
-import { icono } from '../iconos.js';
+import { icono, iconoProducto, chipIcono } from '../iconos.js';
 import { abrirEscaner } from './escanear.js';
 import { abrirProducto } from './producto.js';
 import { abrirBoleta } from './boleta.js';
@@ -46,6 +46,7 @@ export function vistaProductos(cont) {
       : `<span class="monto" style="display:block">${soles(f.total)}</span>`;
     return `
       <button type="button" class="mov" ${f.producto_id ? `data-prod="${esc(f.producto_id)}"` : 'disabled'}>
+        ${chipIcono(iconoProducto(f.nombre, f.categoria))}
         <span class="izq"><span class="desc" style="display:block">${esc(f.nombre)}</span><span class="meta" style="display:block">${esc(sub)}</span></span>
         <span class="der">${der}</span>
       </button>`;
@@ -69,6 +70,7 @@ export function vistaProductos(cont) {
     <section class="lista" aria-label="Productos">
       ${visibles.map(fila).join('')}
       ${resto.length ? `<button type="button" class="mov" data-todos>
+        ${chipIcono(icono.bolsa(20), 'neutro')}
         <span class="izq"><span class="desc" style="display:block">Otros ${resto.length} producto${resto.length > 1 ? 's' : ''}</span><span class="meta" style="display:block">Toca para ver todos</span></span>
         <span class="der"><span class="monto c-muted" style="display:block">${soles(resto.reduce((s, f) => s + f.total, 0))}</span></span>
       </button>` : ''}
@@ -79,6 +81,7 @@ export function vistaProductos(cont) {
     <section class="lista">
       ${boletasMes.map(b => `
         <button type="button" class="mov" data-boleta="${esc(b.id)}">
+          ${chipIcono(icono.recibo(20))}
           <span class="izq"><span class="desc" style="display:block">${esc(b.tienda)}</span>
             <span class="meta" style="display:block">${esc(fechaCorta(b.fecha))} · ${b.items.length} producto${b.items.length === 1 ? '' : 's'}${b.qr_ok ? ' · QR verificado' : ''}</span></span>
           <span class="der"><span class="monto" style="display:block">${soles(b.items.reduce((s, it) => s + it.total_cent, 0))}</span></span>
