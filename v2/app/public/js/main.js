@@ -145,6 +145,14 @@ function abrirCuenta() {
         ${estado.miembros.length ? `<div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Familia</span><span class="meta" style="display:block">${estado.miembros.map(m => esc(m.nombre)).join(' y ')}</span></span></div>` : ''}
       </div>
       <div class="card" style="padding:14px">
+        <div id="cTemaEt" style="font-size:14px;font-weight:650;margin-bottom:10px">Apariencia</div>
+        <div class="segmento" role="radiogroup" aria-labelledby="cTemaEt">
+          ${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([v, n]) =>
+            `<button type="button" role="radio" data-tema="${v}" aria-checked="${window.temaApp?.actual() === v}">${n}</button>`).join('')}
+        </div>
+        <p class="ayuda" style="margin-top:8px">Automático sigue el modo de tu celular. Se guarda solo en este equipo.</p>
+      </div>
+      <div class="card" style="padding:14px">
         <div style="font-size:14px;font-weight:650;margin-bottom:10px">Descargar en Excel</div>
         <div class="dos-botones">
           <button type="button" class="btn btn-secundario" id="cXlsMes">${icono.descarga(18)}${esc(mesCorto(estado.mes).replace(/^./, c => c.toUpperCase()) + ' ' + estado.mes.slice(0, 4))}</button>
@@ -157,6 +165,10 @@ function abrirCuenta() {
       <button type="button" class="btn btn-secundario btn-bloque" id="cSync">Sincronizar ahora</button>
       <button type="button" class="btn btn-peligro btn-bloque" id="cSalir">${icono.salir(18)}Cerrar sesión</button>`,
     alMontar: hoja => {
+      hoja.querySelectorAll('[data-tema]').forEach(b => b.addEventListener('click', () => {
+        window.temaApp?.elegir(b.dataset.tema);
+        hoja.querySelectorAll('[data-tema]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+      }));
       hoja.querySelector('#cXlsMes').addEventListener('click', () => exportarMes());
       hoja.querySelector('#cXlsTodo').addEventListener('click', () => exportarHistorial());
       hoja.querySelector('#cSync').addEventListener('click', async () => {

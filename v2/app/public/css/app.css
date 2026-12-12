@@ -4,7 +4,7 @@
    sobre su fondo. Zonas táctiles de 44 px o más.
    ============================================================ */
 
-/* Oscuro por defecto; el modo claro se activa si el celular lo pide. */
+/* Oscuro por defecto; claro según el celular o lo elegido en Mi cuenta (data-tema). */
 :root {
   color-scheme: dark;
 
@@ -87,8 +87,9 @@
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
+/* Modo claro: si el celular lo pide (y no se eligió oscuro) o si se eligió claro */
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-tema="oscuro"]) {
     color-scheme: light;
 
     --bg: #FBF7F2;
@@ -149,6 +150,67 @@
     --sobre-foto: rgba(43, 33, 28, .78);
     --shadow-lg: 0 24px 48px rgba(43, 33, 28, .22);
   }
+}
+:root[data-tema="claro"] {
+    color-scheme: light;
+
+    --bg: #FBF7F2;
+    --surface: #FFFFFF;
+    --surface-2: #F4EDE4;
+    --surface-3: #EADFD2;
+    --border: #E8DDD0;
+    --border-strong: #CDBBA9;
+
+    --text: #2B211C;
+    --text-2: #5C4D44;
+    --muted: #6E5E54;
+    --placeholder: #9A8A7F;
+
+    --primary: #B85C44;
+    --primary-hover: #A04E38;
+    --on-primary: #FFFFFF;
+    --primary-soft: #FBE4DC;
+    --primary-line: #D9694E;
+    --primary-text: #8F4430;
+    --link: #A9533C;
+    --focus-ring: rgba(184, 92, 68, .22);
+
+    --hero-bg: #B85C44;
+    --hero-borde: #B85C44;
+    --hero-texto: #FFFFFF;
+    --hero-suave: #FCE3DA;
+    --hero-caja: rgba(255, 255, 255, .14);
+    --hero-ingreso: #FFFFFF;
+    --hero-gasto: #FFFFFF;
+
+    --ingreso: #1F7A70;
+    --gasto: #C2413A;
+    --balance: #3D5A80;
+    --ahorro: #8A5A0F;
+    --saldo: #2B211C;
+
+    --ok-bg: #E3F1EE;
+    --ingreso-soft-text: #155C54;
+    --gasto-soft: #FBE6E4;
+    --gasto-soft-text: #9E2F29;
+    --warn-bg: #FDF1DD;
+    --warn-line: #F0D9A8;
+    --warn-text: #6E4709;
+    --err-bg: #FBE6E4;
+    --err-line: #EDB4AF;
+    --err-text: #A8322C;
+    --insignia-bg: #E4ECF5;
+    --insignia-text: #2F4866;
+
+    --topbar-bg: rgba(251, 247, 242, .92);
+    --velo: rgba(43, 33, 28, .45);
+    --sombra-fab: 0 8px 20px rgba(184, 92, 68, .35);
+    --sombra-logo: 0 10px 30px rgba(184, 92, 68, .3);
+    --toast-bg: #2B211C;
+    --toast-text: #FBF7F2;
+    --toast-accion: #F2B9A6;
+    --sobre-foto: rgba(43, 33, 28, .78);
+    --shadow-lg: 0 24px 48px rgba(43, 33, 28, .22);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
