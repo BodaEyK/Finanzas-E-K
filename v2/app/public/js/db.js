@@ -2,14 +2,16 @@
    Base de datos del teléfono (IndexedDB)
 
    transacciones / presupuestos / boletas / productos : copia local
+   negocios / neg_*             : copia local de los negocios
    pendientes                   : cambios por enviar (clave 'tabla:id';
                                   solo el último cambio de cada fila)
    meta                         : rev, usuario, miembros, última sync
    ============================================================ */
 
 const NOMBRE = 'finanzas-ek';
-const VERSION = 2;
-export const TABLAS = ['transacciones', 'presupuestos', 'boletas', 'productos'];
+const VERSION = 3;
+export const TABLAS_NEGOCIO = ['negocios', 'neg_productos', 'neg_clientes', 'neg_ventas', 'neg_compras', 'neg_ajustes'];
+export const TABLAS = ['transacciones', 'presupuestos', 'boletas', 'productos', ...TABLAS_NEGOCIO];
 
 let _db;
 
@@ -17,12 +19,15 @@ function abrir() {
   if (_db) return Promise.resolve(_db);
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(NOMBRE, VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = e => {
       const db = req.result;
       // Crea solo lo que falta: así una actualización conserva los datos
       for (const t of TABLAS) if (!db.objectStoreNames.contains(t)) db.createObjectStore(t, { keyPath: 'id' });
       if (!db.objectStoreNames.contains('pendientes')) db.createObjectStore('pendientes', { keyPath: 'clave' });
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+      // Al llegar las tablas de negocios (v3) se vuelve a pedir todo al servidor:
+      // la versión anterior de la app saltaba esas filas sin guardarlas.
+      if (e.oldVersion > 0 && e.oldVersion < 3) req.transaction.objectStore('meta').delete('rev');
     };
     req.onsuccess = () => {
       _db = req.result;

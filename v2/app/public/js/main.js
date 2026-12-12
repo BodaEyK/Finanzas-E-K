@@ -3,11 +3,11 @@
    ============================================================ */
 
 import { estado, alCambiar, avisar, cargarLocal, trasGuardar } from './estado.js';
-import { leerMeta, guardarMeta, leerTodo, borrarTodo } from './db.js';
+import { leerMeta, guardarMeta, leerTodo, borrarTodo, TABLAS_NEGOCIO } from './db.js';
 import { api, postJSON, alPerderSesion } from './api.js';
 import { sincronizar, iniciarSincronizacion } from './sync.js';
 import { nombreMes, sumarMeses, mesActual, mesCorto, esc } from './formato.js';
-import { icono } from './iconos.js';
+import { icono, chipIcono } from './iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso, hayHojaAbierta, conOjo } from './ui.js';
 import { vistaEntrar } from './vistas/entrar.js';
 import { vistaInicio } from './vistas/inicio.js';
@@ -15,19 +15,25 @@ import { vistaMovimientos } from './vistas/movimientos.js';
 import { vistaPresupuesto } from './vistas/presupuesto.js';
 import { vistaEventos } from './vistas/eventos.js';
 import { vistaProductos } from './vistas/productos.js';
+import { vistaNegocios, negocioAbierto } from './vistas/negocios.js';
+import { abrirVenta } from './vistas/venta.js';
 import { exportarMes, exportarHistorial } from './exportar.js';
 import { abrirRegistro } from './vistas/registro.js';
 
+// `mas`: en el celular no van en la barra de abajo sino en el menú "Más"
+// (en la computadora, con la barra lateral, se ven todas).
 const RUTAS = {
   inicio:      { titulo: 'Inicio',      icono: icono.inicio,      vista: vistaInicio,      mes: true },
   movimientos: { titulo: 'Movimientos', icono: icono.lista,       vista: vistaMovimientos, mes: true },
-  productos:   { titulo: 'Productos',   icono: icono.bolsa,       vista: vistaProductos,   mes: true },
-  eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false },
+  negocios:    { titulo: 'Negocios',    icono: icono.tienda,      vista: vistaNegocios,    mes: true },
   presupuesto: { titulo: 'Presupuesto', icono: icono.presupuesto, vista: vistaPresupuesto, mes: true },
+  productos:   { titulo: 'Productos',   icono: icono.bolsa,       vista: vistaProductos,   mes: true, mas: 'Precios y boletas del súper' },
+  eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false, mas: 'Viajes, cumpleaños y gastos agrupados' },
 };
 
 const raiz = document.getElementById('app');
 let rutaActual = null;
+let hashActual = '';
 
 const rutaDeHash = () => {
   const r = location.hash.replace(/^#\/?/, '').split('?')[0];
@@ -53,14 +59,20 @@ function montarMarco() {
       <nav class="nav" aria-label="Secciones">
         <div class="nav-in">
           <div class="nav-marca" aria-hidden="true"><span class="nav-logo">${icono.logo(20)}</span><span>Finanzas E&amp;K</span></div>
-          ${Object.entries(RUTAS).map(([id, r]) => `<a href="#/${id}" data-ruta="${id}">${r.icono(22)}<span>${r.titulo}</span></a>`).join('')}
+          ${Object.entries(RUTAS).map(([id, r]) => `<a href="#/${id}" data-ruta="${id}"${r.mas ? ' data-mas' : ''}>${r.icono(22)}<span>${r.titulo}</span></a>`).join('')}
+          <button type="button" class="nav-mas" id="navMas" aria-haspopup="dialog">${icono.masOpciones(22)}<span>Más</span></button>
         </div>
       </nav>
     </div>`;
 
-  document.getElementById('fab').addEventListener('click', () => abrirRegistro());
+  // Dentro de un negocio el botón + registra una venta; en el resto, un movimiento
+  document.getElementById('fab').addEventListener('click', () => {
+    const neg = rutaActual === 'negocios' ? negocioAbierto() : '';
+    if (neg && estado.negocios.some(n => n.id === neg)) abrirVenta(neg); else abrirRegistro();
+  });
   document.getElementById('estadoSync').addEventListener('click', () => sincronizar());
   document.getElementById('btnCuenta').addEventListener('click', abrirCuenta);
+  document.getElementById('navMas').addEventListener('click', abrirMas);
   document.getElementById('titulo').addEventListener('click', e => {
     const b = e.target.closest('[data-mes]');
     if (!b) return;
@@ -86,10 +98,21 @@ function pintarMarco() {
   document.querySelectorAll('[data-ruta]').forEach(a => {
     if (a.dataset.ruta === rutaActual) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  // En el celular, "Más" se marca cuando estás en una sección que vive ahí
+  document.getElementById('navMas').classList.toggle('actual', !!r.mas);
 
   const inicial = (estado.usuario?.nombre || '?').trim().charAt(0).toUpperCase();
   document.getElementById('btnCuenta').innerHTML =
     `<span style="width:32px;height:32px;border-radius:50%;background:var(--primary-soft);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:var(--primary-text)">${esc(inicial)}</span>`;
+
+  // Botón +: "Nueva venta" dentro de un negocio
+  const enNegocio = rutaActual === 'negocios' && estado.negocios.some(n => n.id === negocioAbierto());
+  const fab = document.getElementById('fab');
+  const textoFab = enNegocio ? 'Nueva venta' : 'Nuevo movimiento';
+  if (fab.getAttribute('aria-label') !== textoFab) {
+    fab.setAttribute('aria-label', textoFab);
+    fab.querySelector('.fab-texto').textContent = textoFab;
+  }
 
   pintarSync();
 }
@@ -120,13 +143,44 @@ function pintarVista() {
   if (!estado.usuario) return;
   const nueva = rutaDeHash();
   const vista = document.getElementById('vista');
-  if (nueva !== rutaActual) {
+  if (nueva !== rutaActual || location.hash !== hashActual) {
+    hashActual = location.hash;
     rutaActual = nueva;
     vista.innerHTML = '';
     window.scrollTo(0, 0);
   }
   pintarMarco();
   RUTAS[rutaActual].vista(vista);
+}
+
+/* ---------- Menú "Más" (celular) ---------- */
+function abrirMas() {
+  const filas = Object.entries(RUTAS).filter(([, r]) => r.mas).map(([id, r]) => `
+    <a class="mov" href="#/${id}" data-ir="${id}"${id === rutaActual ? ' aria-current="page"' : ''}>
+      ${chipIcono(r.icono(20))}
+      <span class="izq"><span class="desc" style="display:block">${esc(r.titulo)}</span><span class="meta" style="display:block">${esc(r.mas)}</span></span>
+      <span class="der c-muted">${icono.der(18)}</span>
+    </a>`).join('');
+  abrirHoja({
+    titulo: 'Más',
+    cuerpo: `
+      <div class="lista">${filas}
+        <button type="button" class="mov" id="masCuenta">
+          ${chipIcono(icono.cuenta(20), 'neutro')}
+          <span class="izq"><span class="desc" style="display:block">Mi cuenta</span><span class="meta" style="display:block">Apariencia, Excel, contraseña y sesión</span></span>
+          <span class="der c-muted">${icono.der(18)}</span>
+        </button>
+      </div>`,
+    alMontar: hoja => {
+      // Cierra la hoja (vuelve atrás en el historial) y luego navega
+      hoja.querySelectorAll('[data-ir]').forEach(a => a.addEventListener('click', e => {
+        e.preventDefault();
+        window.addEventListener('popstate', () => { location.hash = '#/' + a.dataset.ir; }, { once: true });
+        cerrarHojaYVolver();
+      }));
+      hoja.querySelector('#masCuenta').addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirCuenta, 300); });
+    },
+  });
 }
 
 /* ---------- Cuenta ---------- */
@@ -247,6 +301,7 @@ async function salirLocal() {
   estado.presupuestos = [];
   estado.boletas = [];
   estado.productos = [];
+  for (const t of TABLAS_NEGOCIO) estado[t] = [];
   estado.pendientes = new Set();
   rutaActual = null;
   mostrarEntrar();

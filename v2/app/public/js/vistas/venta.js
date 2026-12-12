@@ -1,0 +1,357 @@
+/* Venta rápida de un negocio: cliente → productos → cómo pagó.
+   También sirve para corregir o anular una venta ya registrada.
+
+   El vuelto que queda pendiente ("le debo el vuelto") se guarda como un
+   ajuste "le_debo" con id `<venta>-vuelto`, así se edita y se borra
+   junto con la venta. */
+
+import { datosNegocio, stockPorProducto, saldosClientes, cobroDeVenta, clientesRecientes, productosPorVenta, iconoSnack } from '../negocio.js';
+import { soles, esc, hoyISO, tituloDia, aCentimos } from '../formato.js';
+import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
+import { icono, dibujo } from '../iconos.js';
+import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+
+const BILLETES = [100, 200, 500, 1000, 2000, 5000, 10000];
+const PAGOS = { yape: 'Yape/Plin', efectivo: 'Efectivo', fiado: 'Fiado', saldo: 'Su saldo' };
+const idVuelto = ventaId => `${ventaId}-vuelto`;
+
+export const iconoProductoNeg = (p, t = 20) => dibujo(p?.icono || iconoSnack(p?.nombre), t);
+
+/** Abre la venta rápida. Con `previa` corrige esa venta. */
+export function abrirVenta(negocioId, previa = null) {
+  const negocio = estado.negocios.find(n => n.id === negocioId);
+  if (!negocio) return;
+  const ajustePrevio = previa ? estado.neg_ajustes.find(a => a.id === idVuelto(previa.id)) : null;
+
+  // Estado del formulario
+  const f = {
+    fecha: previa?.fecha || hoyISO(),
+    cliente: previa?.cliente_id || '',
+    cant: new Map((previa?.items || []).map(it => [it.producto_id, it.cantidad])),
+    pago: 'yape', con: 0, debo: false, resto: 'yape',
+    buscar: '', nuevoCliente: false, nuevoProducto: false, cambiarFecha: false,
+  };
+  if (previa) {
+    if (previa.saldo_cent > 0) { f.pago = 'saldo'; f.resto = previa.fiado_cent ? 'fiado' : (previa.medio || 'yape'); }
+    else if (previa.fiado_cent > 0) f.pago = 'fiado';
+    else f.pago = previa.medio || 'yape';
+    if (ajustePrevio) { f.con = previa.pagado_cent + ajustePrevio.monto_cent; f.debo = true; }
+  }
+
+  // Datos del negocio (se recalculan al agregar clientes o productos)
+  let d, stock, saldos;
+  const recargar = () => {
+    d = datosNegocio(estado, negocioId);
+    // Al corregir, lo que tenía la venta original vuelve a contar como disponible
+    const sinPrevia = previa ? { ...d, ventas: d.ventas.filter(v => v.id !== previa.id), ajustes: d.ajustes.filter(a => a.id !== ajustePrevio?.id) } : d;
+    stock = stockPorProducto(sinPrevia);
+    saldos = saldosClientes(sinPrevia);
+  };
+  recargar();
+
+  const precioDe = pid => {
+    const it = previa?.items.find(x => x.producto_id === pid);
+    return it ? it.precio_cent : (d.productos.find(p => p.id === pid)?.precio_cent || 0);
+  };
+  const total = () => [...f.cant].reduce((s, [pid, c]) => s + c * precioDe(pid), 0);
+  const favor = () => f.cliente ? Math.max(0, -(saldos.get(f.cliente)?.saldo || 0)) : 0;
+  const cobro = () => cobroDeVenta(total(), { pago: f.pago, con: f.con, deboVuelto: f.debo && !!f.cliente, favor: favor(), resto: f.resto });
+
+  let hoja;
+  const $ = sel => hoja.querySelector(sel);
+
+  /* ---------- Secciones ---------- */
+  function htmlFecha() {
+    return f.cambiarFecha
+      ? `<input type="date" id="vFecha" class="entrada" value="${f.fecha}" max="${hoyISO()}" aria-label="Fecha de la venta" />`
+      : `<button type="button" class="btn-texto" id="vFechaBtn">${icono.calendario(16)}${esc(tituloDia(f.fecha))}</button>`;
+  }
+
+  function htmlClientes() {
+    const lista = clientesRecientes(d);
+    const chip = (id, nombre) => `<button type="button" class="chip" role="radio" data-cli="${esc(id)}" aria-checked="${f.cliente === id}">${esc(nombre)}</button>`;
+    const fav = favor();
+    const debe = f.cliente ? Math.max(0, saldos.get(f.cliente)?.saldo || 0) : 0;
+    return `
+      <div class="chips desliza" role="radiogroup" aria-label="Cliente">
+        ${chip('', 'Sin nombre')}${lista.map(c => chip(c.id, c.nombre)).join('')}
+        <button type="button" class="chip chip-nuevo" id="vCliNuevo" aria-expanded="${f.nuevoCliente}">${icono.mas(16)}Nuevo</button>
+      </div>
+      ${f.nuevoCliente ? `
+        <div class="fila-agregar">
+          <input id="vCliNombre" class="entrada" maxlength="60" autocomplete="off" placeholder="Nombre del cliente" aria-label="Nombre del cliente nuevo" />
+          <button type="button" class="btn btn-secundario" id="vCliAgregar">Agregar</button>
+        </div>` : ''}
+      ${fav ? `<p class="nota-venta c-ingreso">Tiene ${soles(fav)} a favor</p>` : ''}
+      ${debe ? `<p class="nota-venta c-ahorro">Ya te debe ${soles(debe)}</p>` : ''}`;
+  }
+
+  function htmlProductos() {
+    const todos = productosPorVenta(d);
+    const q = f.buscar.trim().toLowerCase();
+    const lista = q ? todos.filter(p => p.nombre.toLowerCase().includes(q)) : todos;
+    const tarjetas = lista.map(p => {
+      const c = f.cant.get(p.id) || 0;
+      const queda = stock.get(p.id)?.stock ?? 0;
+      const falta = negocio.usa_stock && c > queda;
+      return `
+        <div class="vprod${c ? ' elegido' : ''}">
+          <button type="button" class="vprod-info" data-sumar="${esc(p.id)}" aria-label="Agregar ${esc(p.nombre)}">
+            <span class="ico" aria-hidden="true">${iconoProductoNeg(p)}</span>
+            <span class="vprod-txt"><span class="vprod-nombre">${esc(p.nombre)}</span>
+              <span class="vprod-meta">${soles(precioDe(p.id))}${negocio.usa_stock ? ` · <span class="${queda <= (p.stock_minimo ?? 3) ? 'c-gasto' : ''}">quedan ${queda}</span>` : ''}</span></span>
+          </button>
+          <div class="contador">
+            <button type="button" data-restar="${esc(p.id)}" aria-label="Quitar un ${esc(p.nombre)}" ${c ? '' : 'disabled'}>−</button>
+            <span aria-live="polite">${c}</span>
+            <button type="button" class="mas" data-sumar="${esc(p.id)}" aria-label="Agregar un ${esc(p.nombre)}">+</button>
+          </div>
+          ${falta ? '<span class="vprod-aviso">Vendes más de lo que hay</span>' : ''}
+        </div>`;
+    }).join('');
+    return `
+      ${todos.length > 8 ? `<input type="search" id="vBuscar" class="entrada" placeholder="Buscar producto" value="${esc(f.buscar)}" aria-label="Buscar producto" />` : ''}
+      <div class="vprods">
+        ${tarjetas}
+        <button type="button" class="vprod vprod-nuevo" id="vProdNuevo" aria-expanded="${f.nuevoProducto}">${icono.mas(20)}<span>Producto nuevo</span></button>
+      </div>
+      ${!todos.length ? '<p class="ayuda">Todavía no hay productos. Agrega el primero con su precio de venta.</p>' : ''}
+      ${f.nuevoProducto ? `
+        <div class="fila-agregar">
+          <input id="vProdNombre" class="entrada" maxlength="60" autocomplete="off" placeholder="Nombre" aria-label="Nombre del producto" />
+          <input id="vProdPrecio" class="entrada precio" inputmode="decimal" autocomplete="off" placeholder="S/ 0.00" aria-label="Precio de venta" />
+          <button type="button" class="btn btn-secundario" id="vProdAgregar">Agregar</button>
+        </div>` : ''}`;
+  }
+
+  function htmlPago() {
+    const tot = total();
+    const fav = favor();
+    const opciones = ['yape', 'efectivo'];
+    if (negocio.permite_fiado) opciones.push('fiado');
+    if (fav > 0) opciones.push('saldo');
+    if (!opciones.includes(f.pago)) f.pago = 'yape';
+    const r = cobro();
+    let extra = '';
+    if (f.pago === 'fiado') {
+      extra = f.cliente
+        ? `<p class="nota-venta c-ahorro">Se suma a lo que debe ${esc(nombreCliente(f.cliente))}.</p>`
+        : '<p class="nota-venta c-gasto">Elige el cliente para anotar el fiado.</p>';
+    } else if (f.pago === 'efectivo' && tot > 0) {
+      const billetes = BILLETES.filter(b => b > tot).slice(0, 3);
+      extra = `
+        <div class="pago-con"><span>Pagó con</span>
+          <button type="button" class="chip" role="radio" data-con="0" aria-checked="${!f.con || f.con <= tot}">Exacto</button>
+          ${billetes.map(b => `<button type="button" class="chip" role="radio" data-con="${b}" aria-checked="${f.con === b}">${soles(b).replace('.00', '')}</button>`).join('')}
+        </div>
+        ${r.vuelto ? `
+          <div class="caja-vuelto">
+            <strong>Vuelto: ${soles(r.vuelto)}</strong>
+            <div class="segmento" role="radiogroup" aria-label="Vuelto">
+              <button type="button" role="radio" data-debo="0" aria-checked="${!r.vueltoDebido}">Se lo di</button>
+              <button type="button" role="radio" data-debo="1" aria-checked="${!!r.vueltoDebido}" ${f.cliente ? '' : 'aria-disabled="true"'}>Le debo el vuelto</button>
+            </div>
+            ${r.vueltoDebido ? `<p class="nota-venta c-ingreso">Quedan ${soles(r.vueltoDebido)} a favor de ${esc(nombreCliente(f.cliente))}.</p>`
+              : !f.cliente ? '<p class="nota-venta">Para deberle el vuelto, elige el cliente.</p>' : ''}
+          </div>` : ''}`;
+    } else if (f.pago === 'saldo') {
+      const falta = tot - r.saldo_cent;
+      const restos = ['yape', 'efectivo'].concat(negocio.permite_fiado ? ['fiado'] : []);
+      extra = `
+        <div class="caja-saldo">
+          <strong>${tot ? `Se usan ${soles(r.saldo_cent)} de su saldo a favor` : `Tiene ${soles(fav)} a favor`}</strong>
+          ${falta > 0 ? `<div class="pago-con"><span>Faltan ${soles(falta)}, los paga con</span>
+            ${restos.map(x => `<button type="button" class="chip" role="radio" data-resto="${x}" aria-checked="${f.resto === x}">${PAGOS[x]}</button>`).join('')}</div>` : ''}
+          <span>${fav - r.saldo_cent > 0 ? `Le quedan ${soles(fav - r.saldo_cent)} a favor.`
+            : falta > 0 && f.resto === 'fiado' ? `Su saldo queda en cero y te debe ${soles(falta)}.` : 'Su saldo queda en cero.'}</span>
+        </div>`;
+    }
+    return `
+      <div class="segmento pagos" role="radiogroup" aria-label="Cómo pagó">
+        ${opciones.map(o => `<button type="button" role="radio" data-pago="${o}" aria-checked="${f.pago === o}"
+          ${(o === 'fiado' && !f.cliente) ? 'aria-disabled="true"' : ''}>${PAGOS[o]}</button>`).join('')}
+      </div>
+      ${extra}`;
+  }
+
+  const nombreCliente = id => d.clientes.find(c => c.id === id)?.nombre || '';
+
+  function pintar(...partes) {
+    for (const p of partes) {
+      if (p === 'fecha') $('#vFechaCaja').innerHTML = htmlFecha();
+      if (p === 'clientes') {
+        $('#vCli').innerHTML = htmlClientes();
+        // Que el cliente elegido se vea en la fila deslizable
+        const fila = $('#vCli .chips'), elegido = $('#vCli [data-cli][aria-checked="true"]');
+        if (fila && elegido) fila.scrollLeft = Math.max(0, elegido.offsetLeft - fila.offsetLeft - 16);
+      }
+      if (p === 'productos') $('#vProd').innerHTML = htmlProductos();
+      if (p === 'pago') $('#vPago').innerHTML = htmlPago();
+    }
+    const tot = total();
+    const btn = $('#vGuardar');
+    btn.disabled = tot === 0;
+    btn.textContent = tot === 0 ? 'Agrega al menos un producto' : `${previa ? 'Guardar cambios' : 'Registrar venta'} · ${soles(tot)}`;
+  }
+
+  const unidades = () => [...f.cant.values()].reduce((s, c) => s + c, 0);
+
+  abrirHoja({
+    titulo: previa ? 'Corregir venta' : 'Nueva venta',
+    cuerpo: `
+      <div class="venta-cab"><span class="c-muted">${esc(negocio.nombre)}</span><span id="vFechaCaja"></span></div>
+      <section class="venta-sec" aria-labelledby="vCliEt"><h3 id="vCliEt">Cliente</h3><div id="vCli"></div></section>
+      <section class="venta-sec" aria-labelledby="vProdEt"><h3 id="vProdEt">Productos</h3><div id="vProd"></div></section>
+      <section class="venta-sec" aria-labelledby="vPagoEt"><h3 id="vPagoEt">¿Cómo pagó?</h3><div id="vPago"></div></section>
+      <p id="vErr" class="msg-error" role="alert"></p>`,
+    pie: `
+      <button type="button" class="btn btn-primario btn-bloque" id="vGuardar" disabled>Agrega al menos un producto</button>
+      ${previa ? '<button type="button" class="btn btn-texto btn-bloque c-gasto" id="vAnular">Anular esta venta</button>' : ''}`,
+    alMontar: h => {
+      hoja = h;
+      pintar('fecha', 'clientes', 'productos', 'pago');
+
+      hoja.addEventListener('click', async e => {
+        const b = e.target.closest('button');
+        if (!b || !hoja.contains(b)) return;
+        $('#vErr').textContent = '';
+        if (b.id === 'vFechaBtn') { f.cambiarFecha = true; pintar('fecha'); $('#vFecha').focus(); return; }
+        if (b.dataset.cli !== undefined) {
+          f.cliente = b.dataset.cli;
+          if (!f.cliente && (f.pago === 'fiado' || f.pago === 'saldo')) f.pago = 'yape';
+          if (favor() > 0 && !previa) f.pago = 'saldo';
+          else if (f.pago === 'saldo') f.pago = 'yape';
+          pintar('clientes', 'pago');
+          return;
+        }
+        if (b.id === 'vCliNuevo') { f.nuevoCliente = !f.nuevoCliente; pintar('clientes'); if (f.nuevoCliente) $('#vCliNombre').focus(); return; }
+        if (b.id === 'vCliAgregar') return agregarCliente();
+        if (b.id === 'vProdNuevo') { f.nuevoProducto = !f.nuevoProducto; pintar('productos'); if (f.nuevoProducto) $('#vProdNombre').focus(); return; }
+        if (b.id === 'vProdAgregar') return agregarProducto();
+        if (b.dataset.sumar) { f.cant.set(b.dataset.sumar, (f.cant.get(b.dataset.sumar) || 0) + 1); pintar('productos', 'pago'); return; }
+        if (b.dataset.restar) {
+          const c = (f.cant.get(b.dataset.restar) || 0) - 1;
+          if (c > 0) f.cant.set(b.dataset.restar, c); else f.cant.delete(b.dataset.restar);
+          pintar('productos', 'pago');
+          return;
+        }
+        if (b.dataset.pago) {
+          if (b.dataset.pago === 'fiado' && !f.cliente) { $('#vErr').textContent = 'Para fiar, primero elige el cliente.'; return; }
+          f.pago = b.dataset.pago; pintar('pago'); return;
+        }
+        if (b.dataset.con !== undefined) { f.con = Number(b.dataset.con); pintar('pago'); return; }
+        if (b.dataset.debo !== undefined) {
+          if (b.dataset.debo === '1' && !f.cliente) { $('#vErr').textContent = 'Para deberle el vuelto, elige el cliente.'; return; }
+          f.debo = b.dataset.debo === '1'; pintar('pago'); return;
+        }
+        if (b.dataset.resto) { f.resto = b.dataset.resto; pintar('pago'); return; }
+        if (b.id === 'vGuardar') return guardar();
+        if (b.id === 'vAnular') return anular();
+      });
+
+      hoja.addEventListener('input', e => {
+        if (e.target.id === 'vBuscar') {
+          f.buscar = e.target.value;
+          const pos = e.target.selectionStart;
+          pintar('productos');
+          const i = $('#vBuscar'); i.focus(); i.setSelectionRange(pos, pos);
+        }
+      });
+      hoja.addEventListener('change', e => {
+        if (e.target.id === 'vFecha' && e.target.value && e.target.value <= hoyISO()) f.fecha = e.target.value;
+      });
+      hoja.addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        if (e.target.id === 'vCliNombre') { e.preventDefault(); agregarCliente(); }
+        if (e.target.id === 'vProdNombre' || e.target.id === 'vProdPrecio') { e.preventDefault(); agregarProducto(); }
+      });
+    },
+  });
+
+  async function agregarCliente() {
+    const nombre = ($('#vCliNombre')?.value || '').trim().replace(/\s+/g, ' ');
+    if (!nombre) { $('#vErr').textContent = 'Escribe el nombre del cliente.'; return; }
+    const existe = d.clientes.find(c => c.nombre.toLowerCase() === nombre.toLowerCase());
+    const c = existe || await guardarNegocio('neg_clientes', { negocio_id: negocioId, nombre, notas: '', archivado: 0 });
+    recargar();
+    f.cliente = c.id; f.nuevoCliente = false;
+    pintar('clientes', 'pago');
+  }
+
+  async function agregarProducto() {
+    const nombre = ($('#vProdNombre')?.value || '').trim().replace(/\s+/g, ' ');
+    const precio = aCentimos($('#vProdPrecio')?.value || '');
+    if (!nombre) { $('#vErr').textContent = 'Escribe el nombre del producto.'; return; }
+    if (precio === null || precio <= 0) { $('#vErr').textContent = 'Escribe el precio de venta (ej. 1.50).'; return; }
+    if (d.productos.some(p => p.nombre.toLowerCase() === nombre.toLowerCase())) { $('#vErr').textContent = 'Ese producto ya está en el catálogo.'; return; }
+    const p = await guardarNegocio('neg_productos', {
+      negocio_id: negocioId, nombre, icono: iconoSnack(nombre), precio_cent: precio, stock_minimo: 3, archivado: 0,
+    });
+    recargar();
+    f.nuevoProducto = false;
+    f.cant.set(p.id, (f.cant.get(p.id) || 0) + 1);
+    pintar('productos', 'pago');
+  }
+
+  async function guardar() {
+    const tot = total();
+    if (!tot) return;
+    if ((f.pago === 'fiado' || (f.pago === 'saldo' && f.resto === 'fiado')) && !f.cliente) { $('#vErr').textContent = 'Para fiar, primero elige el cliente.'; return; }
+    const r = cobro();
+    const items = [...f.cant].filter(([, c]) => c > 0).map(([pid, cantidad]) => ({
+      producto_id: pid,
+      nombre: d.productos.find(p => p.id === pid)?.nombre || previa?.items.find(x => x.producto_id === pid)?.nombre || 'Producto',
+      cantidad, precio_cent: precioDe(pid),
+    }));
+    const venta = await guardarNegocio('neg_ventas', {
+      ...(previa ? { id: previa.id } : {}),
+      negocio_id: negocioId, fecha: f.fecha, cliente_id: f.cliente, items, total_cent: tot,
+      pagado_cent: r.pagado_cent, medio: r.medio, fiado_cent: r.fiado_cent, saldo_cent: r.saldo_cent,
+      notas: previa?.notas || '',
+    });
+    // Vuelto pendiente ligado a la venta
+    let ajuste = null;
+    if (r.vueltoDebido) {
+      ajuste = await guardarNegocio('neg_ajustes', {
+        id: idVuelto(venta.id), negocio_id: negocioId, cliente_id: f.cliente, fecha: f.fecha,
+        tipo: 'le_debo', monto_cent: r.vueltoDebido, medio: 'efectivo',
+        notas: `Vuelto pendiente: pagó ${soles(r.pagado_cent + r.vueltoDebido)} por ${soles(tot)}`,
+      });
+    } else if (ajustePrevio && estado.neg_ajustes.some(a => a.id === ajustePrevio.id)) {
+      await borrarNegocio('neg_ajustes', ajustePrevio.id);
+    }
+    cerrarHojaYVolver();
+
+    const n = unidades();
+    const texto = previa ? 'Venta corregida' : `Venta registrada · ${soles(tot)} · ${n} ${n === 1 ? 'unidad' : 'unidades'}`;
+    aviso(texto, {
+      accion: 'Deshacer', ms: 8000,
+      alAccion: async () => {
+        if (previa) {
+          await guardarNegocio('neg_ventas', previa);
+          if (ajustePrevio) await guardarNegocio('neg_ajustes', ajustePrevio);
+          else if (ajuste) await borrarNegocio('neg_ajustes', ajuste.id);
+        } else {
+          await borrarNegocio('neg_ventas', venta.id);
+          if (ajuste) await borrarNegocio('neg_ajustes', ajuste.id);
+        }
+        aviso(previa ? 'Se dejó la venta como estaba' : 'Venta deshecha');
+      },
+    });
+  }
+
+  async function anular() {
+    await borrarNegocio('neg_ventas', previa.id);
+    const aj = ajustePrevio && estado.neg_ajustes.some(a => a.id === ajustePrevio.id);
+    if (aj) await borrarNegocio('neg_ajustes', ajustePrevio.id);
+    cerrarHojaYVolver();
+    aviso('Venta anulada', {
+      accion: 'Deshacer', ms: 8000,
+      alAccion: async () => {
+        await guardarNegocio('neg_ventas', previa);
+        if (aj) await guardarNegocio('neg_ajustes', ajustePrevio);
+        aviso('Venta recuperada');
+      },
+    });
+  }
+}

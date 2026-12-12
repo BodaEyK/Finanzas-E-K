@@ -13,6 +13,7 @@
    ============================================================ */
 
 import { CATEGORIAS_GASTO, categoriaValida } from '../public/js/categorias.js';
+import { TABLAS_NEGOCIO, SELECTS_NEGOCIOS } from './negocios.js';
 
 const MAX_CAMBIOS_POR_ENVIO = 200;
 const MAX_FILAS_POR_LECTURA = 500;
@@ -27,41 +28,28 @@ export async function leerCambios(url, env, json) {
   const desde = Number.parseInt(url.searchParams.get('desde') || '0', 10);
   if (!Number.isInteger(desde) || desde < 0) return json({ error: 'Parámetro "desde" inválido' }, 400);
 
-  const { results } = await env.DB.prepare(
-    `SELECT 'transacciones' AS tabla, rev, json_object(
-        'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria,
-        'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento,
-        'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en,
-        'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev,
-        'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad) AS fila
-       FROM transacciones WHERE rev > ?1
-     UNION ALL
-     SELECT 'presupuestos' AS tabla, rev, json_object(
-        'id', id, 'mes', mes, 'categoria', categoria, 'monto_cent', monto_cent,
-        'borrado', borrado, 'actualizado_en', actualizado_en,
-        'modificado_por', modificado_por, 'rev', rev) AS fila
-       FROM presupuestos WHERE rev > ?1
-     UNION ALL
-     SELECT 'boletas' AS tabla, rev, json_object(
-        'id', id, 'fecha', fecha, 'tienda', tienda, 'ruc', ruc, 'comprobante', comprobante,
-        'total_cent', total_cent, 'qr_ok', qr_ok, 'items', json(items), 'borrado', borrado,
-        'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en,
-        'modificado_por', modificado_por, 'rev', rev) AS fila
-       FROM boletas WHERE rev > ?1
-     UNION ALL
-     SELECT 'productos' AS tabla, rev, json_object(
-        'id', id, 'nombre', nombre, 'categoria', categoria, 'alias', json(alias),
-        'borrado', borrado, 'actualizado_en', actualizado_en,
-        'modificado_por', modificado_por, 'rev', rev) AS fila
-       FROM productos WHERE rev > ?1
-     ORDER BY rev
-     LIMIT ?2`
-  ).bind(desde, MAX_FILAS_POR_LECTURA).all();
+  // Una consulta por tabla (D1 no acepta tantas uniones en un solo SELECT),
+  // todas en un solo viaje. Cada una trae sus primeras N filas después de
+  // `desde`; al juntarlas y quedarse con las N de menor rev, no se salta nada.
+  const lecturas = await env.DB.batch(SELECTS.map(sql =>
+    env.DB.prepare(`${sql} AND rev > ?1 ORDER BY rev LIMIT ?2`).bind(desde, MAX_FILAS_POR_LECTURA)));
+  const todas = lecturas.flatMap(l => l.results).sort((a, b) => a.rev - b.rev);
+  const results = todas.slice(0, MAX_FILAS_POR_LECTURA);
+  const hayMas = todas.length > MAX_FILAS_POR_LECTURA || lecturas.some(l => l.results.length === MAX_FILAS_POR_LECTURA);
 
   const cambios = results.map(r => ({ tabla: r.tabla, fila: JSON.parse(r.fila) }));
   const rev = results.length ? results[results.length - 1].rev : desde;
-  return json({ cambios, rev, hayMas: results.length === MAX_FILAS_POR_LECTURA });
+  return json({ cambios, rev, hayMas });
 }
+
+/* Qué se lee de cada tabla (sin el filtro de rev, que se agrega arriba) */
+const SELECTS = [
+  `SELECT 'transacciones' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria, 'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento, 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev, 'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad, 'negocio_id', negocio_id) AS fila FROM transacciones WHERE 1`,
+  `SELECT 'presupuestos' AS tabla, rev, json_object( 'id', id, 'mes', mes, 'categoria', categoria, 'monto_cent', monto_cent, 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM presupuestos WHERE 1`,
+  `SELECT 'boletas' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'tienda', tienda, 'ruc', ruc, 'comprobante', comprobante, 'total_cent', total_cent, 'qr_ok', qr_ok, 'items', json(items), 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM boletas WHERE 1`,
+  `SELECT 'productos' AS tabla, rev, json_object( 'id', id, 'nombre', nombre, 'categoria', categoria, 'alias', json(alias), 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM productos WHERE 1`,
+  ...SELECTS_NEGOCIOS,
+];
 
 /* ---------- Escritura ---------- */
 export async function recibirCambios(request, env, usuario, json) {
@@ -102,18 +90,19 @@ function sqlTransaccion(env, f, email, ahora) {
   return env.DB.prepare(
     `INSERT INTO transacciones (id, fecha, descripcion, categoria, tipo, monto_cent, notas, evento,
                                 borrado, creado_por, creado_en, actualizado_en, modificado_por, rev, boleta_id,
-                                producto_id, cantidad)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13, COALESCE(?14, ''), COALESCE(?15, 0))
+                                producto_id, cantidad, negocio_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13, COALESCE(?14, ''), COALESCE(?15, 0), COALESCE(?16, ''))
      ON CONFLICT(id) DO UPDATE SET
        fecha = excluded.fecha, descripcion = excluded.descripcion, categoria = excluded.categoria,
        tipo = excluded.tipo, monto_cent = excluded.monto_cent, notas = excluded.notas,
        evento = excluded.evento, borrado = excluded.borrado, boleta_id = excluded.boleta_id,
        -- Un teléfono con la versión anterior no envía estos campos: se conservan
        producto_id = COALESCE(?14, transacciones.producto_id), cantidad = COALESCE(?15, transacciones.cantidad),
+       negocio_id = COALESCE(?16, transacciones.negocio_id),
        actualizado_en = excluded.actualizado_en, modificado_por = excluded.modificado_por,
        rev = excluded.rev`
   ).bind(f.id, f.fecha, f.descripcion, f.categoria, f.tipo, f.monto_cent, f.notas, f.evento,
-         f.borrado, email, ahora, f.actualizado_en, f.boleta_id, f.producto_id, f.cantidad);
+         f.borrado, email, ahora, f.actualizado_en, f.boleta_id, f.producto_id, f.cantidad, f.negocio_id);
 }
 
 function sqlBoleta(env, f, email, ahora) {
@@ -191,10 +180,14 @@ function limpiarTransaccion(f) {
   if (producto_id !== null && producto_id !== '' && (typeof producto_id !== 'string' || !ID_RE.test(producto_id))) return { error: 'producto_id inválido' };
   const cantidad = f.cantidad === undefined || f.cantidad === null ? null : f.cantidad;
   if (cantidad !== null && (typeof cantidad !== 'number' || !Number.isFinite(cantidad) || cantidad < 0 || cantidad > 10000)) return { error: 'cantidad inválida' };
+  // negocio_id: null = no vino el campo (versión anterior de la app) → se conserva lo guardado
+  const negocio_id = f.negocio_id === undefined || f.negocio_id === null ? null : f.negocio_id;
+  if (negocio_id !== null && negocio_id !== '' && (typeof negocio_id !== 'string' || !ID_RE.test(negocio_id))) return { error: 'negocio_id inválido' };
   return { fila: {
     id: f.id, fecha: f.fecha, descripcion, categoria: f.categoria, tipo: f.tipo,
     monto_cent: f.monto_cent, notas, evento, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
     boleta_id, producto_id: f.tipo === 'Gasto' ? producto_id : '', cantidad: f.tipo === 'Gasto' ? cantidad : 0,
+    negocio_id,
   } };
 }
 
@@ -283,4 +276,5 @@ const TABLAS = {
   presupuestos:  { limpiar: limpiarPresupuesto, sql: sqlPresupuesto },
   boletas:       { limpiar: limpiarBoleta,      sql: sqlBoleta },
   productos:     { limpiar: limpiarProducto,    sql: sqlProducto },
+  ...TABLAS_NEGOCIO,
 };

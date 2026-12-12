@@ -32,13 +32,24 @@ export const icono = {
   tendenciaSube: (t) => svg('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>', t),
   tendenciaBaja: (t) => svg('<path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/>', t),
   tendenciaIgual: (t) => svg('<path d="M3 12h18"/><path d="M17 8l4 4-4 4"/>', t),
+  tienda:      (t) => svg('<path d="M4 10v10h16V10"/><path d="M3 4h18l-1 5a3 3 0 0 1-5.3 1.5A3 3 0 0 1 12 11a3 3 0 0 1-2.7-1.5A3 3 0 0 1 4 9z"/><path d="M10 20v-5h4v5"/>', t),
+  masOpciones: (t) => svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', t),
+  cuenta:      (t) => svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', t),
   logo:        (t) => svg('<path d="M4 20V11M10 20V6M16 20v-8M21 20H3"/>', t, 'stroke-width="2.5"'),
 };
 
 /* ---------- Íconos por categoría y por producto ---------- */
 const S = (d) => (t) => svg(d, t);
+/** Un dibujo de la colección por su nombre (ej. 'cubiertos', 'maletin'). */
+export const dibujo = (nombre, t) => svg(DIBUJO[nombre] || DIBUJO.puntos, t);
 
 const DIBUJO = {
+  // Snacks (productos de los negocios)
+  snack:     '<path d="M7 3h10l-1.2 3.5L17 21H7l1.2-14.5z"/><path d="M9.5 11h5M9.5 15h5"/>',
+  galleta:   '<circle cx="12" cy="12" r="9"/><path d="M9 9h.01M14.5 8.5h.01M15 14h.01M9.5 15h.01M12 12h.01"/>',
+  chocolate: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 9h14M5 15h14M12 3v18"/>',
+  dona:      '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',
+  caramelo:  '<path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/>',
   casa:      '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   cubiertos: '<path d="M6 3v6a3 3 0 0 0 6 0V3M9 3v18"/><path d="M18 21V3c-2 1.5-3 4-3 7v4h3"/>',
   auto:      '<path d="M4 16v-4l2-5h12l2 5v4z"/><path d="M4 12h16M6.5 16v3M17.5 16v3"/>',

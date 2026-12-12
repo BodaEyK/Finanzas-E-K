@@ -11,7 +11,9 @@
    ============================================================ */
 
 const SEMANAS = 8;
-const TABLAS = ['transacciones', 'presupuestos', 'boletas', 'productos'];
+import { NOMBRES_TABLAS_NEGOCIO } from './negocios.js';
+
+const TABLAS = ['transacciones', 'presupuestos', 'boletas', 'productos', ...NOMBRES_TABLAS_NEGOCIO];
 
 export async function respaldar(env) {
   const datos = { creado_en: new Date().toISOString(), version: 1, tablas: {} };

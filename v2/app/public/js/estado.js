@@ -6,7 +6,7 @@
    Cada cambio se guarda primero en el teléfono y luego se sincroniza.
    ============================================================ */
 
-import { leerTodo, guardarLocal, nuevoId } from './db.js';
+import { leerTodo, guardarLocal, nuevoId, TABLAS_NEGOCIO } from './db.js';
 import { mesActual } from './formato.js';
 
 export const estado = {
@@ -17,6 +17,8 @@ export const estado = {
   presupuestos: [],         // sin las borradas
   boletas: [],              // sin las borradas
   productos: [],            // sin los borrados
+  // Negocios (sin los borrados): ver negocio.js para los cálculos
+  negocios: [], neg_productos: [], neg_clientes: [], neg_ventas: [], neg_compras: [], neg_ajustes: [],
   pendientes: new Set(),    // 'tabla:id' aún no enviados
   sync: { modo: 'ok', error: null, ultima: null },
 };
@@ -33,8 +35,9 @@ export function avisar() {
 
 /* ---------- Carga desde el teléfono ---------- */
 export async function cargarLocal() {
-  const [tx, pr, bo, po, pend] = await Promise.all(
-    ['transacciones', 'presupuestos', 'boletas', 'productos', 'pendientes'].map(leerTodo));
+  const [tx, pr, bo, po, pend, ...neg] = await Promise.all(
+    ['transacciones', 'presupuestos', 'boletas', 'productos', 'pendientes', ...TABLAS_NEGOCIO].map(leerTodo));
+  TABLAS_NEGOCIO.forEach((t, i) => { estado[t] = neg[i].filter(x => !x.borrado); });
   estado.transacciones = tx.filter(t => !t.borrado);
   estado.presupuestos = pr.filter(p => !p.borrado);
   estado.boletas = bo.filter(b => !b.borrado);
@@ -77,6 +80,8 @@ export async function guardarTransaccion(datos) {
     // Producto vinculado (solo gastos sin boleta)
     producto_id: datos.tipo === 'Gasto' && !previa?.boleta_id ? (datos.producto_id ?? previa?.producto_id ?? '') : '',
     cantidad: datos.tipo === 'Gasto' && !previa?.boleta_id ? (datos.cantidad ?? previa?.cantidad ?? 0) : 0,
+    // Plata entre un negocio y la casa
+    negocio_id: datos.negocio_id ?? previa?.negocio_id ?? '',
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
@@ -103,6 +108,31 @@ export async function guardarPresupuestos(mes, montos) {
     fila: { id: `${mes}|${categoria}`, mes, categoria, monto_cent, borrado: 0, actualizado_en: ahora },
   }));
   if (cambios.length) await aplicar(cambios);
+}
+
+/* ---------- Negocios ---------- */
+/** Crea o edita una fila de una tabla de negocios. Devuelve la fila guardada. */
+export async function guardarNegocio(tabla, datos) {
+  if (!TABLAS_NEGOCIO.includes(tabla)) throw new Error('Tabla desconocida: ' + tabla);
+  const previa = datos.id ? estado[tabla].find(x => x.id === datos.id) : null;
+  const fila = {
+    ...(previa || {}),
+    ...datos,
+    id: datos.id || nuevoId(),
+    borrado: 0,
+    creado_por: previa ? previa.creado_por : estado.usuario?.email,
+    actualizado_en: new Date().toISOString(),
+  };
+  await aplicar([{ tabla, fila }]);
+  return fila;
+}
+
+/** Borra (marca como borrada) una fila de negocios. Devuelve la fila previa para deshacer. */
+export async function borrarNegocio(tabla, id) {
+  const previa = estado[tabla].find(x => x.id === id);
+  if (!previa) return null;
+  await aplicar([{ tabla, fila: { ...previa, borrado: 1, actualizado_en: new Date().toISOString() } }]);
+  return previa;
 }
 
 /* ---------- Utilidades ---------- */
