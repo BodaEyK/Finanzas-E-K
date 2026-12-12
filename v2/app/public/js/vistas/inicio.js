@@ -55,6 +55,7 @@ export function vistaInicio(cont) {
   const esteMes = estado.mes === mesActual();
 
   cont.innerHTML = `
+    <div class="col-a">
     <p class="saludo">${esc(saludo())}</p>
 
     <section class="card hero saldo" aria-label="Saldo acumulado">
@@ -85,13 +86,16 @@ export function vistaInicio(cont) {
       </div>` : `<p class="ayuda">Sin gastos en ${esc(nombreMes(estado.mes))}.</p>`}
     </section>
 
+    </div>
+    <div class="col-b">
     ${tarjetaIngresosGastos()}
     ${tarjetaEvolucion(cats)}
 
     <section class="card" style="padding:0">
       <div class="card-titulo" style="padding:16px 16px 0;margin-bottom:4px"><h2>${esteMes ? 'Últimos movimientos' : 'Movimientos del mes'}</h2><a class="enlace" href="#/movimientos">Ver todos</a></div>
       ${ultimos.length ? ultimos.map(filaMovimiento).join('') : `<p class="ayuda" style="padding:0 16px 16px">Sin movimientos en ${esc(nombreMes(estado.mes))}.</p>`}
-    </section>`;
+    </section>
+    </div>`;
 
   cont.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.id);

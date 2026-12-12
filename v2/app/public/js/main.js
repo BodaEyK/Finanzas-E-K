@@ -49,9 +49,10 @@ function montarMarco() {
       </header>
       <div id="bannerOff" class="aviso warn" style="margin:12px 16px 0;max-width:608px;align-self:center;width:calc(100% - 32px)" hidden role="status"></div>
       <main id="vista" class="vista" tabindex="-1"></main>
-      <button type="button" class="fab" id="fab" aria-label="Nuevo movimiento">${icono.mas(26)}</button>
+      <button type="button" class="fab" id="fab" aria-label="Nuevo movimiento">${icono.mas(26)}<span class="fab-texto" aria-hidden="true">Nuevo movimiento</span></button>
       <nav class="nav" aria-label="Secciones">
         <div class="nav-in">
+          <div class="nav-marca" aria-hidden="true"><span class="nav-logo">${icono.logo(20)}</span><span>Finanzas E&amp;K</span></div>
           ${Object.entries(RUTAS).map(([id, r]) => `<a href="#/${id}" data-ruta="${id}">${r.icono(22)}<span>${r.titulo}</span></a>`).join('')}
         </div>
       </nav>

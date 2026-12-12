@@ -22,7 +22,7 @@ export function vistaEventos(cont) {
     return;
   }
 
-  cont.innerHTML = eventos.map((e, i) => {
+  cont.innerHTML = '<div class="rejilla">' + eventos.map((e, i) => {
     const cats = [...e.porCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
     return `
     <button type="button" class="card evento" data-i="${i}">
@@ -38,7 +38,7 @@ export function vistaEventos(cont) {
         </span>`).join('')}</span>` : ''}
       ${e.ingresos ? `<span class="meta">Ingresos asociados ${soles(e.ingresos)} · Neto ${soles(e.gastos - e.ingresos)}</span>` : ''}
     </button>`;
-  }).join('');
+  }).join('') + '</div>';
 
   cont.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => detalle(eventos[Number(b.dataset.i)])));
 }

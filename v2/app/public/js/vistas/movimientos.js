@@ -14,6 +14,7 @@ export function vistaMovimientos(cont) {
   // solo se repinta la lista, así no se pierde lo que estás escribiendo.
   if (!cont.querySelector('#movLista')) {
     cont.innerHTML = `
+      <div class="col-a fija">
       <div class="segmento" role="radiogroup" aria-label="Filtrar por tipo">
         ${['Todos', 'Gastos', 'Ingresos'].map(t => `<button type="button" role="radio" data-tipo="${t}">${t}</button>`).join('')}
       </div>
@@ -23,7 +24,10 @@ export function vistaMovimientos(cont) {
         <input id="movBuscar" class="entrada" type="search" placeholder="Buscar descripción, categoría o evento" value="${esc(filtro.texto)}" />
       </div>
       <div id="movTotales" class="totales" aria-live="polite"></div>
-      <div id="movLista" style="display:flex;flex-direction:column;gap:8px"></div>`;
+      </div>
+      <div class="col-b">
+      <div id="movLista" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>`;
 
     cont.querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => {
       filtro.tipo = b.dataset.tipo;

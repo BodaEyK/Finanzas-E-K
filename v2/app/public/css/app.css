@@ -648,3 +648,79 @@ a.enlace:hover { text-decoration: underline; }
 .aviso-mes .d { font-size: 13px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
 .dia { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .dia-total { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ============================================================
+   Computadora: barra lateral y contenido en dos columnas.
+   En el celular .col-a/.col-b no existen como cajas (display: contents),
+   así que el orden y el aspecto no cambian.
+   ============================================================ */
+.col-a, .col-b { display: contents; }
+.rejilla { display: flex; flex-direction: column; gap: 12px; }
+.nav-marca, .fab-texto { display: none; }
+
+@media (min-width: 1024px) {
+  :root { --lateral: 240px; }
+
+  /* Barra lateral */
+  .nav {
+    top: 0; right: auto; width: var(--lateral); padding: 0;
+    border-top: none; border-right: 1px solid var(--border);
+  }
+  .nav-in {
+    height: 100%; max-width: none; display: flex; flex-direction: column; gap: 4px;
+    padding: 20px 14px;
+  }
+  .nav-marca {
+    display: flex; align-items: center; gap: 10px; padding: 4px 10px 20px;
+    font-size: 17px; font-weight: 800; letter-spacing: -.01em; color: var(--text);
+  }
+  .nav-logo {
+    width: 36px; height: 36px; border-radius: 11px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--primary); color: var(--on-primary);
+  }
+  .nav a {
+    flex-direction: row; justify-content: flex-start; gap: 12px; height: 46px;
+    padding: 0 10px; border-radius: 14px; font-size: 15px; font-weight: 550;
+  }
+  .nav a > svg { width: 22px; height: 22px; padding: 0; background: none !important; }
+  .nav a:hover { background: var(--surface-2); color: var(--text); }
+  .nav a[aria-current="page"] { background: var(--primary-soft); color: var(--primary-text); }
+  .nav a[aria-current="page"] > svg { color: var(--link); }
+  .nav a:active > svg { background: none; }
+
+  .app { padding-left: var(--lateral); }
+  .topbar-in, .vista { max-width: 1120px; }
+  .topbar-in { padding: 0 24px; }
+  .vista { padding: 24px 24px 48px; }
+  #bannerOff { max-width: 1072px !important; }
+
+  /* Dos columnas */
+  .vista:has(> .col-a) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .col-a, .col-b { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .col-a.fija { position: sticky; top: calc(var(--header-h) + var(--safe-top) + 24px); }
+  .vista:has(> .col-a.fija) { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .rejilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+
+  /* Botón + con texto */
+  .fab {
+    right: 32px; bottom: 32px; width: auto; height: 56px; padding: 0 22px 0 18px; gap: 8px;
+    border-radius: 18px; font-weight: 700; font-size: 15px;
+  }
+  .fab-texto { display: inline; }
+  .toast-zona { left: calc(var(--lateral) + 16px); bottom: 104px; }
+
+  /* Las hojas se vuelven ventanas centradas */
+  .hoja {
+    top: 50%; bottom: auto; left: var(--lateral); right: 0; width: min(560px, calc(100vw - var(--lateral) - 48px));
+    max-height: calc(100dvh - 64px); border: 1px solid var(--border); border-radius: 24px;
+    transform: translateY(-46%) scale(.98); opacity: 0;
+    transition: transform .22s cubic-bezier(.2, .8, .2, 1), opacity .18s ease;
+  }
+  .hoja.abierta { transform: translateY(-50%); opacity: 1; }
+  .hoja-pie { padding-bottom: 16px; }
+}
+
+@media (min-width: 1440px) {
+  .topbar-in, .vista { max-width: 1240px; }
+}

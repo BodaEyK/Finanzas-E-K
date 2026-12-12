@@ -41,6 +41,7 @@ export function vistaPresupuesto(cont) {
   const filas = [...consumo].sort((a, b) => orden[a.estado] - orden[b.estado] || b.gastado - a.gastado);
 
   cont.innerHTML = `
+    <div class="col-a">
     ${p.heredado ? `<div class="aviso info">Usando el presupuesto de <strong>${esc(nombreMes(p.mesOrigen))}</strong>. Si cambias un monto, ${esc(nombreMes(estado.mes))} tendrá su propio presupuesto.</div>` : ''}
     <section class="card hero">
       <div class="etiqueta">${disponible >= 0 ? 'Disponible para gastar' : 'Te pasaste del presupuesto'}</div>
@@ -59,6 +60,8 @@ export function vistaPresupuesto(cont) {
       <button type="button" class="btn-texto" data-cat="${esc(CATEGORIA_AHORRO)}" style="padding:0;height:36px;margin-top:2px">Cambiar meta</button>
     </section>` : ''}
 
+    </div>
+    <div class="col-b">
     <section class="lista" aria-label="Categorías">
       ${filas.map(f => {
         const pct = f.presupuesto ? Math.round(f.gastado / f.presupuesto * 100) : 0;
@@ -76,7 +79,8 @@ export function vistaPresupuesto(cont) {
           </span>
         </button>`;
       }).join('')}
-    </section>`;
+    </section>
+    </div>`;
 
   cont.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => editar(b.dataset.cat)));
 }

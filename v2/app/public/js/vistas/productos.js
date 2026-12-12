@@ -53,6 +53,7 @@ export function vistaProductos(cont) {
   };
 
   cont.innerHTML = `
+    <div class="col-a">
     <section class="card hero">
       <div class="card-titulo" style="margin-bottom:0;align-items:center">
         <div class="etiqueta">Gastado en productos</div>
@@ -76,6 +77,8 @@ export function vistaProductos(cont) {
       </button>` : ''}
     </section>` : `<p class="ayuda" style="text-align:center;padding:16px">${filtro.vista === 'subieron' ? 'Ningún producto subió de precio respecto a la compra anterior.' : 'Sin productos.'}</p>`}` : ''}
 
+    </div>
+    <div class="col-b">
     ${boletasMes.length ? `
     <h2 class="dia">Boletas del mes</h2>
     <section class="lista">
@@ -86,7 +89,8 @@ export function vistaProductos(cont) {
             <span class="meta" style="display:block">${esc(fechaCorta(b.fecha))} · ${b.items.length} producto${b.items.length === 1 ? '' : 's'}${b.qr_ok ? ' · QR verificado' : ''}</span></span>
           <span class="der"><span class="monto" style="display:block">${soles(b.items.reduce((s, it) => s + it.total_cent, 0))}</span></span>
         </button>`).join('')}
-    </section>` : ''}`;
+    </section>` : ''}
+    </div>`;
 
   cont.querySelectorAll('[data-escanear]').forEach(x => x.addEventListener('click', abrirEscaner));
   cont.querySelectorAll('[data-vista]').forEach(x => x.addEventListener('click', () => {
