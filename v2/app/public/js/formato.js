@@ -106,3 +106,13 @@ export function cantidadTexto(cantidad, unidad) {
   const n = Number.isInteger(cantidad) ? String(cantidad) : cantidad.toLocaleString('es-PE', { maximumFractionDigits: 3 });
   return unidad === 'u' ? n : `${n} ${unidad}`;
 }
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+/** '2026-12-12' → 'Hoy · sábado 12' / 'Ayer · viernes 11' / 'Lunes 8' (para agrupar por día) */
+export function tituloDia(iso) {
+  const [a, m, d] = iso.split('-').map(Number);
+  const dia = `${DIAS[new Date(a, m - 1, d).getDay()]} ${d}`;
+  const corta = fechaCorta(iso);
+  return corta === 'Hoy' || corta === 'Ayer' ? `${corta} · ${dia}` : dia.replace(/^./, c => c.toUpperCase());
+}

@@ -275,3 +275,28 @@ export function detalleProducto(boletas, productoId, mes, meses, transacciones =
     historial: [...cs].reverse(),
   };
 }
+
+/**
+ * Compara el gasto real (sin Ahorro/Inversión) de un mes con el anterior.
+ * Si el mes está en curso, compara hasta el mismo día del mes anterior
+ * para no comparar medio mes contra uno completo.
+ * Devuelve null si el mes anterior no tiene gastos.
+ */
+export function compararConMesAnterior(transacciones, mes, hoy) {
+  const previo = (() => { const [a, m] = mes.split('-').map(Number); const d = new Date(a, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
+  const enCurso = hoy.startsWith(mes);
+  const tope = enCurso ? Number(hoy.slice(8, 10)) : 31;
+  const gastosDe = m => transacciones.filter(t => t.tipo === 'Gasto' && !esAhorro(t) && t.fecha.startsWith(m) && Number(t.fecha.slice(8, 10)) <= tope);
+  const ahora = gastosDe(mes), antes = gastosDe(previo);
+  const total = xs => xs.reduce((s, t) => s + t.monto_cent, 0);
+  const gAhora = total(ahora), gAntes = total(antes);
+  if (!gAntes) return null;
+  const porCat = xs => { const m = new Map(); for (const t of xs) m.set(t.categoria, (m.get(t.categoria) || 0) + t.monto_cent); return m; };
+  const cA = porCat(ahora), cB = porCat(antes);
+  const difs = [...new Set([...cA.keys(), ...cB.keys()])]
+    .map(categoria => ({ categoria, ahora: cA.get(categoria) || 0, antes: cB.get(categoria) || 0 }))
+    .map(x => ({ ...x, dif: x.ahora - x.antes }));
+  const sube = gAhora >= gAntes;
+  const clave = difs.filter(x => (sube ? x.dif > 0 : x.dif < 0)).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif))[0] || null;
+  return { previo, enCurso, ahora: gAhora, antes: gAntes, pct: (gAhora - gAntes) / gAntes * 100, clave };
+}

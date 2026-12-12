@@ -1,7 +1,7 @@
 /* Inicio: cómo va el mes de un vistazo */
 
-import { resumenMes, gastoPorCategoria, presupuestoVigente } from '../calculos.js';
-import { soles, solesConSigno, fechaCorta, esc, nombreMes, mesActual, mesCorto, sumarMeses } from '../formato.js';
+import { resumenMes, gastoPorCategoria, presupuestoVigente, compararConMesAnterior } from '../calculos.js';
+import { soles, solesConSigno, fechaCorta, esc, nombreMes, mesActual, mesCorto, sumarMeses, hoyISO } from '../formato.js';
 import { estado, nombreDe, estaPendiente, avisar } from '../estado.js';
 import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
@@ -55,6 +55,8 @@ export function vistaInicio(cont) {
   const esteMes = estado.mes === mesActual();
 
   cont.innerHTML = `
+    <p class="saludo">${esc(saludo())}</p>
+
     <section class="card hero saldo" aria-label="Saldo acumulado">
       <div>
         <div class="etiqueta">Saldo acumulado</div>
@@ -66,6 +68,8 @@ export function vistaInicio(cont) {
         <div><span>Gastos</span><strong class="g">${soles(r.gastos)}</strong></div>
       </div>
     </section>
+
+    ${avisoMensual()}
 
     <div class="kpis">
       <section class="kpi"><div class="etiqueta">Balance del mes</div><div class="cifra c-balance">${soles(r.balance)}</div></section>
@@ -232,4 +236,36 @@ export function filaMovimiento(t, { fecha = true } = {}) {
         ${estaPendiente('transacciones', t.id) ? '<span class="pend" style="display:block">Pendiente</span>' : fecha ? `<span class="meta" style="display:block">${esc(fechaCorta(t.fecha))}</span>` : ''}
       </span>
     </button>`;
+}
+
+/* ---------- Saludo ---------- */
+function saludo() {
+  const h = new Date().getHours();
+  const parte = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+  const nombre = String(estado.usuario?.nombre || '').trim().split(/\s+/)[0];
+  return nombre ? `${parte}, ${nombre}` : parte;
+}
+
+/* ---------- Aviso: comparación con el mes anterior ---------- */
+function avisoMensual() {
+  const c = compararConMesAnterior(estado.transacciones, estado.mes, hoyISO());
+  if (!c) return '';
+  const mesAntes = nombreMes(c.previo).split(' ')[0];
+  const pct = Math.round(Math.abs(c.pct));
+  const parecido = pct < 5;
+  const tipo = parecido ? 'igual' : c.pct > 0 ? 'sube' : 'baja';
+  const titulo = parecido
+    ? (c.enCurso ? `Vas gastando parecido a ${mesAntes}` : `Gastaste parecido a ${mesAntes}`)
+    : c.enCurso
+      ? `Vas gastando ${pct} % ${c.pct > 0 ? 'más' : 'menos'} que a estas alturas de ${mesAntes}`
+      : `Gastaste ${pct} % ${c.pct > 0 ? 'más' : 'menos'} que en ${mesAntes}`;
+  const detalle = !parecido && c.clave
+    ? `${c.pct > 0 ? 'Sobre todo en' : 'Lo que más bajó:'} ${c.clave.categoria}: ${soles(c.clave.ahora)} frente a ${soles(c.clave.antes)}.`
+    : `${soles(c.ahora)} frente a ${soles(c.antes)}${c.enCurso ? ' al mismo día' : ''}.`;
+  const ico = tipo === 'sube' ? icono.tendenciaSube(20) : tipo === 'baja' ? icono.tendenciaBaja(20) : icono.tendenciaIgual(20);
+  return `
+    <section class="card aviso-mes ${tipo}" aria-label="Comparación con ${esc(mesAntes)}">
+      <span class="ico" aria-hidden="true">${ico}</span>
+      <div><p class="t">${esc(titulo)}</p><p class="d">${esc(detalle)}</p></div>
+    </section>`;
 }

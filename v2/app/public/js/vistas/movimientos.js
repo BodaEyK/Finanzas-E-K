@@ -1,7 +1,7 @@
 /* Movimientos del mes: filtros, búsqueda y lista por día */
 
 import { delMes, esAhorro } from '../calculos.js';
-import { soles, fechaCorta, esc, normalizar, nombreMes } from '../formato.js';
+import { soles, solesConSigno, fechaCorta, tituloDia, esc, normalizar, nombreMes } from '../formato.js';
 import { estado } from '../estado.js';
 import { icono } from '../iconos.js';
 import { filaMovimiento } from './inicio.js';
@@ -80,8 +80,16 @@ function pintarLista(cont) {
     if (!porDia.has(t.fecha)) porDia.set(t.fecha, []);
     porDia.get(t.fecha).push(t);
   }
+  const totalDia = items => {
+    const ing = items.reduce((s, t) => s + (t.tipo === 'Ingreso' ? t.monto_cent : 0), 0);
+    const gas = items.reduce((s, t) => s + (t.tipo === 'Gasto' ? t.monto_cent : 0), 0);
+    return [
+      gas ? `<span>${solesConSigno(gas, 'Gasto')}</span>` : '',
+      ing ? `<span class="c-ingreso">${solesConSigno(ing, 'Ingreso')}</span>` : '',
+    ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
+  };
   lista.innerHTML = [...porDia.entries()].map(([fecha, items]) => `
-    <h2 class="dia">${esc(fechaCorta(fecha))}</h2>
+    <h2 class="dia"><span>${esc(tituloDia(fecha))}</span><span class="dia-total">${totalDia(items)}</span></h2>
     <div class="lista">${items.map(t => filaMovimiento(t, { fecha: false })).join('')}</div>`).join('')
     + `<p class="ayuda" style="text-align:center;margin-top:4px">${txs.length} movimiento${txs.length > 1 ? 's' : ''}</p>`;
 }
