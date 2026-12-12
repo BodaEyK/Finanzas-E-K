@@ -194,3 +194,28 @@ export function productosPorVenta(d) {
   return d.productos.filter(p => !p.archivado)
     .sort((a, b) => (st.get(b.id)?.vendido || 0) - (st.get(a.id)?.vendido || 0) || a.nombre.localeCompare(b.nombre, 'es'));
 }
+
+/** Lo que vale el stock: a precio de costo y lo que ganarías si vendes todo (céntimos). */
+export function valorStock(d) {
+  const st = stockPorProducto(d);
+  let costo = 0, ganancia = 0;
+  for (const f of st.values()) {
+    const p = f.producto;
+    if (!p || p.archivado || f.stock <= 0) continue;
+    costo += f.stock * f.costo;
+    ganancia += f.stock * (p.precio_cent - f.costo);
+  }
+  return { costo: Math.round(costo), ganancia: Math.round(ganancia) };
+}
+
+/** Lo que pasó con un cliente, de lo más nuevo a lo más viejo: ventas y ajustes. */
+export function historialCliente(d, clienteId) {
+  const h = [
+    ...d.ventas.filter(v => v.cliente_id === clienteId).map(v => ({ tipo: 'venta', fecha: v.fecha, fila: v })),
+    ...d.ajustes.filter(a => a.cliente_id === clienteId).map(a => ({ tipo: a.tipo, fecha: a.fecha, fila: a })),
+  ];
+  return h.sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.fila.actualizado_en || '').localeCompare(a.fila.actualizado_en || ''));
+}
+
+/** Efecto de un ajuste en lo que debe el cliente (positivo = debe más). */
+export const efectoAjuste = (tipo, monto) => tipo === 'le_devolvi' ? monto : -monto;

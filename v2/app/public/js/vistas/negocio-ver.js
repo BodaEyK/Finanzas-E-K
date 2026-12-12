@@ -6,6 +6,7 @@ import { soles, esc, hoyISO, tituloDia, mesCorto, nombreMes } from '../formato.j
 import { estado } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
+import { rutaNegocio } from './negocio-comun.js';
 
 const MEDIO = { yape: 'Yape/Plin', efectivo: 'Efectivo' };
 
@@ -76,9 +77,14 @@ export function vistaNegocio(cont, negocioId) {
               ${r.aFavor ? `<div class="nota">Debes ${soles(r.aFavor)}</div>` : ''}</section>`
           : `<section class="kpi"><div class="etiqueta">Cobrado</div><div class="cifra">${soles(r.cobrado)}</div></section>`}
       </div>
+      <nav class="accesos" aria-label="Secciones del negocio">
+        ${negocio.permite_fiado ? `<a href="${rutaNegocio(negocioId, 'fiados')}"><span class="ico" style="background:var(--ahorro-bg,var(--surface-2));color:var(--ahorro)">${icono.cuenta(20)}</span>Fiados</a>` : ''}
+        <a href="${rutaNegocio(negocioId, 'catalogo')}"><span class="ico">${icono.bolsa(20)}</span>Catálogo</a>
+        <a href="${rutaNegocio(negocioId, 'compras')}"><span class="ico" style="background:var(--surface-2);color:var(--balance)">${icono.recibo(20)}</span>Compras</a>
+      </nav>
       ${negocio.usa_stock && r.stockBajo.length ? `
         <section class="card stock-bajo">
-          <h3>Se está acabando</h3>
+          <div class="stock-bajo-cab"><h3>Se está acabando</h3><a href="${rutaNegocio(negocioId, 'catalogo')}">Ver stock</a></div>
           <div class="chips">${r.stockBajo.map(f => `<span class="chip estatico">${esc(f.producto.nombre)} <strong>${f.stock}</strong></span>`).join('')}</div>
         </section>` : ''}
     </div>

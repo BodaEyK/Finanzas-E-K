@@ -828,3 +828,38 @@ a.enlace:hover { text-decoration: underline; }
 @media (min-width: 1440px) {
   .topbar-in, .vista { max-width: 1240px; }
 }
+
+/* Fase 4: accesos, fiados, clientes, catálogo y compras */
+.neg-cab { display: flex; flex-direction: column; gap: 6px; }
+.neg-cab-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.neg-cab-fila .negocio-titulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accesos { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.accesos a { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; min-height: 76px; justify-content: center; }
+.accesos a:active { background: var(--surface-2); }
+.accesos .ico { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--gasto-soft); color: var(--primary-text); }
+.stock-bajo-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.stock-bajo-cab h3 { margin-bottom: 8px; }
+.stock-bajo-cab a { font-size: 13px; font-weight: 600; color: var(--gasto-soft-text); }
+.mov .izq { flex: 1; }
+.mov.fiado-fila { padding: 8px 10px 8px 14px; }
+.fiado-cli { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; text-decoration: none; min-height: 44px; }
+.fiado-der { display: flex; align-items: center; gap: 10px; }
+.avatar { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--surface-2); color: var(--text-2); }
+.resumen-fiados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px 16px; }
+.resumen-fiados > div, .saldo-cliente > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.resumen-fiados .etq, .saldo-cliente .etq { font-size: 12px; color: var(--muted); }
+.resumen-fiados strong { font-size: 22px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.resumen-fiados .meta { font-size: 12px; color: var(--muted); }
+.saldo-cliente { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 16px 18px; }
+.saldo-cliente strong { font-size: 30px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.saldo-cliente.debe strong { color: var(--ahorro); }
+.saldo-cliente.favor strong { color: var(--ingreso); }
+.saldo-cliente .meta { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.5; }
+.efecto-ajuste { font-size: 14px; font-weight: 600; color: var(--text-2); margin: 4px 2px 0; min-height: 1.4em; }
+.stock-num { flex: none; min-width: 40px; height: 32px; padding: 0 8px; border-radius: 10px; display: grid; place-items: center; font-weight: 750; font-size: 15px; font-variant-numeric: tabular-nums; background: var(--surface-2); }
+.stock-num.bajo { background: var(--gasto-soft); color: var(--gasto); }
+.chip-ico { width: 44px; padding: 0; display: grid; place-items: center; }
+.archivados { margin-top: 4px; }
+.archivados > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); padding: 10px 4px; }
+.archivados .mov { opacity: .65; }
+a.btn { text-decoration: none; }

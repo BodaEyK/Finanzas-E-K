@@ -8,6 +8,9 @@ import { estado, guardarNegocio } from '../estado.js';
 import { icono, chipIcono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { vistaNegocio } from './negocio-ver.js';
+import { vistaFiados, vistaCliente } from './negocio-clientes.js';
+import { vistaCatalogo, vistaCompras } from './negocio-catalogo.js';
+import { paramsNegocio } from './negocio-comun.js';
 
 /** id del negocio abierto (#/negocios?id=…), o '' en la lista. */
 export const negocioAbierto = () => new URLSearchParams(location.hash.split('?')[1] || '').get('id') || '';
@@ -29,8 +32,15 @@ function subtitulo(n) {
 }
 
 export function vistaNegocios(cont) {
-  const abierto = negocioAbierto();
-  if (abierto) return vistaNegocio(cont, abierto);
+  const { id: abierto, ver, c } = paramsNegocio();
+  if (abierto) {
+    const negocio = estado.negocios.find(n => n.id === abierto);
+    if (negocio && ver === 'fiados') return vistaFiados(cont, negocio);
+    if (negocio && ver === 'cliente') return vistaCliente(cont, negocio, c);
+    if (negocio && ver === 'catalogo') return vistaCatalogo(cont, negocio);
+    if (negocio && ver === 'compras') return vistaCompras(cont, negocio);
+    return vistaNegocio(cont, abierto);
+  }
   const negocios = estado.negocios.filter(n => !n.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const mes = estado.mes;
   const mesTxt = mesCorto(mes);

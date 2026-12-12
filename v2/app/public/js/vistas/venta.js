@@ -18,7 +18,7 @@ const idVuelto = ventaId => `${ventaId}-vuelto`;
 export const iconoProductoNeg = (p, t = 20) => dibujo(p?.icono || iconoSnack(p?.nombre), t);
 
 /** Abre la venta rápida. Con `previa` corrige esa venta. */
-export function abrirVenta(negocioId, previa = null) {
+export function abrirVenta(negocioId, previa = null, opciones = {}) {
   const negocio = estado.negocios.find(n => n.id === negocioId);
   if (!negocio) return;
   const ajustePrevio = previa ? estado.neg_ajustes.find(a => a.id === idVuelto(previa.id)) : null;
@@ -26,7 +26,7 @@ export function abrirVenta(negocioId, previa = null) {
   // Estado del formulario
   const f = {
     fecha: previa?.fecha || hoyISO(),
-    cliente: previa?.cliente_id || '',
+    cliente: previa?.cliente_id || opciones.cliente || '',
     cant: new Map((previa?.items || []).map(it => [it.producto_id, it.cantidad])),
     pago: 'yape', con: 0, debo: false, resto: 'yape',
     buscar: '', nuevoCliente: false, nuevoProducto: false, cambiarFecha: false,
@@ -48,6 +48,8 @@ export function abrirVenta(negocioId, previa = null) {
     saldos = saldosClientes(sinPrevia);
   };
   recargar();
+  // Venta nueva para un cliente con saldo a favor: se ofrece usarlo
+  if (!previa && f.cliente && -(saldos.get(f.cliente)?.saldo || 0) > 0) f.pago = 'saldo';
 
   const precioDe = pid => {
     const it = previa?.items.find(x => x.producto_id === pid);
