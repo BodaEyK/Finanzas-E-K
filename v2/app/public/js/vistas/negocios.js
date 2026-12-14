@@ -10,6 +10,7 @@ import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { vistaNegocio } from './negocio-ver.js';
 import { vistaFiados, vistaCliente, vistaAjustes } from './negocio-clientes.js';
 import { vistaCatalogo, vistaCompras } from './negocio-catalogo.js';
+import { vistaCaja } from './negocio-caja.js';
 import { paramsNegocio } from './negocio-comun.js';
 import { abrirImportar } from './negocio-importar.js';
 
@@ -41,6 +42,7 @@ export function vistaNegocios(cont) {
     if (negocio && ver === 'ajustes') return vistaAjustes(cont, negocio);
     if (negocio && ver === 'catalogo') return vistaCatalogo(cont, negocio);
     if (negocio && ver === 'compras') return vistaCompras(cont, negocio);
+    if (negocio && ver === 'caja') return vistaCaja(cont, negocio);
     return vistaNegocio(cont, abierto);
   }
   const negocios = estado.negocios.filter(n => !n.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));

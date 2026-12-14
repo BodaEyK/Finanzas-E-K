@@ -1,12 +1,14 @@
 /* "A la casa": cuando se saca plata del negocio para la casa, queda como
    ingreso "Negocio/Emprendimiento" de la casa con el negocio marcado.
-   No cambia las cuentas del negocio (vendido, fiados, stock). */
+   No cambia las cuentas del negocio (vendido, fiados, stock); sí baja su
+   caja por el medio elegido (efectivo o Yape). */
 
 import { datosNegocio, resumenNegocio } from '../negocio.js';
 import { soles, esc, hoyISO, nombreMes, tituloDia, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarTransaccion, borrarTransaccion } from '../estado.js';
 import { icono, chipIcono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { MEDIOS, htmlSegmento, conectarSegmento, valorSegmento } from './negocio-comun.js';
 
 const CATEGORIA = 'Negocio/Emprendimiento';
 
@@ -43,6 +45,8 @@ export function abrirPasarCasa(negocio, previa = null) {
           Se anota como ingreso de la casa; las cuentas del negocio no cambian.</p>
         <div class="campo"><label for="cMonto">Monto</label>
           <div class="monto-grande"><span>S/</span><input id="cMonto" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${sugerido ? centimosATexto(sugerido) : ''}" /></div></div>
+        <div class="campo"><span class="etiqueta">¿De dónde sale?</span>
+          ${htmlSegmento('cMedio', 'De dónde sale', Object.entries(MEDIOS), previa?.medio || 'efectivo')}</div>
         <div class="dos-col">
           <div class="campo"><label for="cFecha">Fecha</label>
             <input id="cFecha" type="date" class="entrada" value="${previa?.fecha || hoyISO()}" max="${hoyISO()}" /></div>
@@ -57,6 +61,7 @@ export function abrirPasarCasa(negocio, previa = null) {
     alMontar: hoja => {
       const $ = s => hoja.querySelector(s);
       setTimeout(() => $('#cMonto').focus(), 50);
+      conectarSegmento(hoja, 'cMedio');
       $('#fCasa').addEventListener('submit', async e => {
         e.preventDefault();
         const monto = aCentimos($('#cMonto').value || '');
@@ -68,6 +73,7 @@ export function abrirPasarCasa(negocio, previa = null) {
           fecha, tipo: 'Ingreso', categoria: CATEGORIA, monto_cent: monto,
           descripcion: `Ganancia de ${negocio.nombre}`.slice(0, 120),
           notas: $('#cNotas').value, evento: previa?.evento || '', negocio_id: negocio.id,
+          medio: valorSegmento(hoja, 'cMedio'),
         });
         cerrarHojaYVolver();
         aviso(`${soles(monto)} pasados a la casa`, {

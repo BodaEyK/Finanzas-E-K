@@ -5,6 +5,7 @@
    ============================================================ */
 
 import { estado, guardarTransaccion, borrarTransaccion, restaurarTransaccion, nombreDe } from '../estado.js';
+import { ofrecerCompraDeGasto } from './negocio-catalogo.js';
 import { categoriasDe } from '../categorias.js';
 import { sugerenciasDescripcion, categoriasFrecuentes, agruparEventos, pareceProducto } from '../calculos.js';
 import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, fechaCorta } from '../formato.js';
@@ -303,6 +304,8 @@ function montar(hoja, f, existente, sugerencias) {
       cerrarHojaYVolver();
       const cuando = fila.fecha === hoyISO() ? '' : ` (${fechaCorta(fila.fecha)})`;
       aviso(f.id ? 'Cambios guardados' : `${fila.tipo} de ${soles(fila.monto_cent)} guardado${cuando}`);
+      // Un gasto nuevo en categoría Negocio: ofrecer anotar la compra en el negocio
+      if (!f.id && fila.tipo === 'Gasto' && fila.categoria === 'Negocio') setTimeout(() => ofrecerCompraDeGasto(fila), 350);
     } catch (err) {
       console.error(err);
       aviso('No se pudo guardar. Inténtalo de nuevo.');

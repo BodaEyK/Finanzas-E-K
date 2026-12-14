@@ -84,3 +84,20 @@ export function conectarFiltros(raiz, idBuscador, filtro, pintar) {
     pintar();
   }));
 }
+
+/* ---------- Opción única (segmento) en formularios ---------- */
+/** Botones de opción única: [[valor, texto]]. Leer con `valorSegmento`. */
+export function htmlSegmento(id, etiqueta, opciones, actual) {
+  return `<div class="segmento" id="${id}" role="radiogroup" aria-label="${esc(etiqueta)}">
+    ${opciones.map(([v, n]) => `<button type="button" role="radio" data-v="${esc(v)}" aria-checked="${v === actual}">${esc(n)}</button>`).join('')}</div>`;
+}
+export function conectarSegmento(raiz, id, alCambiar = () => {}) {
+  const seg = raiz.querySelector('#' + id);
+  seg?.addEventListener('click', e => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    seg.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+    alCambiar(b.dataset.v);
+  });
+}
+export const valorSegmento = (raiz, id) => raiz.querySelector(`#${id} [aria-checked="true"]`)?.dataset.v ?? '';

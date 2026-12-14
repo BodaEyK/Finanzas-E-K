@@ -19,6 +19,7 @@ export const estado = {
   productos: [],            // sin los borrados
   // Negocios (sin los borrados): ver negocio.js para los cálculos
   negocios: [], neg_productos: [], neg_clientes: [], neg_ventas: [], neg_compras: [], neg_ajustes: [],
+  neg_inventario: [], neg_prestamos: [], neg_caja: [],
   pendientes: new Set(),    // 'tabla:id' aún no enviados
   sync: { modo: 'ok', error: null, ultima: null },
 };
@@ -82,6 +83,7 @@ export async function guardarTransaccion(datos) {
     cantidad: datos.tipo === 'Gasto' && !previa?.boleta_id ? (datos.cantidad ?? previa?.cantidad ?? 0) : 0,
     // Plata entre un negocio y la casa
     negocio_id: datos.negocio_id ?? previa?.negocio_id ?? '',
+    medio: datos.medio ?? previa?.medio ?? '',
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
@@ -125,6 +127,26 @@ export async function guardarNegocio(tabla, datos) {
   };
   await aplicar([{ tabla, fila }]);
   return fila;
+}
+
+/** Guarda varias filas juntas (de negocios y/o movimientos de la casa), como
+    un solo cambio: ej. una compra pagada con plata de la casa y su gasto.
+    lista: [{ tabla, datos, borrar }] (borrar: marca la fila `datos.id` como borrada).
+    Devuelve las filas guardadas en el mismo orden. */
+export async function guardarJuntos(lista) {
+  const ahora = new Date().toISOString();
+  const filas = lista.map(({ tabla, datos, borrar = false }) => {
+    if (tabla !== 'transacciones' && !TABLAS_NEGOCIO.includes(tabla)) throw new Error('Tabla desconocida: ' + tabla);
+    const previa = datos.id ? estado[tabla].find(x => x.id === datos.id) : null;
+    if (borrar) {
+      if (!previa) throw new Error('No existe la fila a borrar');
+      return { tabla, fila: { ...previa, borrado: 1, actualizado_en: ahora } };
+    }
+    return { tabla, fila: { ...(previa || {}), ...datos, id: datos.id || nuevoId(), borrado: 0,
+      creado_por: previa ? previa.creado_por : estado.usuario?.email, actualizado_en: ahora } };
+  });
+  await aplicar(filas);
+  return filas.map(x => x.fila);
 }
 
 /** Guarda de una vez las filas de un negocio traídas de un archivo (ya revisadas).

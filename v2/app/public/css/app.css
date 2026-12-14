@@ -886,3 +886,32 @@ a.btn { text-decoration: none; }
 .ayuda-ajustes:not([open]) { gap: 0; }
 .fiado-pagado { display: inline-flex; align-items: center; gap: 3px; color: var(--ingreso); font-weight: 600; }
 .fiado-pagado svg { flex: none; }
+
+/* ---------- Caja del negocio, préstamos y ajustes de stock ---------- */
+.c-primario { color: var(--primary-text); }
+.caja-empezar { display: flex; gap: 12px; align-items: flex-start; }
+.caja-empezar h3 { margin: 0 0 4px; font-size: 16px; }
+.caja-empezar p { margin: 0; font-size: 13px; color: var(--text-2); line-height: 1.45; }
+.prestamos, .gastos-pend, .perdido { display: flex; flex-direction: column; gap: 8px; }
+.prestamos-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.prestamos h3, .gastos-pend h3 { margin: 0; font-size: 15px; }
+.prestamos-cab strong { font-size: 17px; }
+.prestamos .meta, .gastos-pend .meta, .perdido .meta { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.prestamo-fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 40px;
+  padding: 6px 0; border: none; border-top: 1px solid var(--surface-2); background: none; text-align: left; font-size: 13px; color: var(--text); }
+.prestamo-fila > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prestamo-fila > span:last-child, .prestamo-fila > .btn { flex: none; font-weight: 650; }
+.gastos-pend { border-color: var(--primary-line); }
+.perdido summary { cursor: pointer; font-size: 14px; color: var(--ahorro); font-weight: 600; list-style-position: inside; }
+.perdido summary strong { font-weight: 800; }
+.perdido[open] summary { margin-bottom: 4px; }
+.pago-compra .chip { height: 36px; padding: 0 12px; font-size: 13px; }
+.gasto-opciones .mov { gap: 10px; min-height: 56px; }
+.gasto-opciones .marca { flex: none; width: 20px; height: 20px; border-radius: 999px; border: 2px solid var(--border);
+  display: grid; place-items: center; color: transparent; box-sizing: border-box; }
+.gasto-opciones .mov[aria-checked="true"] { background: var(--ok-bg); }
+.gasto-opciones .mov[aria-checked="true"] .marca { background: var(--ingreso); border-color: var(--ingreso); color: #fff; }
+.gasto-opciones .izq { flex: 1; }
+#mDetallePago { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.accesos a { padding-left: 2px; padding-right: 2px; }
+.hoja #sTipo button { font-size: 13px; }

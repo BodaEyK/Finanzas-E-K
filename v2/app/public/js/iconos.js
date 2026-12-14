@@ -91,7 +91,7 @@ const POR_CATEGORIA = {
   'Educación': 'birrete', 'Servicios': 'rayo', 'Comunicaciones': 'celular', 'Ropa y Calzado': 'polo',
   'Entretenimiento': 'play', 'Deudas/Cuotas': 'tarjeta', 'Bebé/Familia': 'bebe',
   'Regalos/Ocasiones': 'regalo', 'Ahorro/Inversión': 'monedas', 'Emergencias': 'alerta',
-  'Otros Gastos': 'puntos', 'Sueldo': 'maletin', 'Negocio/Emprendimiento': 'tienda',
+  'Otros Gastos': 'puntos', 'Negocio': 'tienda', 'Sueldo': 'maletin', 'Negocio/Emprendimiento': 'tienda',
   'Freelance/Extra': 'laptop', 'Otros Ingresos': 'sube',
 };
 

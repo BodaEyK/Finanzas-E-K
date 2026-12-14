@@ -14,6 +14,9 @@ const MAX_CENT = 1_000_000_000;
 const MAX_ITEMS = 50;
 const MEDIOS = ['yape', 'efectivo', ''];
 const TIPOS_AJUSTE = ['abono', 'le_debo', 'le_devolvi'];
+const PAGOS_COMPRA = ['', 'efectivo', 'yape', 'casa', 'prestamo'];
+const TIPOS_INVENTARIO = ['perdida', 'consumo', 'conteo'];
+const TIPOS_CAJA = ['conteo', 'traspaso', 'pago_prestamo'];
 
 /* ---------- Validadores de un campo: devuelven el valor limpio o FALLA ---------- */
 const FALLA = Symbol('falla');
@@ -38,6 +41,9 @@ const fecha = v => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : FALLA;
 };
 const opcion = lista => v => lista.includes(v ?? '') ? (v ?? '') : FALLA;
+/* Columna agregada después: si un teléfono con la versión anterior no la
+   envía (null), el servidor conserva lo guardado (ver `conservar`). */
+const opcional = validar => v => (v === undefined || v === null) ? null : validar(v);
 const icono = v => (v === undefined || v === null) ? '' : (typeof v === 'string' && ICONO_RE.test(v) ? v : FALLA);
 
 function items(v) {
@@ -93,6 +99,47 @@ const DEF = {
     campos: {
       negocio_id: idRef(), fecha, producto_id: idRef(), paquetes: entero(0, 10000),
       unidades: entero(1, 100000), costo_cent: cent(0), notas: texto(200),
+      pago: opcional(opcion(PAGOS_COMPRA)), transaccion_id: opcional(idRef(false)), prestamo_id: opcional(idRef(false)),
+    },
+    conservar: { pago: "''", transaccion_id: "''", prestamo_id: "''" },
+    revisar: f => {
+      if (f.pago === 'prestamo' && !f.prestamo_id) return 'falta el préstamo';
+      if (f.pago !== null && f.pago !== 'prestamo' && f.prestamo_id) return 'préstamo sin pago prestado';
+      if (f.pago !== null && f.pago !== 'casa' && f.transaccion_id) return 'gasto de la casa sin pago de la casa';
+      return null;
+    },
+  },
+  neg_inventario: {
+    campos: {
+      negocio_id: idRef(), producto_id: idRef(), fecha, tipo: opcion(TIPOS_INVENTARIO),
+      cantidad: entero(-100000, 100000), costo_cent: cent(0), motivo: texto(40), notas: texto(200),
+    },
+    revisar: f => {
+      if (!f.tipo) return 'tipo inválido';
+      if (f.cantidad === 0) return 'cantidad en cero';
+      if (f.tipo !== 'conteo' && f.cantidad > 0) return 'una pérdida resta stock';
+      return null;
+    },
+  },
+  neg_prestamos: {
+    campos: {
+      negocio_id: idRef(), fecha, prestamista: texto(60, true), monto_cent: cent(1),
+      medio: opcion(MEDIOS), notas: texto(200),
+    },
+  },
+  neg_caja: {
+    campos: {
+      negocio_id: idRef(), fecha, tipo: opcion(TIPOS_CAJA), monto_cent: cent(0), medio: opcion(MEDIOS),
+      prestamo_id: idRef(false), efectivo_cent: cent(0), yape_cent: cent(0),
+      esperado_efectivo_cent: entero(-MAX_CENT, MAX_CENT), esperado_yape_cent: entero(-MAX_CENT, MAX_CENT),
+      notas: texto(200),
+    },
+    revisar: f => {
+      if (!f.tipo) return 'tipo inválido';
+      if (f.tipo !== 'conteo' && (f.monto_cent <= 0 || !f.medio)) return 'falta el monto o el medio';
+      if (f.tipo === 'pago_prestamo' && !f.prestamo_id) return 'falta el préstamo';
+      if (f.tipo !== 'pago_prestamo' && f.prestamo_id) return 'préstamo de más';
+      return null;
     },
   },
   neg_ajustes: {
@@ -131,16 +178,19 @@ function limpiador(tabla) {
 const REV = '(SELECT valor FROM secuencia WHERE id = 1)';
 
 function escritor(tabla) {
-  const { campos, json = [] } = DEF[tabla];
+  const { campos, json = [], conservar = {} } = DEF[tabla];
   const cols = Object.keys(campos);
   // ?1 id · ?2..?n columnas · luego borrado, creado_por, creado_en, actualizado_en
   const n = cols.length;
   const pB = n + 2, pPor = n + 3, pEn = n + 4, pAct = n + 5;
+  // Columnas que pueden venir en null (versión anterior): se conserva lo guardado
+  const valor = (c, i) => c in conservar ? `COALESCE(?${i + 2}, ${conservar[c]})` : `?${i + 2}`;
+  const poner = (c, i) => c in conservar ? `${c} = COALESCE(?${i + 2}, ${tabla}.${c})` : `${c} = excluded.${c}`;
   const sql =
     `INSERT INTO ${tabla} (id, ${cols.join(', ')}, borrado, creado_por, creado_en, actualizado_en, modificado_por, rev)
-     VALUES (?1, ${cols.map((_, i) => `?${i + 2}`).join(', ')}, ?${pB}, ?${pPor}, ?${pEn}, ?${pAct}, ?${pPor}, ${REV})
+     VALUES (?1, ${cols.map(valor).join(', ')}, ?${pB}, ?${pPor}, ?${pEn}, ?${pAct}, ?${pPor}, ${REV})
      ON CONFLICT(id) DO UPDATE SET
-       ${cols.map(c => `${c} = excluded.${c}`).join(', ')},
+       ${cols.map(poner).join(', ')},
        borrado = excluded.borrado, actualizado_en = excluded.actualizado_en,
        modificado_por = excluded.modificado_por, rev = excluded.rev`;
   return (env, f, email, ahora) => env.DB.prepare(sql).bind(

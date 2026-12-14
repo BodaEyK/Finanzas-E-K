@@ -26,6 +26,8 @@ export const CATEGORIAS_GASTO = Object.freeze([
   'Regalos/Ocasiones',
   'Ahorro/Inversión',
   'Emergencias',
+  // Mercadería y plata que la casa pone en un negocio (ver Negocios)
+  'Negocio',
   'Otros Gastos',
 ]);
 

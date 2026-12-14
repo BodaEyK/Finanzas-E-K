@@ -5,7 +5,7 @@
 import { datosNegocio, resumenNegocio, resumenDia, pendientePorVenta } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, mesCorto, nombreMes, normalizar } from '../formato.js';
 import { estado } from '../estado.js';
-import { icono } from '../iconos.js';
+import { icono, dibujo } from '../iconos.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 import { rutaNegocio, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado } from './negocio-comun.js';
 import { htmlCasa, htmlListaCasa, abrirPasarCasa } from './negocio-casa.js';
@@ -85,6 +85,7 @@ function pintarResumen(cont, negocio) {
       <nav class="accesos" aria-label="Secciones del negocio">
         ${negocio.permite_fiado ? `<a href="${rutaNegocio(negocioId, 'fiados')}"><span class="ico" style="background:var(--ahorro-bg,var(--surface-2));color:var(--ahorro)">${icono.cuenta(20)}</span>Fiados</a>
         <a href="${rutaNegocio(negocioId, 'ajustes')}"><span class="ico" style="background:var(--surface-2);color:var(--ingreso)">${icono.billetera(20)}</span>Ajustes</a>` : ''}
+        <a href="${rutaNegocio(negocioId, 'caja')}"><span class="ico" style="background:var(--ok-bg);color:var(--ingreso)">${dibujo('monedas', 20)}</span>Caja</a>
         <a href="${rutaNegocio(negocioId, 'catalogo')}"><span class="ico">${icono.bolsa(20)}</span>Catálogo</a>
         <a href="${rutaNegocio(negocioId, 'compras')}"><span class="ico" style="background:var(--surface-2);color:var(--balance)">${icono.recibo(20)}</span>Compras</a>
       </nav>

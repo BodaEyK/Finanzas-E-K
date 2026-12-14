@@ -22,18 +22,26 @@ export function datosNegocio(fuente, negocioId) {
     ventas: de('neg_ventas'),
     compras: de('neg_compras'),
     ajustes: de('neg_ajustes'),
+    inventario: de('neg_inventario'),
+    prestamos: de('neg_prestamos'),
+    caja: de('neg_caja'),
+    // Movimientos de la casa con este negocio (A la casa, aportes, gastos de compras)
+    casa: de('transacciones'),
   };
 }
 
 const enMes = (fecha, mes) => !mes || fecha.slice(0, 7) === mes;
 
-/** Por producto: comprado, vendido, stock, costo promedio (céntimos, con decimales) e invertido. */
+/** Por producto: comprado, vendido, ajustado (pérdidas y conteos), stock,
+    costo promedio (céntimos, con decimales) e invertido. */
 export function stockPorProducto(d) {
-  const m = new Map(d.productos.map(p => [p.id, { producto: p, comprado: 0, vendido: 0, invertido: 0, stock: 0, costo: 0 }]));
+  const nueva = producto => ({ producto, comprado: 0, vendido: 0, ajustado: 0, invertido: 0, stock: 0, costo: 0 });
+  const m = new Map(d.productos.map(p => [p.id, nueva(p)]));
   const fila = id => {
-    if (!m.has(id)) m.set(id, { producto: null, comprado: 0, vendido: 0, invertido: 0, stock: 0, costo: 0 });
+    if (!m.has(id)) m.set(id, nueva(null));
     return m.get(id);
   };
+  for (const i of d.inventario || []) fila(i.producto_id).ajustado += i.cantidad;
   for (const c of d.compras) {
     const f = fila(c.producto_id);
     f.comprado += c.unidades;
@@ -41,7 +49,7 @@ export function stockPorProducto(d) {
   }
   for (const v of d.ventas) for (const it of v.items) fila(it.producto_id).vendido += it.cantidad;
   for (const f of m.values()) {
-    f.stock = f.comprado - f.vendido;
+    f.stock = f.comprado - f.vendido + f.ajustado;
     // Costo promedio de todo lo comprado (si se compró a distintos precios)
     f.costo = f.comprado ? f.invertido / f.comprado : 0;
   }
@@ -103,6 +111,11 @@ export function resumenNegocio(d, { mes } = {}) {
     else if (f.saldo < 0) aFavor -= f.saldo;
   }
 
+  // Lo perdido (vencido, roto, consumido) se descuenta de la ganancia al costo
+  const perdidas = (d.inventario || []).filter(i => enMes(i.fecha, mes) && i.cantidad < 0);
+  const perdido = perdidas.reduce((s, i) => s + i.costo_cent, 0);
+  ganancia -= perdido;
+
   const stockBajo = [];
   for (const f of stock.values()) {
     const p = f.producto;
@@ -116,6 +129,8 @@ export function resumenNegocio(d, { mes } = {}) {
     porCobrar, aFavor, deudores,
     invertido: compras.reduce((s, c) => s + c.costo_cent, 0),
     ganancia: Math.round(ganancia),
+    perdido,
+    unidadesPerdidas: perdidas.reduce((s, i) => s - i.cantidad, 0),
     unidades,
     stockBajo,
   };
@@ -243,4 +258,100 @@ export function pendientePorVenta(d) {
     }
   }
   return res;
+}
+
+/* ============================================================
+   Caja del negocio: cuánta plata debería haber en efectivo y en Yape.
+
+   Entra: lo pagado en ventas, abonos y adelantos de clientes, plata
+   que pone la casa y préstamos que llegan en plata.
+   Sale: compras pagadas con la caja, vueltos devueltos, lo que se pasa
+   a la casa y lo que se devuelve de un préstamo.
+   Cada cierre (conteo) guarda lo contado y lo que la app esperaba: esa
+   diferencia queda fija y corrige la caja desde ahí. Antes del primer
+   conteo la caja no se conoce (empieza = false).
+   ============================================================ */
+const medioCaja = m => (m === 'yape' ? 'yape' : 'efectivo');
+
+/** Movimientos de la caja: { fecha, orden, medio, monto (± céntimos), tipo, texto, ref }. */
+export function movimientosCaja(d, nombres = {}) {
+  const mov = [];
+  const poner = (fecha, orden, medio, monto, tipo, texto, ref) => {
+    if (monto) mov.push({ fecha, orden: orden || '', medio: medioCaja(medio), monto, tipo, texto, ref });
+  };
+  for (const v of d.ventas) if (v.pagado_cent) poner(v.fecha, v.actualizado_en, v.medio, v.pagado_cent, 'venta', 'Venta', v);
+  for (const a of d.ajustes) {
+    const cli = nombres[a.cliente_id] || 'cliente';
+    if (a.tipo === 'le_devolvi') poner(a.fecha, a.actualizado_en, a.medio, -a.monto_cent, 'ajuste', `Le devolviste a ${cli}`, a);
+    else poner(a.fecha, a.actualizado_en, a.medio, a.monto_cent, 'ajuste', a.tipo === 'abono' ? `Cobro a ${cli}` : `Adelanto de ${cli}`, a);
+  }
+  for (const c of d.compras) if (c.pago === 'efectivo' || c.pago === 'yape')
+    poner(c.fecha, c.actualizado_en, c.pago, -c.costo_cent, 'compra', `Compra: ${nombres[c.producto_id] || 'producto'}`, c);
+  for (const t of d.casa || []) {
+    if (t.tipo === 'Ingreso') poner(t.fecha, t.actualizado_en, t.medio, -t.monto_cent, 'a_casa', 'A la casa', t);
+    else if (t.medio) poner(t.fecha, t.actualizado_en, t.medio, t.monto_cent, 'aporte', 'Aporte de la casa', t);
+  }
+  for (const p of d.prestamos) if (p.medio)
+    poner(p.fecha, p.actualizado_en, p.medio, p.monto_cent, 'prestamo', `Préstamo de ${p.prestamista}`, p);
+  for (const c of d.caja) {
+    if (c.tipo === 'traspaso') {
+      const otro = c.medio === 'yape' ? 'efectivo' : 'yape';
+      poner(c.fecha, c.actualizado_en, otro, -c.monto_cent, 'traspaso', c.medio === 'yape' ? 'Efectivo → Yape' : 'Yape → Efectivo', c);
+      poner(c.fecha, c.actualizado_en, c.medio, c.monto_cent, 'traspaso', c.medio === 'yape' ? 'Efectivo → Yape' : 'Yape → Efectivo', c);
+    } else if (c.tipo === 'pago_prestamo') {
+      const p = d.prestamos.find(x => x.id === c.prestamo_id);
+      poner(c.fecha, c.actualizado_en, c.medio, -c.monto_cent, 'pago_prestamo', `Pago a ${p?.prestamista || 'préstamo'}`, c);
+    }
+  }
+  return mov;
+}
+
+/** Diferencia de un cierre: lo contado − lo que la app esperaba (céntimos, por medio). */
+export const diferenciaConteo = c => ({
+  efectivo: c.efectivo_cent - c.esperado_efectivo_cent,
+  yape: c.yape_cent - c.esperado_yape_cent,
+});
+
+/** Estado de la caja: { empieza, efectivo, yape, total, ultimo (cierre) }. */
+export function cajaNegocio(d, nombres = {}) {
+  let efectivo = 0, yape = 0;
+  for (const m of movimientosCaja(d, nombres)) { if (m.medio === 'yape') yape += m.monto; else efectivo += m.monto; }
+  const conteos = d.caja.filter(c => c.tipo === 'conteo')
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.actualizado_en || '').localeCompare(b.actualizado_en || ''));
+  for (const c of conteos) { const dif = diferenciaConteo(c); efectivo += dif.efectivo; yape += dif.yape; }
+  return { empieza: conteos.length > 0, efectivo, yape, total: efectivo + yape, ultimo: conteos.at(-1) || null };
+}
+
+/** Préstamos con lo devuelto y lo que falta: [{ prestamo, devuelto, debe, compras }]. */
+export function prestamosNegocio(d) {
+  return d.prestamos.map(p => {
+    const devuelto = d.caja.filter(c => c.tipo === 'pago_prestamo' && c.prestamo_id === p.id).reduce((s, c) => s + c.monto_cent, 0);
+    const compras = d.compras.filter(c => c.prestamo_id === p.id).reduce((s, c) => s + c.costo_cent, 0);
+    return { prestamo: p, devuelto, debe: Math.max(0, p.monto_cent - devuelto), compras };
+  }).sort((a, b) => (b.debe > 0) - (a.debe > 0) || b.prestamo.fecha.localeCompare(a.prestamo.fecha));
+}
+
+/** Lo que puso la casa: compras pagadas con plata de la casa + aportes en plata. */
+export function aportesCasa(d) {
+  const compras = d.compras.filter(c => c.pago === 'casa').reduce((s, c) => s + c.costo_cent, 0);
+  const plata = (d.casa || []).filter(t => t.tipo === 'Gasto' && t.medio).reduce((s, t) => s + t.monto_cent, 0);
+  return { compras, plata, total: compras + plata };
+}
+
+/** Cuánto de cada gasto de la casa ya está anotado como compra (Map transaccionId → céntimos). */
+export function cubiertoPorCompras(compras, excepto = '') {
+  const m = new Map();
+  for (const c of compras) if (c.transaccion_id && c.id !== excepto) m.set(c.transaccion_id, (m.get(c.transaccion_id) || 0) + c.costo_cent);
+  return m;
+}
+
+/** Gastos de la casa en categoría Negocio que todavía no se anotaron como compra.
+    transacciones: todas las de la casa (un gasto sin negocio también cuenta). */
+export function gastosSinCompra(d, transacciones, negocioId) {
+  const cubierto = cubiertoPorCompras(d.compras);
+  return transacciones
+    .filter(t => t.tipo === 'Gasto' && t.categoria === 'Negocio' && !t.medio && (t.negocio_id === negocioId || !t.negocio_id))
+    .map(t => ({ gasto: t, falta: t.monto_cent - (cubierto.get(t.id) || 0) }))
+    .filter(x => x.falta > 0)
+    .sort((a, b) => b.gasto.fecha.localeCompare(a.gasto.fecha));
 }
