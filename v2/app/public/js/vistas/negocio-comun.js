@@ -33,6 +33,14 @@ export const TIPOS_AJUSTE = {
   le_devolvi: { nombre: 'Le devolví', ayuda: 'Le entregaste un vuelto o saldo que le debías.' },
 };
 
+/** Etiqueta del fiado de una venta: "fiado", "fiado · falta S/ x" o "✓ fiado · pagado". */
+export function etiquetaFiado(v, falta, soles) {
+  if (!v.fiado_cent) return '';
+  if (falta === 0) return `<span class="fiado-pagado">${icono.check(12)}fiado · pagado</span>`;
+  if (falta != null && falta < v.fiado_cent) return `<span class="c-ahorro">fiado · falta ${soles(falta)}</span>`;
+  return `<span class="c-ahorro">fiado${v.pagado_cent || v.saldo_cent ? ' ' + soles(v.fiado_cent) : ''}</span>`;
+}
+
 export const inicial = nombre => esc((nombre || '?').trim().charAt(0).toUpperCase());
 
 /** "debe S/ 1.00" / "tiene S/ 0.50 a favor" / "al día" */

@@ -3,12 +3,12 @@
    - Cliente: su saldo, su historial (ventas y ajustes) y anotar ajustes.
    Los ajustes son los de la hoja: abono, le debo (vuelto o adelanto) y le devolví. */
 
-import { datosNegocio, saldosClientes, historialCliente, efectoAjuste } from '../negocio.js';
+import { datosNegocio, saldosClientes, historialCliente, efectoAjuste, pendientePorVenta } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros } from './negocio-comun.js';
+import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado } from './negocio-comun.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 
 /* ---------- Fiados ---------- */
@@ -239,6 +239,7 @@ export function vistaCliente(cont, negocio, clienteId) {
   }
   const s = saldosClientes(d).get(clienteId) || { saldo: 0, consumido: 0, pagado: 0 };
   const hist = historialCliente(d, clienteId);
+  const pendiente = pendientePorVenta(d);
   const debe = s.saldo > 0, aFavor = s.saldo < 0;
 
   const filaHist = h => {
@@ -246,14 +247,14 @@ export function vistaCliente(cont, negocio, clienteId) {
       const v = h.fila;
       const prod = d.productos.find(p => p.id === v.items[0]?.producto_id);
       const como = [];
-      if (v.pagado_cent) como.push(MEDIOS[v.medio] || 'Pagado');
+      if (v.pagado_cent) como.push(esc(MEDIOS[v.medio] || 'Pagado'));
       if (v.saldo_cent) como.push('con su saldo');
-      if (v.fiado_cent) como.push('fiado');
+      if (v.fiado_cent) como.push(etiquetaFiado(v, pendiente.get(v.id), soles));
       return `
         <button type="button" class="mov" data-venta="${esc(v.id)}">
           <span class="ico" aria-hidden="true">${iconoProductoNeg(prod || { nombre: v.items[0]?.nombre })}</span>
           <span class="izq"><span class="desc" style="display:block">${esc(v.items.map(it => `${it.nombre} × ${it.cantidad}`).join(', '))}</span>
-            <span class="meta" style="display:block">${esc(tituloDia(v.fecha))} · ${esc(como.join(' + '))}</span></span>
+            <span class="meta" style="display:block">${esc(tituloDia(v.fecha))} · ${como.join(' + ')}</span></span>
           <span class="der"><span class="monto">${soles(v.total_cent)}</span></span>
         </button>`;
     }

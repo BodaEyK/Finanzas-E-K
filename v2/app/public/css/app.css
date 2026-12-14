@@ -884,3 +884,5 @@ a.btn { text-decoration: none; }
 .venta-sec #vBuscarCli { height: 42px; }
 .ayuda-ajustes > summary { cursor: pointer; font-weight: 600; color: var(--text); font-size: 13px; }
 .ayuda-ajustes:not([open]) { gap: 0; }
+.fiado-pagado { display: inline-flex; align-items: center; gap: 3px; color: var(--ingreso); font-weight: 600; }
+.fiado-pagado svg { flex: none; }

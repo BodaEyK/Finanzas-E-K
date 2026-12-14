@@ -219,3 +219,28 @@ export function historialCliente(d, clienteId) {
 
 /** Efecto de un ajuste en lo que debe el cliente (positivo = debe más). */
 export const efectoAjuste = (tipo, monto) => tipo === 'le_devolvi' ? monto : -monto;
+
+/** Cuánto falta pagar de cada venta fiada (Map ventaId → céntimos; 0 = ya pagada).
+    Lo pagado cubre primero lo fiado más antiguo: lo que el cliente debe hoy
+    corresponde a sus fiados más recientes. */
+export function pendientePorVenta(d) {
+  const saldos = saldosClientes(d);
+  const porCliente = new Map();
+  for (const v of d.ventas) {
+    if (!v.fiado_cent || !v.cliente_id) continue;
+    if (!porCliente.has(v.cliente_id)) porCliente.set(v.cliente_id, []);
+    porCliente.get(v.cliente_id).push(v);
+  }
+  const res = new Map();
+  for (const [cliente, ventas] of porCliente) {
+    let queda = Math.max(0, saldos.get(cliente)?.saldo || 0);
+    // Mismo orden que la lista de ventas (más nueva primero), así lo pagado cuadra con lo que se ve
+    ventas.sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
+    for (const v of ventas) {
+      const falta = Math.min(v.fiado_cent, queda);
+      res.set(v.id, falta);
+      queda -= falta;
+    }
+  }
+  return res;
+}
