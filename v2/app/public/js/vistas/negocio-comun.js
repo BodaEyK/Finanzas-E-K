@@ -1,6 +1,6 @@
 /* Piezas comunes de las pantallas de un negocio. */
 
-import { esc } from '../formato.js';
+import { esc, normalizar, soles, fechaCorta } from '../formato.js';
 import { icono } from '../iconos.js';
 
 /** Enlace a una pantalla del negocio: #/negocios?id=…&ver=…&c=… */
@@ -101,3 +101,70 @@ export function conectarSegmento(raiz, id, alCambiar = () => {}) {
   });
 }
 export const valorSegmento = (raiz, id) => raiz.querySelector(`#${id} [aria-checked="true"]`)?.dataset.v ?? '';
+
+/* ---------- Clientes parecidos (texto predictivo) ----------
+   Al escribir el nombre de un cliente nuevo: ¿ya existe (sin tildes ni
+   mayúsculas)? ¿se parece a otro (1–2 letras de diferencia o empieza
+   igual)? ¿estaba oculto? Así no se crean clientes repetidos. */
+const limpioNombre = s => normalizar(s).replace(/\s+/g, ' ');
+
+function distancia(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const fila = [i];
+    for (let j = 1; j <= b.length; j++)
+      fila[j] = Math.min(prev[j] + 1, fila[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = fila;
+  }
+  return prev[b.length];
+}
+
+/** { exacto, parecidos[] } entre los clientes (incluye ocultos). */
+export function clientesParecidos(nombre, clientes, excepto = '') {
+  const n = limpioNombre(nombre);
+  if (n.length < 2) return { exacto: null, parecidos: [] };
+  const otros = clientes.filter(c => c.id !== excepto);
+  const exacto = otros.find(c => limpioNombre(c.nombre) === n) || null;
+  const tope = n.length <= 4 ? 1 : 2;
+  const parecidos = otros.filter(c => c !== exacto).map(c => {
+    const cn = limpioNombre(c.nombre);
+    const palabras = cn.split(' ');
+    let d = distancia(n, cn);
+    if (d > tope) d = Math.min(d, ...palabras.map(w => distancia(n, w) + 0.5));   // "Ayrton" ≈ "Ayrton Salas"
+    if (d > tope && n.length >= 3 && palabras.some(w => w.startsWith(n))) d = tope;
+    return { c, d };
+  }).filter(x => x.d <= tope).sort((a, b) => a.d - b.d || a.c.nombre.localeCompare(b.c.nombre, 'es'))
+    .slice(0, 3).map(x => x.c);
+  return { exacto, parecidos };
+}
+
+/** Línea de estado de un cliente: "Te debe S/ 3.90 · compró sáb 12". */
+export function metaCliente(c, saldo = 0, ultima = '') {
+  if (c.archivado) return 'Oculto · su historial se conserva';
+  const s = saldo > 0 ? `Te debe ${soles(saldo)}` : saldo < 0 ? `Tiene ${soles(-saldo)} a favor` : 'Al día';
+  return ultima ? `${s} · compró ${fechaCorta(ultima).toLowerCase()}` : s;
+}
+
+/** Aviso con los clientes que ya existen o se parecen (botones data-elegir). */
+export function htmlParecidos({ exacto, parecidos }, meta) {
+  const fila = (c, etiqueta) => `
+    <button type="button" class="parecido" data-elegir="${esc(c.id)}">
+      <span class="avatar" aria-hidden="true">${inicial(c.nombre)}</span>
+      <span class="izq"><span class="desc">${esc(c.nombre)}</span><span class="meta">${esc(meta(c))}</span></span>
+      <span class="tag ${c.archivado ? 'oculto' : exacto === c ? 'igual' : 'parece'}">${c.archivado ? 'oculto' : etiqueta}</span>
+      <span class="elegir">Elegir</span>
+    </button>`;
+  if (exacto) return `<div class="parecidos ${exacto.archivado ? 'oculto' : 'igual'}" role="status">
+      <div class="cab">${exacto.archivado ? 'Está oculto de la lista' : 'Ya está en tus clientes'}</div>${fila(exacto, 'mismo nombre')}</div>`;
+  if (parecidos.length) return `<div class="parecidos parece" role="status">
+      <div class="cab">¿Es alguno de estos?</div>${parecidos.map(c => fila(c, 'se parece')).join('')}</div>`;
+  return '';
+}
+
+/** Texto del botón de agregar según lo que se encontró. */
+export function textoAgregarCliente({ exacto, parecidos }, nombre, normal = 'Agregar') {
+  if (exacto) return exacto.archivado ? `Volver a mostrar a ${exacto.nombre}` : `Elegir a ${exacto.nombre}`;
+  if (parecidos.length) return `Es otra persona · Agregar “${nombre.trim()}”`;
+  return normal;
+}

@@ -96,8 +96,8 @@ function pintarResumen(cont, negocio) {
           : `<section class="kpi"><div class="etiqueta">Cobrado</div><div class="cifra">${soles(r.cobrado)}</div></section>`}
       </div>
       <nav class="accesos" aria-label="Secciones del negocio">
-        ${negocio.permite_fiado ? `<a href="${rutaNegocio(negocioId, 'fiados')}"><span class="ico" style="background:var(--ahorro-bg,var(--surface-2));color:var(--ahorro)">${icono.cuenta(20)}</span>Fiados</a>
-        <a href="${rutaNegocio(negocioId, 'ajustes')}"><span class="ico" style="background:var(--surface-2);color:var(--ingreso)">${icono.billetera(20)}</span>Ajustes</a>` : ''}
+        <a href="${rutaNegocio(negocioId, 'fiados')}"><span class="ico" style="background:var(--ahorro-bg,var(--surface-2));color:var(--ahorro)">${icono.cuenta(20)}</span>Clientes</a>
+        ${negocio.permite_fiado ? `<a href="${rutaNegocio(negocioId, 'ajustes')}"><span class="ico" style="background:var(--surface-2);color:var(--ingreso)">${icono.billetera(20)}</span>Ajustes</a>` : ''}
         <a href="${rutaNegocio(negocioId, 'caja')}"><span class="ico" style="background:var(--ok-bg);color:var(--ingreso)">${dibujo('monedas', 20)}</span>Caja</a>
         <a href="${rutaNegocio(negocioId, 'catalogo')}"><span class="ico">${icono.bolsa(20)}</span>Catálogo</a>
         <a href="${rutaNegocio(negocioId, 'compras')}"><span class="ico" style="background:var(--surface-2);color:var(--balance)">${icono.recibo(20)}</span>Compras</a>

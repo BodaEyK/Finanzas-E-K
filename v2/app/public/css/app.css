@@ -943,3 +943,20 @@ a.btn { text-decoration: none; }
 .dia-grupo .lista { display: none; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
 .dia-grupo.abierto .lista { display: block; }
 @media (prefers-reduced-motion: reduce) { .dia-cab .chev { transition: none; } }
+/* Cliente nuevo: texto predictivo */
+.cli-nuevo { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+#kParecidos:not(:empty) { margin: -4px 0 14px; }
+.parecidos { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--surface); }
+.parecidos .cab { padding: 8px 12px; font-size: 12px; font-weight: 700; }
+.parecidos.parece .cab { background: var(--ahorro-bg, var(--surface-2)); color: var(--ahorro); }
+.parecidos.igual .cab { background: var(--ok-bg); color: var(--ingreso); }
+.parecidos.oculto .cab { background: var(--surface-2); color: var(--text-2); }
+.parecido { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.parecido .izq { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.parecido .desc { font-weight: 700; font-size: 14px; }
+.parecido .meta { font-size: 12px; color: var(--text-2); }
+.parecido .tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.parecido .tag.parece { background: var(--ahorro-bg, var(--surface-2)); color: var(--ahorro); }
+.parecido .tag.igual { background: var(--ok-bg); color: var(--ingreso); }
+.parecido .tag.oculto { background: var(--surface-2); color: var(--text-2); }
+.parecido .elegir { font-size: 13px; font-weight: 700; color: var(--primary); }

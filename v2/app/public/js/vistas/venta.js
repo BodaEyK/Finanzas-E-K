@@ -10,6 +10,7 @@ import { soles, esc, hoyISO, tituloDia, aCentimos, centimosATexto, normalizar } 
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente } from './negocio-comun.js';
 
 const BILLETES = [100, 200, 500, 1000, 2000, 5000, 10000];
 /** Montos rápidos de "Pagó con": el siguiente sol entero (ej. S/ 3 para 2.70) y los billetes mayores. */
@@ -92,9 +93,10 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         <button type="button" class="chip chip-nuevo" id="vCliNuevo" aria-expanded="${f.nuevoCliente}">${icono.mas(16)}${nadie ? `Agregar “${esc(f.buscarCli.trim())}”` : 'Nuevo'}</button>
       </div>
       ${f.nuevoCliente ? `
-        <div class="fila-agregar">
+        <div class="cli-nuevo">
           <input id="vCliNombre" class="entrada" maxlength="60" autocomplete="off" placeholder="Nombre del cliente" aria-label="Nombre del cliente nuevo" />
-          <button type="button" class="btn btn-secundario" id="vCliAgregar">Agregar</button>
+          <div id="vCliSug" aria-live="polite"></div>
+          <button type="button" class="btn btn-secundario btn-bloque" id="vCliAgregar">Agregar</button>
         </div>` : ''}
       ${fav ? `<p class="nota-venta c-ingreso">Tiene ${soles(fav)} a favor</p>` : ''}
       ${debe ? `<p class="nota-venta c-ahorro">Ya te debe ${soles(debe)}</p>` : ''}`;
@@ -243,18 +245,11 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         if (!b || !hoja.contains(b)) return;
         $('#vErr').textContent = '';
         if (b.id === 'vFechaBtn') { f.cambiarFecha = true; pintar('fecha'); $('#vFecha').focus(); return; }
-        if (b.dataset.cli !== undefined) {
-          f.cliente = b.dataset.cli;
-          limpiarBusquedaCli();
-          if (!f.cliente && (f.pago === 'fiado' || f.pago === 'saldo')) f.pago = 'yape';
-          if (favor() > 0 && !previa) f.pago = 'saldo';
-          else if (f.pago === 'saldo') f.pago = 'yape';
-          pintar('clientes', 'pago');
-          return;
-        }
+        if (b.dataset.cli !== undefined) return elegirCliente(b.dataset.cli);
+        if (b.dataset.elegir) return usarExistente(d.clientes.find(c => c.id === b.dataset.elegir));
         if (b.id === 'vCliNuevo') {
           f.nuevoCliente = !f.nuevoCliente; pintar('clientes');
-          if (f.nuevoCliente) { $('#vCliNombre').value = f.buscarCli.trim(); $('#vCliNombre').focus(); }
+          if (f.nuevoCliente) { $('#vCliNombre').value = f.buscarCli.trim(); revisarNombre(); $('#vCliNombre').focus(); }
           return;
         }
         if (b.id === 'vCliAgregar') return agregarCliente();
@@ -289,6 +284,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
       hoja.addEventListener('input', e => {
         // El buscador de clientes está fuera de lo que se repinta: no pierde el foco
         if (e.target.id === 'vBuscarCli') { f.buscarCli = e.target.value; pintar('clientes'); return; }
+        if (e.target.id === 'vCliNombre') { revisarNombre(); return; }
         // "Otro" monto: solo se repinta el vuelto, así el campo no pierde el foco
         if (e.target.id === 'vConOtro') { f.con = aCentimos(e.target.value || '') || 0; $('#vVuelto').innerHTML = htmlVuelto(); return; }
         if (e.target.id === 'vBuscar') {
@@ -316,15 +312,44 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     if (i) i.value = '';
   }
 
+  function elegirCliente(id) {
+    f.cliente = id;
+    limpiarBusquedaCli();
+    if (!f.cliente && (f.pago === 'fiado' || f.pago === 'saldo')) f.pago = 'yape';
+    if (favor() > 0 && !previa) f.pago = 'saldo';
+    else if (f.pago === 'saldo') f.pago = 'yape';
+    pintar('clientes', 'pago');
+  }
+
+  // Texto predictivo: avisa si el cliente ya existe, se parece a otro o está oculto
+  const ultimaCompra = id => d.ventas.filter(v => v.cliente_id === id).reduce((m, v) => (v.fecha > m ? v.fecha : m), '');
+  const metaDe = c => metaCliente(c, saldos.get(c.id)?.saldo || 0, ultimaCompra(c.id));
+  function revisarNombre() {
+    const nombre = $('#vCliNombre')?.value || '';
+    const r = clientesParecidos(nombre, d.clientes);
+    $('#vCliSug').innerHTML = htmlParecidos(r, metaDe);
+    const btn = $('#vCliAgregar');
+    btn.textContent = textoAgregarCliente(r, nombre);
+    btn.classList.toggle('btn-primario', !!r.exacto);
+    btn.classList.toggle('btn-secundario', !r.exacto);
+  }
+
+  async function usarExistente(c) {
+    if (!c) return;
+    if (c.archivado) { await guardarNegocio('neg_clientes', { id: c.id, archivado: 0 }); recargar(); }
+    f.nuevoCliente = false;
+    elegirCliente(c.id);
+  }
+
   async function agregarCliente() {
     const nombre = ($('#vCliNombre')?.value || '').trim().replace(/\s+/g, ' ');
     if (!nombre) { $('#vErr').textContent = 'Escribe el nombre del cliente.'; return; }
-    const existe = d.clientes.find(c => c.nombre.toLowerCase() === nombre.toLowerCase());
-    const c = existe || await guardarNegocio('neg_clientes', { negocio_id: negocioId, nombre, notas: '', archivado: 0 });
+    const { exacto } = clientesParecidos(nombre, d.clientes);
+    if (exacto) return usarExistente(exacto);
+    const c = await guardarNegocio('neg_clientes', { negocio_id: negocioId, nombre, notas: '', archivado: 0 });
     recargar();
-    f.cliente = c.id; f.nuevoCliente = false;
-    limpiarBusquedaCli();
-    pintar('clientes', 'pago');
+    f.nuevoCliente = false;
+    elegirCliente(c.id);
   }
 
   async function agregarProducto() {

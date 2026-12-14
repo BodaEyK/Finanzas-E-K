@@ -1,5 +1,5 @@
-/* Fiados y clientes de un negocio.
-   - Fiados: quién te debe (con botón Cobrar), a quién le debes y todos los clientes.
+/* Clientes de un negocio.
+   - Clientes: todos, con lo que deben o tienen a favor (botones Cobrar / Ya le di) y filtros.
    - Cliente: su saldo, su historial (ventas y ajustes) y anotar ajustes.
    Los ajustes son los de la hoja: abono, le debo (vuelto o adelanto) y le devolví. */
 
@@ -8,31 +8,32 @@ import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCent
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado } from './negocio-comun.js';
+import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado, clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente } from './negocio-comun.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 
-/* ---------- Fiados ---------- */
-const ORDENES = [['az', 'A–Z'], ['recientes', 'Recientes'], ['compras', 'Más compran'], ['deben', 'Deben']];
+/* ---------- Clientes (antes "Fiados") ---------- */
 const filtroCli = { texto: '', opcion: 'az' };
+const ordenesDe = negocio => negocio.permite_fiado
+  ? [['az', 'Todos'], ['deben', 'Deben'], ['favor', 'A favor'], ['recientes', 'Recientes'], ['compras', 'Más compran']]
+  : [['az', 'Todos'], ['recientes', 'Recientes'], ['compras', 'Más compran']];
 
 export function vistaFiados(cont, negocio) {
   const clave = 'fiados:' + negocio.id;
+  if (!ordenesDe(negocio).some(([v]) => v === filtroCli.opcion)) filtroCli.opcion = 'az';
   if (hayQueMontar(cont, clave)) {
     cont.innerHTML = `
       <div class="col-a fija" data-vista="${esc(clave)}" id="fA"></div>
       <div class="col-b">
-        <div id="fPend" class="dias"></div>
-        <div class="dia"><span id="fTodosTit">Clientes</span>
-          <button type="button" class="btn-texto" id="fNuevoCli">${icono.mas(16)}Nuevo</button></div>
         <div class="filtros-caja">
           ${htmlBuscador('fBuscar', 'Buscar cliente', filtroCli.texto)}
-          ${htmlFiltros('Ordenar clientes', ORDENES, filtroCli.opcion)}
+          ${htmlFiltros('Mostrar clientes', ordenesDe(negocio), filtroCli.opcion)}
         </div>
+        <h3 class="seccion-titulo" id="fTodosTit"></h3>
         <div id="fLista"></div>
       </div>`;
     conectarFiltros(cont, 'fBuscar', filtroCli, () => pintarFiados(cont, negocio));
-    cont.querySelector('#fNuevoCli').addEventListener('click', () => abrirEditarCliente(negocio.id, null));
-    cont.querySelector('.col-b').addEventListener('click', e => {
+    cont.addEventListener('click', e => {
+      if (e.target.closest('#fNuevoCli')) return abrirEditarCliente(negocio.id, null);
       const b = e.target.closest('[data-cobrar],[data-devolver]');
       if (b?.dataset.cobrar) abrirAjuste(negocio.id, b.dataset.cobrar, { tipo: 'abono' });
       else if (b?.dataset.devolver) abrirAjuste(negocio.id, b.dataset.devolver, { tipo: 'le_devolvi' });
@@ -54,10 +55,11 @@ function pintarFiados(cont, negocio) {
   const q = normalizar(filtroCli.texto);
   const coincide = c => !q || normalizar(`${c.nombre} ${c.notas || ''}`).includes(q);
   const filas = d.clientes.filter(c => !c.archivado).map(c => ({ c, ...(saldos.get(c.id) || { saldo: 0, consumido: 0 }) }));
-  const deben = filas.filter(f => f.saldo > 0).sort((a, b) => b.saldo - a.saldo);
-  const debo = filas.filter(f => f.saldo < 0).sort((a, b) => a.saldo - b.saldo);
+  const deben = filas.filter(f => f.saldo > 0);
+  const debo = filas.filter(f => f.saldo < 0);
   const totalDeben = deben.reduce((s, f) => s + f.saldo, 0);
   const totalDebo = -debo.reduce((s, f) => s + f.saldo, 0);
+  const conSaldos = negocio.permite_fiado || deben.length || debo.length;
 
   // Desde cuándo debe: de lo fiado más reciente hacia atrás, hasta cubrir lo que debe hoy
   const desde = id => {
@@ -68,23 +70,10 @@ function pintarFiados(cont, negocio) {
     return fecha ? `fiado desde ${fechaCorta(fecha).toLowerCase()}` : '';
   };
 
-  const fila = (f, boton) => `
-    <div class="mov fiado-fila">
-      <a class="fiado-cli" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
-        <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
-        <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
-          <span class="meta" style="display:block">${esc(boton === 'cobrar' ? desde(f.c.id) || 'consumió ' + soles(f.consumido) : 'tiene saldo a favor')}</span></span>
-      </a>
-      <span class="der fiado-der">
-        <span class="monto ${f.saldo > 0 ? 'c-ahorro' : 'c-ingreso'}">${soles(Math.abs(f.saldo))}</span>
-        ${boton === 'cobrar'
-          ? `<button type="button" class="btn btn-primario btn-chico" data-cobrar="${esc(f.c.id)}">Cobrar</button>`
-          : `<button type="button" class="btn btn-secundario btn-chico" data-devolver="${esc(f.c.id)}">Ya le di</button>`}
-      </span>
-    </div>`;
-
   cont.querySelector('#fA').innerHTML = `
-      ${cabecera(negocio.nombre, rutaNegocio(negocio.id), 'Fiados')}
+      ${cabecera(negocio.nombre, rutaNegocio(negocio.id), 'Clientes',
+        `<button type="button" class="btn btn-primario btn-chico" id="fNuevoCli">${icono.mas(16)}Cliente</button>`)}
+      ${conSaldos ? `
       <section class="card resumen-fiados">
         <div><span class="etq">Te deben</span><strong class="c-ahorro">${soles(totalDeben)}</strong>
           <span class="meta">${deben.length ? `${deben.length} cliente${deben.length > 1 ? 's' : ''}` : 'Nadie te debe'}</span></div>
@@ -92,33 +81,56 @@ function pintarFiados(cont, negocio) {
           <span class="meta">${debo.length ? 'vueltos y adelantos' : 'Nada pendiente'}</span></div>
       </section>
       <a class="btn btn-secundario btn-bloque" href="${rutaNegocio(negocio.id, 'ajustes')}">${icono.billetera(18)}Ver todos los ajustes</a>
-      <p class="ayuda" style="margin:0 4px">Toca un nombre para ver su historial y anotar un abono, un vuelto que le debes o algo que le devolviste.</p>`;
-
-  // Por cobrar y les debes siempre visibles (el buscador también los filtra)
-  const debenV = deben.filter(f => coincide(f.c)), deboV = debo.filter(f => coincide(f.c));
-  cont.querySelector('#fPend').innerHTML = `
-      ${debenV.length ? `<h3 class="seccion-titulo">Por cobrar</h3><div class="lista">${debenV.map(f => fila(f, 'cobrar')).join('')}</div>` : ''}
-      ${deboV.length ? `<h3 class="seccion-titulo">Les debes</h3><div class="lista">${deboV.map(f => fila(f, 'devolver')).join('')}</div>` : ''}`;
+      <p class="ayuda" style="margin:0 4px">Toca un nombre para ver su historial y anotar un abono, un vuelto que le debes o algo que le devolviste.</p>`
+      : '<p class="ayuda" style="margin:0 4px">Toca un nombre para ver su historial o editarlo.</p>'}`;
 
   const az = (a, b) => a.c.nombre.localeCompare(b.c.nombre, 'es');
-  const orden = {
-    az,
+  const op = filtroCli.opcion;
+  let todos = filas.filter(f => coincide(f.c));
+  if (op === 'deben') todos = todos.filter(f => f.saldo > 0).sort((a, b) => b.saldo - a.saldo || az(a, b));
+  else if (op === 'favor') todos = todos.filter(f => f.saldo < 0).sort((a, b) => a.saldo - b.saldo || az(a, b));
+  else todos.sort({
     recientes: (a, b) => (ultima.get(b.c.id) || '').localeCompare(ultima.get(a.c.id) || '') || az(a, b),
     compras: (a, b) => (compras.get(b.c.id) || 0) - (compras.get(a.c.id) || 0) || az(a, b),
-    deben: (a, b) => b.saldo - a.saldo || az(a, b),
-  }[filtroCli.opcion] || az;
-  const todos = filas.filter(f => coincide(f.c)).sort(orden);
-  cont.querySelector('#fTodosTit').textContent = q ? `Clientes (${todos.length} de ${filas.length})` : `Todos los clientes (${filas.length})`;
+  }[op] || az);
+
+  const titulos = { deben: 'Te deben', favor: 'Tienen a favor', recientes: 'Compraron hace poco', compras: 'Los que más compran' };
+  cont.querySelector('#fTodosTit').textContent = q
+    ? `Clientes (${todos.length} de ${filas.length})`
+    : `${titulos[op] || 'Todos los clientes'} (${todos.length})`;
   cont.querySelector('.filtros-caja').hidden = filas.length < 2;
 
   const detalle = f => {
-    const partes = [describirSaldo(f.saldo, soles).replace(/^./, x => x.toUpperCase())];
-    if (filtroCli.opcion === 'compras' && compras.get(f.c.id)) partes.push(`compró ${soles(compras.get(f.c.id))}`);
-    else if (ultima.get(f.c.id)) partes.push(`compró ${fechaCorta(ultima.get(f.c.id)).toLowerCase()}`);
-    return partes.join(' · ');
+    // Con saldo, el monto ya está a la derecha: aquí va desde cuándo debe o que tiene a favor
+    if (f.saldo > 0) return desde(f.c.id) || `consumió ${soles(f.consumido)}`;
+    if (f.saldo < 0) return 'tiene saldo a favor';
+    if (op === 'compras' && compras.get(f.c.id)) return `${describirSaldo(f.saldo, soles).replace(/^./, x => x.toUpperCase())} · compró ${soles(compras.get(f.c.id))}`;
+    return metaCliente(f.c, f.saldo, ultima.get(f.c.id));
   };
-  // Con A–Z y muchos clientes, separa por letra para ubicarse rápido
-  const conLetras = filtroCli.opcion === 'az' && !q && todos.length > 12;
+  // Con saldo: monto y botón (Cobrar / Ya le di). Al día: flecha.
+  const fila = f => f.saldo ? `
+    <div class="mov fiado-fila">
+      <a class="fiado-cli" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
+        <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
+          <span class="meta" style="display:block">${esc(detalle(f))}</span></span>
+      </a>
+      <span class="der fiado-der">
+        <span class="monto ${f.saldo > 0 ? 'c-ahorro' : 'c-ingreso'}">${soles(Math.abs(f.saldo))}</span>
+        ${f.saldo > 0
+          ? `<button type="button" class="btn btn-primario btn-chico" data-cobrar="${esc(f.c.id)}">Cobrar</button>`
+          : `<button type="button" class="btn btn-secundario btn-chico" data-devolver="${esc(f.c.id)}">Ya le di</button>`}
+      </span>
+    </div>` : `
+    <a class="mov" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
+      <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
+      <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
+        <span class="meta" style="display:block">${esc(detalle(f))}</span></span>
+      <span class="der c-muted">${icono.der(18)}</span>
+    </a>`;
+
+  // Con "Todos" y muchos clientes, separa por letra para ubicarse rápido
+  const conLetras = op === 'az' && !q && todos.length > 12;
   const letra = f => normalizar(f.c.nombre).charAt(0).toUpperCase() || '#';
   const grupos = [];
   for (const f of todos) {
@@ -126,19 +138,15 @@ function pintarFiados(cont, negocio) {
     if (!grupos.length || grupos.at(-1).g !== g) grupos.push({ g, filas: [] });
     grupos.at(-1).filas.push(f);
   }
+  const vacio = op === 'deben' ? ['Nadie te debe', 'Todos están al día.'] : op === 'favor' ? ['Nadie tiene saldo a favor', 'No le debes vuelto a nadie.']
+    : ['Nadie con ese nombre', 'Revisa cómo está escrito o agrégalo con “+ Cliente”.'];
   cont.querySelector('#fLista').innerHTML = !filas.length
-    ? `<div class="card vacio">${icono.cuenta(40)}<h3>Sin clientes todavía</h3><p>Se agregan al registrar una venta o con “Nuevo”.</p></div>`
+    ? `<div class="card vacio">${icono.cuenta(40)}<h3>Sin clientes todavía</h3><p>Se agregan al registrar una venta o con “+ Cliente”.</p></div>`
     : !todos.length
-      ? `<div class="card vacio">${icono.buscar(40)}<h3>Nadie con ese nombre</h3><p>Revisa cómo está escrito o agrégalo con “Nuevo”.</p></div>`
+      ? `<div class="card vacio">${icono.buscar(40)}<h3>${vacio[0]}</h3><p>${vacio[1]}</p></div>`
       : grupos.map(({ g, filas: fs }) => `
         ${g ? `<div class="letra" aria-hidden="true">${esc(g)}</div>` : ''}
-        <div class="lista">${fs.map(f => `
-          <a class="mov" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
-            <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
-            <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
-              <span class="meta" style="display:block">${esc(detalle(f))}</span></span>
-            <span class="der c-muted">${icono.der(18)}</span>
-          </a>`).join('')}</div>`).join('');
+        <div class="lista">${fs.map(fila).join('')}</div>`).join('');
 }
 
 /* ---------- Ajustes (como la pestaña "Ajustes" de la hoja) ---------- */
@@ -150,7 +158,7 @@ export function vistaAjustes(cont, negocio) {
   if (hayQueMontar(cont, clave)) {
     cont.innerHTML = `
       <div class="col-a fija" data-vista="${esc(clave)}">
-        ${cabecera('Fiados', rutaNegocio(negocio.id, 'fiados'), 'Ajustes')}
+        ${cabecera('Clientes', rutaNegocio(negocio.id, 'fiados'), 'Ajustes')}
         <div id="jResumen"></div>
         <button type="button" class="btn btn-primario btn-bloque" id="jNuevo">${icono.mas(18)}Anotar ajuste</button>
         <details class="card ayuda-ajustes">
@@ -233,7 +241,7 @@ export function vistaCliente(cont, negocio, clienteId) {
   const d = datosNegocio(estado, negocio.id);
   const cliente = d.clientes.find(c => c.id === clienteId);
   if (!cliente) {
-    cont.innerHTML = `${cabecera('Fiados', rutaNegocio(negocio.id, 'fiados'), 'Cliente')}
+    cont.innerHTML = `${cabecera('Clientes', rutaNegocio(negocio.id, 'fiados'), 'Cliente')}
       <div class="card vacio">${icono.cuenta(40)}<h3>No encontramos este cliente</h3><p>Puede que se haya borrado desde el otro celular.</p></div>`;
     return;
   }
@@ -272,7 +280,7 @@ export function vistaCliente(cont, negocio, clienteId) {
 
   cont.innerHTML = `
     <div class="col-a fija">
-      ${cabecera('Fiados', rutaNegocio(negocio.id, 'fiados'), cliente.nombre,
+      ${cabecera('Clientes', rutaNegocio(negocio.id, 'fiados'), cliente.nombre,
         `<button type="button" class="btn-icono" id="cEditar" aria-label="Editar cliente">${icono.lapiz(20)}</button>`)}
       <section class="card saldo-cliente ${debe ? 'debe' : aFavor ? 'favor' : ''}">
         <div><span class="etq">${debe ? 'Te debe' : aFavor ? 'Tiene a favor' : 'Está al día'}</span>
@@ -435,31 +443,70 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
 
 /* ---------- Crear o editar un cliente ---------- */
 export function abrirEditarCliente(negocioId, cliente) {
+  // Para el texto predictivo: estado de cada cliente (saldo y última compra)
+  const d = datosNegocio(estado, negocioId);
+  const saldos = saldosClientes(d);
+  const ultima = new Map();
+  for (const v of d.ventas) if (v.cliente_id && (ultima.get(v.cliente_id) || '') < v.fecha) ultima.set(v.cliente_id, v.fecha);
+  const meta = c => metaCliente(c, saldos.get(c.id)?.saldo || 0, ultima.get(c.id));
+  let hallado = { exacto: null, parecidos: [] };
+
   abrirHoja({
     titulo: cliente ? 'Editar cliente' : 'Nuevo cliente',
     cuerpo: `
       <form id="fCli" novalidate>
         <div class="campo"><label for="kNombre">Nombre</label>
           <input id="kNombre" class="entrada" maxlength="60" autocomplete="off" value="${esc(cliente?.nombre || '')}" required /></div>
+        <div id="kParecidos" aria-live="polite"></div>
         <div class="campo"><label for="kNotas">Nota (opcional)</label>
           <input id="kNotas" class="entrada" maxlength="200" autocomplete="off" value="${esc(cliente?.notas || '')}" placeholder="Ej: trabaja en la tienda de al lado" /></div>
         ${cliente ? `<label class="opcion"><span><span class="nombre">Ocultar de la lista</span><span class="meta">Ya no aparece al vender. Su historial se conserva.</span></span>
           <input type="checkbox" class="interruptor" id="kArchivar" ${cliente.archivado ? 'checked' : ''} /></label>` : ''}
         <p id="kErr" class="msg-error" role="alert"></p>
       </form>`,
-    pie: `<button type="submit" form="fCli" class="btn btn-primario btn-bloque">${cliente ? 'Guardar' : 'Agregar cliente'}</button>`,
+    pie: `<button type="submit" form="fCli" class="btn btn-primario btn-bloque" id="kGuardar">${cliente ? 'Guardar' : 'Agregar cliente'}</button>`,
     alMontar: hoja => {
-      setTimeout(() => hoja.querySelector('#kNombre').focus(), 50);
-      hoja.querySelector('#fCli').addEventListener('submit', async e => {
+      const $ = s => hoja.querySelector(s);
+      setTimeout(() => $('#kNombre').focus(), 50);
+
+      // Ir a un cliente que ya existe (si estaba oculto, vuelve a la lista)
+      const irA = async c => {
+        if (c.archivado) await guardarNegocio('neg_clientes', { id: c.id, archivado: 0 });
+        cerrarHojaYVolver();
+        setTimeout(() => { location.hash = rutaNegocio(negocioId, 'cliente', { c: c.id }); }, 250);
+        if (c.archivado) aviso(`${c.nombre} vuelve a la lista`);
+      };
+      const revisar = () => {
+        const nombre = $('#kNombre').value;
+        hallado = clientesParecidos(nombre, d.clientes, cliente?.id);
+        // Al editar solo importa no repetir un nombre exacto
+        $('#kParecidos').innerHTML = cliente ? '' : htmlParecidos(hallado, meta);
+        $('#kGuardar').textContent = cliente ? 'Guardar' : textoAgregarCliente(hallado, nombre, 'Agregar cliente');
+        $('#kErr').textContent = '';
+      };
+      if (!cliente) {
+        $('#kNombre').addEventListener('input', revisar);
+        $('#kParecidos').addEventListener('click', e => {
+          const b = e.target.closest('[data-elegir]');
+          const c = b && d.clientes.find(x => x.id === b.dataset.elegir);
+          if (c) irA(c);
+        });
+      }
+
+      $('#fCli').addEventListener('submit', async e => {
         e.preventDefault();
-        const nombre = hoja.querySelector('#kNombre').value.trim().replace(/\s+/g, ' ');
-        if (!nombre) { hoja.querySelector('#kErr').textContent = 'Escribe el nombre.'; return; }
-        const repetido = estado.neg_clientes.some(c => c.negocio_id === negocioId && c.id !== cliente?.id && c.nombre.toLowerCase() === nombre.toLowerCase());
-        if (repetido) { hoja.querySelector('#kErr').textContent = 'Ya hay un cliente con ese nombre.'; return; }
+        const nombre = $('#kNombre').value.trim().replace(/\s+/g, ' ');
+        if (!nombre) { $('#kErr').textContent = 'Escribe el nombre.'; return; }
+        hallado = clientesParecidos(nombre, d.clientes, cliente?.id);
+        if (hallado.exacto) {
+          if (!cliente) return irA(hallado.exacto);
+          $('#kErr').textContent = hallado.exacto.archivado ? 'Ya hay un cliente oculto con ese nombre.' : 'Ya hay un cliente con ese nombre.';
+          return;
+        }
         await guardarNegocio('neg_clientes', {
           ...(cliente ? { id: cliente.id } : {}),
-          negocio_id: negocioId, nombre, notas: hoja.querySelector('#kNotas').value.trim().replace(/\s+/g, ' '),
-          archivado: hoja.querySelector('#kArchivar')?.checked ? 1 : 0,
+          negocio_id: negocioId, nombre, notas: $('#kNotas').value.trim().replace(/\s+/g, ' '),
+          archivado: $('#kArchivar')?.checked ? 1 : 0,
         });
         cerrarHojaYVolver();
         aviso(cliente ? 'Cliente actualizado' : `${nombre} agregado`);
