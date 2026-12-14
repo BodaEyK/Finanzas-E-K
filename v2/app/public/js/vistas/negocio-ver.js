@@ -14,6 +14,10 @@ import { abrirExcelNegocio } from './negocio-excel.js';
 const MEDIO = { yape: 'Yape/Plin', efectivo: 'Efectivo' };
 const FILTROS_PAGO = [['', 'Todas'], ['fiado', 'Fiado'], ['yape', 'Yape/Plin'], ['efectivo', 'Efectivo'], ['saldo', 'Con saldo']];
 const filtro = { texto: '', opcion: '' };   // se recuerda mientras la app está abierta
+// Días abiertos o cerrados que tocó el usuario (mientras la app está abierta).
+// Sin tocar: hoy abierto y los demás cerrados; al buscar o filtrar, todos abiertos.
+const diasTocados = new Map();
+const claveDia = (negocioId, fecha, filtrando) => `${negocioId}|${filtrando ? 'f' : 'n'}|${fecha}`;
 
 const cumplePago = (v, op) => !op
   || (op === 'fiado' && v.fiado_cent > 0)
@@ -45,6 +49,14 @@ export function vistaNegocio(cont, negocioId) {
       </div>`;
     conectarFiltros(cont, 'nvBuscar', filtro, () => pintarVentas(cont, negocio));
     cont.querySelector('#nvLista').addEventListener('click', e => {
+      const cab = e.target.closest('[data-dia]');
+      if (cab) {
+        const abierto = cab.getAttribute('aria-expanded') !== 'true';
+        diasTocados.set(cab.dataset.dia, abierto);
+        cab.setAttribute('aria-expanded', String(abierto));
+        cab.closest('.dia-grupo').classList.toggle('abierto', abierto);
+        return;
+      }
       const b = e.target.closest('[data-venta]');
       const v = b && estado.neg_ventas.find(x => x.id === b.dataset.venta);
       if (v) abrirVenta(negocioId, v);
@@ -175,7 +187,29 @@ function pintarVentas(cont, negocio) {
           ${estado.pendientes.has(`neg_ventas:${v.id}`) ? '<span class="pend" style="display:block">Por enviar</span>' : ''}</span>
       </button>`;
   };
-  lista.innerHTML = [...porDia].map(([fecha, vs]) => `
-    <div class="dia"><span>${esc(tituloDia(fecha))}</span><span class="dia-total">${soles(vs.reduce((s, v) => s + v.total_cent, 0))}</span></div>
-    <div class="lista">${vs.map(filaVenta).join('')}</div>`).join('');
+  const hoy = hoyISO();
+  const resumenPagos = vs => {
+    let yape = 0, efectivo = 0, fiado = 0, saldo = 0;
+    for (const v of vs) {
+      if (v.medio === 'yape') yape += v.pagado_cent; else efectivo += v.pagado_cent;
+      fiado += v.fiado_cent; saldo += v.saldo_cent;
+    }
+    return [['yape', 'Yape', yape], ['efectivo', 'Efectivo', efectivo], ['fiado', 'Fiado', fiado], ['saldo', 'Con saldo', saldo]]
+      .filter(([, , m]) => m > 0).map(([c, n, m]) => `<span class="pago-dia ${c}">${n} ${soles(m)}</span>`).join('');
+  };
+  lista.innerHTML = [...porDia].map(([fecha, vs]) => {
+    const clave = claveDia(negocio.id, fecha, filtrando);
+    const abierto = diasTocados.has(clave) ? diasTocados.get(clave) : (filtrando || fecha === hoy);
+    const id = 'dia-' + fecha;
+    return `
+    <section class="dia-grupo${abierto ? ' abierto' : ''}">
+      <button type="button" class="dia-cab" data-dia="${esc(clave)}" aria-expanded="${abierto}" aria-controls="${id}">
+        <span class="chev" aria-hidden="true">${icono.der(16)}</span>
+        <span class="dia-txt"><strong>${esc(tituloDia(fecha))}</strong><span>${vs.length} venta${vs.length > 1 ? 's' : ''}</span></span>
+        <span class="dia-total">${soles(vs.reduce((s, v) => s + v.total_cent, 0))}</span>
+        <span class="dia-pagos">${resumenPagos(vs)}</span>
+      </button>
+      <div class="lista" id="${id}">${vs.map(filaVenta).join('')}</div>
+    </section>`;
+  }).join('');
 }

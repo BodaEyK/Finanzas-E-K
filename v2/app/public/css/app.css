@@ -926,3 +926,20 @@ a.btn { text-decoration: none; }
 .hojas-excel strong { flex: none; width: 78px; }
 .hojas-excel span { color: var(--text-2); }
 .btn-excel { align-self: center; gap: 6px; }
+/* Ventas por día, colapsables */
+.dia-grupo { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.dia-cab { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 6px; width: 100%; padding: 12px 14px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dia-cab .chev { width: 28px; height: 28px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); display: flex; align-items: center; justify-content: center; transition: transform .2s; }
+.dia-grupo.abierto .chev { transform: rotate(90deg); }
+.dia-txt { display: flex; flex-direction: column; min-width: 0; }
+.dia-txt strong { font-size: 14px; }
+.dia-txt span { font-size: 12px; color: var(--text-2); }
+.dia-cab .dia-total { font-weight: 700; font-size: 15px; }
+.dia-pagos { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 6px; }
+.dia-grupo.abierto .dia-pagos, .dia-pagos:empty { display: none; }
+.pago-dia { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; background: var(--surface-2); color: var(--text-2); }
+.pago-dia.yape { background: var(--ok-bg); color: var(--ingreso); }
+.pago-dia.fiado { background: var(--ahorro-bg, var(--surface-2)); color: var(--ahorro); }
+.dia-grupo .lista { display: none; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+.dia-grupo.abierto .lista { display: block; }
+@media (prefers-reduced-motion: reduce) { .dia-cab .chev { transition: none; } }
