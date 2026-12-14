@@ -10,6 +10,7 @@ import { abrirVenta, iconoProductoNeg } from './venta.js';
 import { rutaNegocio, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado } from './negocio-comun.js';
 import { htmlCasa, htmlListaCasa, abrirPasarCasa } from './negocio-casa.js';
 import { abrirExcelNegocio } from './negocio-excel.js';
+import { abrirDatosNegocio } from './negocio-cobro.js';
 
 const MEDIO = { yape: 'Yape/Plin', efectivo: 'Efectivo' };
 const FILTROS_PAGO = [['', 'Todas'], ['fiado', 'Fiado'], ['yape', 'Yape/Plin'], ['efectivo', 'Efectivo'], ['saldo', 'Con saldo']];
@@ -77,7 +78,8 @@ function pintarResumen(cont, negocio) {
 
   cont.querySelector('#nvA').innerHTML = `
       <a href="#/negocios" class="volver">${icono.izq(18)}Negocios</a>
-      <h2 class="negocio-titulo">${esc(negocio.nombre)}</h2>
+      <div class="neg-cab-fila"><h2 class="negocio-titulo">${esc(negocio.nombre)}</h2>
+        <button type="button" class="btn-icono" id="nDatos" aria-label="Datos del negocio">${icono.lapiz(20)}</button></div>
       <section class="hero negocio-hero">
         <div class="hero-fila">
           <div><div class="hero-etq">Vendido hoy · ${esc(tituloDia(hoy).replace(/^Hoy · /, ''))}</div>
@@ -115,6 +117,7 @@ function pintarResumen(cont, negocio) {
   a.querySelector('#nVender').addEventListener('click', () => abrirVenta(negocioId));
   a.querySelector('#nCasa').addEventListener('click', () => abrirPasarCasa(negocio));
   a.querySelector('#nExcel').addEventListener('click', () => abrirExcelNegocio(negocio));
+  a.querySelector('#nDatos').addEventListener('click', () => abrirDatosNegocio(estado.negocios.find(n => n.id === negocioId) || negocio));
   a.querySelectorAll('[data-casa]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.casa);
     if (t) abrirPasarCasa(negocio, t);

@@ -296,8 +296,8 @@ export function movimientosCaja(d, nombres = {}) {
   for (const c of d.caja) {
     if (c.tipo === 'traspaso') {
       const otro = c.medio === 'yape' ? 'efectivo' : 'yape';
-      poner(c.fecha, c.actualizado_en, otro, -c.monto_cent, 'traspaso', c.medio === 'yape' ? 'Efectivo → Yape' : 'Yape → Efectivo', c);
-      poner(c.fecha, c.actualizado_en, c.medio, c.monto_cent, 'traspaso', c.medio === 'yape' ? 'Efectivo → Yape' : 'Yape → Efectivo', c);
+      poner(c.fecha, c.actualizado_en, otro, -c.monto_cent, 'traspaso', c.medio === 'yape' ? 'Efectivo » Yape' : 'Yape » Efectivo', c);
+      poner(c.fecha, c.actualizado_en, c.medio, c.monto_cent, 'traspaso', c.medio === 'yape' ? 'Efectivo » Yape' : 'Yape » Efectivo', c);
     } else if (c.tipo === 'pago_prestamo') {
       const p = d.prestamos.find(x => x.id === c.prestamo_id);
       poner(c.fecha, c.actualizado_en, c.medio, -c.monto_cent, 'pago_prestamo', `Pago a ${p?.prestamista || 'préstamo'}`, c);

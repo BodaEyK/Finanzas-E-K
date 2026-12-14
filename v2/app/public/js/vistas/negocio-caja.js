@@ -373,7 +373,7 @@ export function abrirTraspaso(negocio, previa = null) {
     titulo: previa ? 'Corregir traspaso' : 'Efectivo ↔ Yape',
     cuerpo: `
       <form id="fTras" novalidate>
-        ${htmlSegmento('kDir', 'Dirección', [['yape', 'Efectivo → Yape'], ['efectivo', 'Yape → Efectivo']], previa?.medio || 'yape')}
+        ${htmlSegmento('kDir', 'Dirección', [['yape', 'Efectivo » Yape'], ['efectivo', 'Yape » Efectivo']], previa?.medio || 'yape')}
         <p class="ayuda" style="margin:8px 4px 12px">Ej: depositaste el efectivo a Yape, o retiraste de Yape. El total de la caja no cambia.</p>
         ${campoMonto('kMonto', 'Monto', previa?.monto_cent)}
         <div class="dos-col">${campoFecha('kFecha', previa?.fecha)}${campoNota('kNota', previa?.notas)}</div>

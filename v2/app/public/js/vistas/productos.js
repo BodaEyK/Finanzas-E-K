@@ -42,7 +42,7 @@ export function vistaProductos(cont) {
       f.categoria !== 'Alimentación' ? f.categoria : '',
     ].filter(Boolean).join(' · ');
     const der = filtro.vista === 'subieron'
-      ? `<span class="monto c-gasto" style="display:block">+${f.cambioPct.toFixed(0)}%</span><span class="meta" style="display:block">${soles(f.precioPrevio)} → ${soles(f.precioActual)}</span>`
+      ? `<span class="monto c-gasto" style="display:block">+${f.cambioPct.toFixed(0)}%</span><span class="meta" style="display:block">${soles(f.precioPrevio)} » ${soles(f.precioActual)}</span>`
       : `<span class="monto" style="display:block">${soles(f.total)}</span>`;
     return `
       <button type="button" class="mov" ${f.producto_id ? `data-prod="${esc(f.producto_id)}"` : 'disabled'}>

@@ -10,6 +10,8 @@ import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado, clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente } from './negocio-comun.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
+import { abrirCobroWhatsApp, icoWhatsApp, htmlCelular, leerCelular } from './negocio-cobro.js';
+import { celularTexto } from '../cobro.js';
 
 /* ---------- Clientes (antes "Fiados") ---------- */
 const filtroCli = { texto: '', opcion: 'az' };
@@ -34,6 +36,8 @@ export function vistaFiados(cont, negocio) {
     conectarFiltros(cont, 'fBuscar', filtroCli, () => pintarFiados(cont, negocio));
     cont.addEventListener('click', e => {
       if (e.target.closest('#fNuevoCli')) return abrirEditarCliente(negocio.id, null);
+      const w = e.target.closest('[data-wa]');
+      if (w) return abrirCobroWhatsApp(negocio.id, w.dataset.wa);
       const b = e.target.closest('[data-cobrar],[data-devolver]');
       if (b?.dataset.cobrar) abrirAjuste(negocio.id, b.dataset.cobrar, { tipo: 'abono' });
       else if (b?.dataset.devolver) abrirAjuste(negocio.id, b.dataset.devolver, { tipo: 'le_devolvi' });
@@ -117,6 +121,7 @@ function pintarFiados(cont, negocio) {
       </a>
       <span class="der fiado-der">
         <span class="monto ${f.saldo > 0 ? 'c-ahorro' : 'c-ingreso'}">${soles(Math.abs(f.saldo))}</span>
+        ${f.saldo > 0 && op === 'deben' ? `<button type="button" class="btn-icono btn-wa" data-wa="${esc(f.c.id)}" aria-label="Cobrar a ${esc(f.c.nombre)} por WhatsApp">${icoWhatsApp(18)}</button>` : ''}
         ${f.saldo > 0
           ? `<button type="button" class="btn btn-primario btn-chico" data-cobrar="${esc(f.c.id)}">Cobrar</button>`
           : `<button type="button" class="btn btn-secundario btn-chico" data-devolver="${esc(f.c.id)}">Ya le di</button>`}
@@ -285,14 +290,16 @@ export function vistaCliente(cont, negocio, clienteId) {
       <section class="card saldo-cliente ${debe ? 'debe' : aFavor ? 'favor' : ''}">
         <div><span class="etq">${debe ? 'Te debe' : aFavor ? 'Tiene a favor' : 'Está al día'}</span>
           <strong>${soles(Math.abs(s.saldo))}</strong></div>
-        <span class="meta">Consumido ${soles(s.consumido)}<br>Pagado ${soles(s.pagado)}</span>
+        <span class="meta">Consumido ${soles(s.consumido)}<br>Pagado ${soles(s.pagado)}${cliente.telefono ? `<br>📱 ${esc(celularTexto(cliente.telefono))}` : ''}</span>
       </section>
       <div class="dos-botones">
-        ${debe ? `<button type="button" class="btn btn-primario" id="cCobrar">${icono.billetera(18)}Cobrar</button>`
-          : aFavor ? `<button type="button" class="btn btn-primario" id="cDevolver">${icono.check(18)}Ya le di</button>`
+        ${debe ? `<button type="button" class="btn btn-primario" id="cCobrar">${icono.billetera(18)}Cobrar</button>
+          <button type="button" class="btn btn-wa-claro" id="cWhatsApp">${icoWhatsApp(18)}WhatsApp</button>`
+          : `${aFavor ? `<button type="button" class="btn btn-primario" id="cDevolver">${icono.check(18)}Ya le di</button>`
           : `<button type="button" class="btn btn-primario" id="cVender">${icono.mas(18)}Nueva venta</button>`}
-        <button type="button" class="btn btn-secundario" id="cAjuste">Anotar ajuste</button>
+        <button type="button" class="btn btn-secundario" id="cAjuste">Anotar ajuste</button>`}
       </div>
+      ${debe ? '<button type="button" class="btn btn-texto" id="cAjuste" style="align-self:center">Anotar ajuste</button>' : ''}
       ${cliente.notas ? `<p class="ayuda" style="margin:0 4px">${esc(cliente.notas)}</p>` : ''}
     </div>
     <div class="col-b">
@@ -303,6 +310,7 @@ export function vistaCliente(cont, negocio, clienteId) {
 
   cont.querySelector('#cEditar').addEventListener('click', () => abrirEditarCliente(negocio.id, cliente));
   cont.querySelector('#cCobrar')?.addEventListener('click', () => abrirAjuste(negocio.id, clienteId, { tipo: 'abono' }));
+  cont.querySelector('#cWhatsApp')?.addEventListener('click', () => abrirCobroWhatsApp(negocio.id, clienteId));
   cont.querySelector('#cDevolver')?.addEventListener('click', () => abrirAjuste(negocio.id, clienteId, { tipo: 'le_devolvi' }));
   cont.querySelector('#cVender')?.addEventListener('click', () => abrirVenta(negocio.id, null, { cliente: clienteId }));
   cont.querySelector('#cAjuste').addEventListener('click', () => abrirAjuste(negocio.id, clienteId, { tipo: debe ? 'abono' : 'le_debo' }));
@@ -458,6 +466,8 @@ export function abrirEditarCliente(negocioId, cliente) {
         <div class="campo"><label for="kNombre">Nombre</label>
           <input id="kNombre" class="entrada" maxlength="60" autocomplete="off" value="${esc(cliente?.nombre || '')}" required /></div>
         <div id="kParecidos" aria-live="polite"></div>
+        ${htmlCelular('kTel', 'Celular (opcional)', cliente?.telefono)}
+        <p class="ayuda" style="margin:-8px 2px 14px">9 dígitos. Solo se usa para abrir WhatsApp.</p>
         <div class="campo"><label for="kNotas">Nota (opcional)</label>
           <input id="kNotas" class="entrada" maxlength="200" autocomplete="off" value="${esc(cliente?.notas || '')}" placeholder="Ej: trabaja en la tienda de al lado" /></div>
         ${cliente ? `<label class="opcion"><span><span class="nombre">Ocultar de la lista</span><span class="meta">Ya no aparece al vender. Su historial se conserva.</span></span>
@@ -497,6 +507,8 @@ export function abrirEditarCliente(negocioId, cliente) {
         e.preventDefault();
         const nombre = $('#kNombre').value.trim().replace(/\s+/g, ' ');
         if (!nombre) { $('#kErr').textContent = 'Escribe el nombre.'; return; }
+        const telefono = leerCelular($('#kTel'));
+        if (telefono === null) { $('#kErr').textContent = 'El celular debe tener 9 dígitos y empezar con 9.'; return; }
         hallado = clientesParecidos(nombre, d.clientes, cliente?.id);
         if (hallado.exacto) {
           if (!cliente) return irA(hallado.exacto);
@@ -505,7 +517,7 @@ export function abrirEditarCliente(negocioId, cliente) {
         }
         await guardarNegocio('neg_clientes', {
           ...(cliente ? { id: cliente.id } : {}),
-          negocio_id: negocioId, nombre, notas: $('#kNotas').value.trim().replace(/\s+/g, ' '),
+          negocio_id: negocioId, nombre, telefono, notas: $('#kNotas').value.trim().replace(/\s+/g, ' '),
           archivado: $('#kArchivar')?.checked ? 1 : 0,
         });
         cerrarHojaYVolver();

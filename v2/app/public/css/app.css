@@ -960,3 +960,14 @@ a.btn { text-decoration: none; }
 .parecido .tag.igual { background: var(--ok-bg); color: var(--ingreso); }
 .parecido .tag.oculto { background: var(--surface-2); color: var(--text-2); }
 .parecido .elegir { font-size: 13px; font-weight: 700; color: var(--primary); }
+/* Cobrar por WhatsApp (verde de WhatsApp en el botón principal; el resto sigue el tema) */
+.btn-whatsapp { background: #1FA855; color: #fff; border-color: #1FA855; }
+.btn-whatsapp:hover { background: #18914A; }
+.btn-wa-claro { background: var(--ok-bg); color: var(--ingreso); border: 1px solid transparent; }
+.btn-icono.btn-wa { color: var(--ingreso); background: var(--ok-bg); border-radius: 10px; width: 36px; height: 36px; }
+.wa-para { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 2px 12px; }
+.wa-burbuja { width: 100%; box-sizing: border-box; resize: vertical; min-height: 220px; padding: 12px 14px; border-radius: 16px 16px 4px 16px; border: 1px solid var(--border); background: var(--ok-bg); color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; }
+.aviso-ambar { background: var(--ahorro-bg, var(--surface-2)); color: var(--ahorro); border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.45; margin: 0 0 12px; }
+.celular { display: flex; align-items: stretch; }
+.celular span { display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--border); border-right: 0; border-radius: 12px 0 0 12px; background: var(--surface-2); color: var(--text-2); font-weight: 600; }
+.celular .entrada { border-top-left-radius: 0; border-bottom-left-radius: 0; flex: 1; min-width: 0; }

@@ -44,6 +44,8 @@ const opcion = lista => v => lista.includes(v ?? '') ? (v ?? '') : FALLA;
 /* Columna agregada después: si un teléfono con la versión anterior no la
    envía (null), el servidor conserva lo guardado (ver `conservar`). */
 const opcional = validar => v => (v === undefined || v === null) ? null : validar(v);
+/* Celular de Perú: 9 dígitos que empiezan con 9, o vacío */
+const celular = v => (typeof v === 'string' && /^(9\d{8})?$/.test(v)) ? v : FALLA;
 const icono = v => (v === undefined || v === null) ? '' : (typeof v === 'string' && ICONO_RE.test(v) ? v : FALLA);
 
 function items(v) {
@@ -67,7 +69,9 @@ const DEF = {
   negocios: {
     campos: {
       nombre: texto(60, true), icono, usa_stock: bool, permite_fiado: bool, archivado: bool,
+      yape_numero: opcional(celular), yape_nombre: opcional(texto(40)),
     },
+    conservar: { yape_numero: "''", yape_nombre: "''" },
   },
   neg_productos: {
     campos: {
@@ -76,7 +80,8 @@ const DEF = {
     },
   },
   neg_clientes: {
-    campos: { negocio_id: idRef(), nombre: texto(60, true), notas: texto(200), archivado: bool },
+    campos: { negocio_id: idRef(), nombre: texto(60, true), notas: texto(200), archivado: bool, telefono: opcional(celular) },
+    conservar: { telefono: "''" },
   },
   neg_ventas: {
     json: ['items'],
