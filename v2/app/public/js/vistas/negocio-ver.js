@@ -1,15 +1,23 @@
 /* Un negocio por dentro: lo vendido hoy, el resumen del mes, lo que se
-   está acabando y las ventas del mes (tocar una venta la corrige). */
+   está acabando y las ventas del mes (tocar una venta la corrige).
+   Las ventas se pueden buscar por cliente o producto y filtrar por pago. */
 
 import { datosNegocio, resumenNegocio, resumenDia } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, mesCorto, nombreMes } from '../formato.js';
+import { soles, esc, hoyISO, tituloDia, mesCorto, nombreMes, normalizar } from '../formato.js';
 import { estado } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
-import { rutaNegocio } from './negocio-comun.js';
+import { rutaNegocio, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros } from './negocio-comun.js';
 import { htmlCasa, htmlListaCasa, abrirPasarCasa } from './negocio-casa.js';
 
 const MEDIO = { yape: 'Yape/Plin', efectivo: 'Efectivo' };
+const FILTROS_PAGO = [['', 'Todas'], ['fiado', 'Fiado'], ['yape', 'Yape/Plin'], ['efectivo', 'Efectivo'], ['saldo', 'Con saldo']];
+const filtro = { texto: '', opcion: '' };   // se recuerda mientras la app está abierta
+
+const cumplePago = (v, op) => !op
+  || (op === 'fiado' && v.fiado_cent > 0)
+  || (op === 'saldo' && v.saldo_cent > 0)
+  || ((op === 'yape' || op === 'efectivo') && v.pagado_cent > 0 && v.medio === op);
 
 export function vistaNegocio(cont, negocioId) {
   const negocio = estado.negocios.find(n => n.id === negocioId);
@@ -21,44 +29,40 @@ export function vistaNegocio(cont, negocioId) {
     return;
   }
 
+  const clave = 'negocio:' + negocioId;
+  if (hayQueMontar(cont, clave)) {
+    cont.innerHTML = `
+      <div class="col-a" data-vista="${esc(clave)}" id="nvA"></div>
+      <div class="col-b">
+        <h3 class="seccion-titulo" id="nvTitulo"></h3>
+        <div class="filtros-caja">
+          ${htmlBuscador('nvBuscar', 'Buscar cliente o producto', filtro.texto)}
+          ${htmlFiltros('Filtrar por pago', FILTROS_PAGO, filtro.opcion)}
+        </div>
+        <div id="nvResultado" class="resultado-filtro" aria-live="polite"></div>
+        <div id="nvLista" class="dias"></div>
+      </div>`;
+    conectarFiltros(cont, 'nvBuscar', filtro, () => pintarVentas(cont, negocio));
+    cont.querySelector('#nvLista').addEventListener('click', e => {
+      const b = e.target.closest('[data-venta]');
+      const v = b && estado.neg_ventas.find(x => x.id === b.dataset.venta);
+      if (v) abrirVenta(negocioId, v);
+    });
+  }
+  pintarResumen(cont, negocio);
+  pintarVentas(cont, negocio);
+}
+
+function pintarResumen(cont, negocio) {
+  const negocioId = negocio.id;
   const d = datosNegocio(estado, negocioId);
   const mes = estado.mes;
   const hoy = hoyISO();
   const r = resumenNegocio(d, { mes });
   const dia = resumenDia(d, hoy);
-  const nombreDe = id => d.clientes.find(c => c.id === id)?.nombre || '';
   const conCostos = d.compras.length > 0;
 
-  const ventasMes = d.ventas.filter(v => v.fecha.slice(0, 7) === mes)
-    .sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
-  const porDia = new Map();
-  for (const v of ventasMes) {
-    if (!porDia.has(v.fecha)) porDia.set(v.fecha, []);
-    porDia.get(v.fecha).push(v);
-  }
-
-  const filaVenta = v => {
-    const cli = nombreDe(v.cliente_id) || 'Sin nombre';
-    const prods = v.items.map(it => `${it.cantidad > 1 ? it.cantidad + ' ' : ''}${it.nombre}`).join(', ');
-    const pagos = [];
-    if (v.pagado_cent) pagos.push(MEDIO[v.medio] || 'Pagado');
-    if (v.saldo_cent) pagos.push('con su saldo');
-    if (v.fiado_cent) pagos.push(`<span class="c-ahorro">fiado${v.pagado_cent || v.saldo_cent ? ' ' + soles(v.fiado_cent) : ''}</span>`);
-    const vuelto = estado.neg_ajustes.find(a => a.id === `${v.id}-vuelto`);
-    if (vuelto) pagos.push(`<span class="c-ingreso">le debes ${soles(vuelto.monto_cent)}</span>`);
-    const prod = d.productos.find(p => p.id === v.items[0]?.producto_id);
-    return `
-      <button type="button" class="mov" data-venta="${esc(v.id)}">
-        <span class="ico" aria-hidden="true">${iconoProductoNeg(prod || { nombre: v.items[0]?.nombre })}</span>
-        <span class="izq"><span class="desc" style="display:block">${esc(cli)}</span>
-          <span class="meta" style="display:block">${esc(prods)} · ${pagos.join(' · ')}</span></span>
-        <span class="der"><span class="monto">${soles(v.total_cent)}</span>
-          ${estado.pendientes.has(`neg_ventas:${v.id}`) ? '<span class="pend" style="display:block">Por enviar</span>' : ''}</span>
-      </button>`;
-  };
-
-  cont.innerHTML = `
-    <div class="col-a">
+  cont.querySelector('#nvA').innerHTML = `
       <a href="#/negocios" class="volver">${icono.izq(18)}Negocios</a>
       <h2 class="negocio-titulo">${esc(negocio.nombre)}</h2>
       <section class="hero negocio-hero">
@@ -79,7 +83,8 @@ export function vistaNegocio(cont, negocioId) {
           : `<section class="kpi"><div class="etiqueta">Cobrado</div><div class="cifra">${soles(r.cobrado)}</div></section>`}
       </div>
       <nav class="accesos" aria-label="Secciones del negocio">
-        ${negocio.permite_fiado ? `<a href="${rutaNegocio(negocioId, 'fiados')}"><span class="ico" style="background:var(--ahorro-bg,var(--surface-2));color:var(--ahorro)">${icono.cuenta(20)}</span>Fiados</a>` : ''}
+        ${negocio.permite_fiado ? `<a href="${rutaNegocio(negocioId, 'fiados')}"><span class="ico" style="background:var(--ahorro-bg,var(--surface-2));color:var(--ahorro)">${icono.cuenta(20)}</span>Fiados</a>
+        <a href="${rutaNegocio(negocioId, 'ajustes')}"><span class="ico" style="background:var(--surface-2);color:var(--ingreso)">${icono.billetera(20)}</span>Ajustes</a>` : ''}
         <a href="${rutaNegocio(negocioId, 'catalogo')}"><span class="ico">${icono.bolsa(20)}</span>Catálogo</a>
         <a href="${rutaNegocio(negocioId, 'compras')}"><span class="ico" style="background:var(--surface-2);color:var(--balance)">${icono.recibo(20)}</span>Compras</a>
       </nav>
@@ -89,26 +94,83 @@ export function vistaNegocio(cont, negocioId) {
           <div class="chips">${r.stockBajo.map(f => `<span class="chip estatico">${esc(f.producto.nombre)} <strong>${f.stock}</strong></span>`).join('')}</div>
         </section>` : ''}
       ${htmlCasa(negocio, mes)}
-      ${htmlListaCasa(negocio, mes)}
-    </div>
-    <div class="col-b">
-      <section>
-        <h3 class="seccion-titulo">Ventas de ${esc(nombreMes(mes).toLowerCase())}</h3>
-        ${ventasMes.length ? [...porDia].map(([fecha, vs]) => `
-          <div class="dia"><span>${esc(tituloDia(fecha))}</span><span class="dia-total">${soles(vs.reduce((s, v) => s + v.total_cent, 0))}</span></div>
-          <div class="lista">${vs.map(filaVenta).join('')}</div>`).join('')
-        : `<div class="card vacio">${icono.recibo(40)}<h3>Sin ventas este mes</h3><p>Toca <strong>Nueva venta</strong> para registrar la primera.</p></div>`}
-      </section>
-    </div>`;
+      ${htmlListaCasa(negocio, mes)}`;
 
-  cont.querySelector('#nVender').addEventListener('click', () => abrirVenta(negocioId));
-  cont.querySelector('#nCasa').addEventListener('click', () => abrirPasarCasa(negocio));
-  cont.querySelectorAll('[data-casa]').forEach(b => b.addEventListener('click', () => {
+  const a = cont.querySelector('#nvA');
+  a.querySelector('#nVender').addEventListener('click', () => abrirVenta(negocioId));
+  a.querySelector('#nCasa').addEventListener('click', () => abrirPasarCasa(negocio));
+  a.querySelectorAll('[data-casa]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.casa);
     if (t) abrirPasarCasa(negocio, t);
   }));
-  cont.querySelectorAll('[data-venta]').forEach(b => b.addEventListener('click', () => {
-    const v = estado.neg_ventas.find(x => x.id === b.dataset.venta);
-    if (v) abrirVenta(negocioId, v);
-  }));
+}
+
+function pintarVentas(cont, negocio) {
+  const d = datosNegocio(estado, negocio.id);
+  const mes = estado.mes;
+  const nombreDe = id => d.clientes.find(c => c.id === id)?.nombre || '';
+  const q = normalizar(filtro.texto);
+  const filtrando = !!(q || filtro.opcion);
+
+  const delMes = d.ventas.filter(v => v.fecha.slice(0, 7) === mes);
+  const ventas = delMes
+    .filter(v => cumplePago(v, filtro.opcion))
+    .filter(v => !q || normalizar(`${nombreDe(v.cliente_id) || 'sin nombre'} ${v.items.map(it => it.nombre).join(' ')} ${v.notas || ''}`).includes(q))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
+
+  cont.querySelector('#nvTitulo').textContent = `Ventas de ${nombreMes(mes).toLowerCase()}`;
+  cont.querySelector('.filtros-caja').hidden = !delMes.length;
+
+  // Resumen de lo filtrado. Si la búsqueda coincide con un producto, se suman
+  // solo las unidades e importe de ese producto (no el resto de la venta).
+  const res = cont.querySelector('#nvResultado');
+  if (filtrando && ventas.length) {
+    let unidades = 0, importe = 0, porProducto = false;
+    for (const v of ventas) {
+      const items = q ? v.items.filter(it => normalizar(it.nombre).includes(q)) : [];
+      if (items.length) {
+        porProducto = true;
+        for (const it of items) { unidades += it.cantidad; importe += it.cantidad * it.precio_cent; }
+      } else importe += filtro.opcion === 'fiado' ? v.fiado_cent : v.total_cent;
+    }
+    const n = ventas.length;
+    res.innerHTML = `<strong>${n} venta${n > 1 ? 's' : ''}</strong>${porProducto ? ` · ${unidades} unidad${unidades > 1 ? 'es' : ''}` : ''} · <strong>${soles(importe)}</strong>`
+      + (filtro.opcion === 'fiado' && !porProducto ? ' fiados' : '');
+  } else res.innerHTML = '';
+
+  const lista = cont.querySelector('#nvLista');
+  if (!ventas.length) {
+    lista.innerHTML = filtrando
+      ? `<div class="card vacio">${icono.buscar(40)}<h3>Nada coincide</h3><p>Prueba con otro nombre o quita el filtro.</p></div>`
+      : `<div class="card vacio">${icono.recibo(40)}<h3>Sin ventas en ${esc(nombreMes(mes).toLowerCase())}</h3><p>Toca <strong>Nueva venta</strong> para registrar una.</p></div>`;
+    return;
+  }
+
+  const porDia = new Map();
+  for (const v of ventas) {
+    if (!porDia.has(v.fecha)) porDia.set(v.fecha, []);
+    porDia.get(v.fecha).push(v);
+  }
+  const filaVenta = v => {
+    const cli = nombreDe(v.cliente_id) || 'Sin nombre';
+    const prods = v.items.map(it => `${it.cantidad > 1 ? it.cantidad + ' ' : ''}${it.nombre}`).join(', ');
+    const pagos = [];
+    if (v.pagado_cent) pagos.push(MEDIO[v.medio] || 'Pagado');
+    if (v.saldo_cent) pagos.push('con su saldo');
+    if (v.fiado_cent) pagos.push(`<span class="c-ahorro">fiado${v.pagado_cent || v.saldo_cent ? ' ' + soles(v.fiado_cent) : ''}</span>`);
+    const vuelto = estado.neg_ajustes.find(a => a.id === `${v.id}-vuelto`);
+    if (vuelto) pagos.push(`<span class="c-ingreso">le debes ${soles(vuelto.monto_cent)}</span>`);
+    const prod = d.productos.find(p => p.id === v.items[0]?.producto_id);
+    return `
+      <button type="button" class="mov" data-venta="${esc(v.id)}">
+        <span class="ico" aria-hidden="true">${iconoProductoNeg(prod || { nombre: v.items[0]?.nombre })}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(cli)}</span>
+          <span class="meta" style="display:block">${esc(prods)} · ${pagos.join(' · ')}</span></span>
+        <span class="der"><span class="monto">${soles(v.total_cent)}</span>
+          ${estado.pendientes.has(`neg_ventas:${v.id}`) ? '<span class="pend" style="display:block">Por enviar</span>' : ''}</span>
+      </button>`;
+  };
+  lista.innerHTML = [...porDia].map(([fecha, vs]) => `
+    <div class="dia"><span>${esc(tituloDia(fecha))}</span><span class="dia-total">${soles(vs.reduce((s, v) => s + v.total_cent, 0))}</span></div>
+    <div class="lista">${vs.map(filaVenta).join('')}</div>`).join('');
 }

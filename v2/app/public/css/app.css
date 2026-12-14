@@ -871,3 +871,16 @@ a.btn { text-decoration: none; }
 .importar-resumen dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0 0; }
 .importar-resumen dt { font-size: 12px; color: var(--muted); }
 .importar-resumen dd { margin: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Búsqueda y filtros en negocios */
+.filtros-caja { display: flex; flex-direction: column; gap: 8px; }
+.filtros-caja[hidden] { display: none; }
+.chips.filtros .chip { height: 34px; padding: 0 12px; font-size: 13px; }
+.resultado-filtro:empty { display: none; }
+.resultado-filtro { font-size: 13px; color: var(--text-2); background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
+.dias { display: flex; flex-direction: column; gap: 8px; }
+.letra { font-size: 12px; font-weight: 800; color: var(--muted); margin: 6px 6px -2px; letter-spacing: .04em; }
+.ayuda-ajustes { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.venta-sec #vBuscarCli { height: 42px; }
+.ayuda-ajustes > summary { cursor: pointer; font-weight: 600; color: var(--text); font-size: 13px; }
+.ayuda-ajustes:not([open]) { gap: 0; }

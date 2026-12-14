@@ -4,21 +4,58 @@
    Los ajustes son los de la hoja: abono, le debo (vuelto o adelanto) y le devolví. */
 
 import { datosNegocio, saldosClientes, historialCliente, efectoAjuste } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, fechaCorta, aCentimos, centimosATexto } from '../formato.js';
+import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo } from './negocio-comun.js';
+import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros } from './negocio-comun.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 
 /* ---------- Fiados ---------- */
+const ORDENES = [['az', 'A–Z'], ['recientes', 'Recientes'], ['compras', 'Más compran'], ['deben', 'Deben']];
+const filtroCli = { texto: '', opcion: 'az' };
+
 export function vistaFiados(cont, negocio) {
+  const clave = 'fiados:' + negocio.id;
+  if (hayQueMontar(cont, clave)) {
+    cont.innerHTML = `
+      <div class="col-a fija" data-vista="${esc(clave)}" id="fA"></div>
+      <div class="col-b">
+        <div id="fPend" class="dias"></div>
+        <div class="dia"><span id="fTodosTit">Clientes</span>
+          <button type="button" class="btn-texto" id="fNuevoCli">${icono.mas(16)}Nuevo</button></div>
+        <div class="filtros-caja">
+          ${htmlBuscador('fBuscar', 'Buscar cliente', filtroCli.texto)}
+          ${htmlFiltros('Ordenar clientes', ORDENES, filtroCli.opcion)}
+        </div>
+        <div id="fLista"></div>
+      </div>`;
+    conectarFiltros(cont, 'fBuscar', filtroCli, () => pintarFiados(cont, negocio));
+    cont.querySelector('#fNuevoCli').addEventListener('click', () => abrirEditarCliente(negocio.id, null));
+    cont.querySelector('.col-b').addEventListener('click', e => {
+      const b = e.target.closest('[data-cobrar],[data-devolver]');
+      if (b?.dataset.cobrar) abrirAjuste(negocio.id, b.dataset.cobrar, { tipo: 'abono' });
+      else if (b?.dataset.devolver) abrirAjuste(negocio.id, b.dataset.devolver, { tipo: 'le_devolvi' });
+    });
+  }
+  pintarFiados(cont, negocio);
+}
+
+function pintarFiados(cont, negocio) {
   const d = datosNegocio(estado, negocio.id);
   const saldos = saldosClientes(d);
+  // Última compra y cuánto compró cada cliente (para ordenar y mostrar)
+  const ultima = new Map(), compras = new Map();
+  for (const v of d.ventas) {
+    if (!v.cliente_id) continue;
+    if ((ultima.get(v.cliente_id) || '') < v.fecha) ultima.set(v.cliente_id, v.fecha);
+    compras.set(v.cliente_id, (compras.get(v.cliente_id) || 0) + v.total_cent);
+  }
+  const q = normalizar(filtroCli.texto);
+  const coincide = c => !q || normalizar(`${c.nombre} ${c.notas || ''}`).includes(q);
   const filas = d.clientes.filter(c => !c.archivado).map(c => ({ c, ...(saldos.get(c.id) || { saldo: 0, consumido: 0 }) }));
   const deben = filas.filter(f => f.saldo > 0).sort((a, b) => b.saldo - a.saldo);
   const debo = filas.filter(f => f.saldo < 0).sort((a, b) => a.saldo - b.saldo);
-  const todos = [...filas].sort((a, b) => a.c.nombre.localeCompare(b.c.nombre, 'es'));
   const totalDeben = deben.reduce((s, f) => s + f.saldo, 0);
   const totalDebo = -debo.reduce((s, f) => s + f.saldo, 0);
 
@@ -46,8 +83,7 @@ export function vistaFiados(cont, negocio) {
       </span>
     </div>`;
 
-  cont.innerHTML = `
-    <div class="col-a fija">
+  cont.querySelector('#fA').innerHTML = `
       ${cabecera(negocio.nombre, rutaNegocio(negocio.id), 'Fiados')}
       <section class="card resumen-fiados">
         <div><span class="etq">Te deben</span><strong class="c-ahorro">${soles(totalDeben)}</strong>
@@ -55,26 +91,141 @@ export function vistaFiados(cont, negocio) {
         <div><span class="etq">Tú debes</span><strong class="c-ingreso">${soles(totalDebo)}</strong>
           <span class="meta">${debo.length ? 'vueltos y adelantos' : 'Nada pendiente'}</span></div>
       </section>
-      <p class="ayuda" style="margin:0 4px">Toca un nombre para ver su historial y anotar un abono, un vuelto que le debes o algo que le devolviste.</p>
-    </div>
-    <div class="col-b">
-      ${deben.length ? `<h3 class="seccion-titulo">Por cobrar</h3><div class="lista">${deben.map(f => fila(f, 'cobrar')).join('')}</div>` : ''}
-      ${debo.length ? `<h3 class="seccion-titulo">Les debes</h3><div class="lista">${debo.map(f => fila(f, 'devolver')).join('')}</div>` : ''}
-      <div class="dia"><span>Todos los clientes (${todos.length})</span>
-        <button type="button" class="btn-texto" id="fNuevoCli">${icono.mas(16)}Nuevo</button></div>
-      ${todos.length ? `<div class="lista">${todos.map(f => `
-        <a class="mov" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
-          <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
-          <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
-            <span class="meta" style="display:block">${esc(describirSaldo(f.saldo, soles).replace(/^./, x => x.toUpperCase()))}</span></span>
-          <span class="der c-muted">${icono.der(18)}</span>
-        </a>`).join('')}</div>`
-      : `<div class="card vacio">${icono.cuenta(40)}<h3>Sin clientes todavía</h3><p>Se agregan al registrar una venta o con “Nuevo”.</p></div>`}
-    </div>`;
+      <a class="btn btn-secundario btn-bloque" href="${rutaNegocio(negocio.id, 'ajustes')}">${icono.billetera(18)}Ver todos los ajustes</a>
+      <p class="ayuda" style="margin:0 4px">Toca un nombre para ver su historial y anotar un abono, un vuelto que le debes o algo que le devolviste.</p>`;
 
-  cont.querySelectorAll('[data-cobrar]').forEach(b => b.addEventListener('click', () => abrirAjuste(negocio.id, b.dataset.cobrar, { tipo: 'abono' })));
-  cont.querySelectorAll('[data-devolver]').forEach(b => b.addEventListener('click', () => abrirAjuste(negocio.id, b.dataset.devolver, { tipo: 'le_devolvi' })));
-  cont.querySelector('#fNuevoCli').addEventListener('click', () => abrirEditarCliente(negocio.id, null));
+  // Por cobrar y les debes siempre visibles (el buscador también los filtra)
+  const debenV = deben.filter(f => coincide(f.c)), deboV = debo.filter(f => coincide(f.c));
+  cont.querySelector('#fPend').innerHTML = `
+      ${debenV.length ? `<h3 class="seccion-titulo">Por cobrar</h3><div class="lista">${debenV.map(f => fila(f, 'cobrar')).join('')}</div>` : ''}
+      ${deboV.length ? `<h3 class="seccion-titulo">Les debes</h3><div class="lista">${deboV.map(f => fila(f, 'devolver')).join('')}</div>` : ''}`;
+
+  const az = (a, b) => a.c.nombre.localeCompare(b.c.nombre, 'es');
+  const orden = {
+    az,
+    recientes: (a, b) => (ultima.get(b.c.id) || '').localeCompare(ultima.get(a.c.id) || '') || az(a, b),
+    compras: (a, b) => (compras.get(b.c.id) || 0) - (compras.get(a.c.id) || 0) || az(a, b),
+    deben: (a, b) => b.saldo - a.saldo || az(a, b),
+  }[filtroCli.opcion] || az;
+  const todos = filas.filter(f => coincide(f.c)).sort(orden);
+  cont.querySelector('#fTodosTit').textContent = q ? `Clientes (${todos.length} de ${filas.length})` : `Todos los clientes (${filas.length})`;
+  cont.querySelector('.filtros-caja').hidden = filas.length < 2;
+
+  const detalle = f => {
+    const partes = [describirSaldo(f.saldo, soles).replace(/^./, x => x.toUpperCase())];
+    if (filtroCli.opcion === 'compras' && compras.get(f.c.id)) partes.push(`compró ${soles(compras.get(f.c.id))}`);
+    else if (ultima.get(f.c.id)) partes.push(`compró ${fechaCorta(ultima.get(f.c.id)).toLowerCase()}`);
+    return partes.join(' · ');
+  };
+  // Con A–Z y muchos clientes, separa por letra para ubicarse rápido
+  const conLetras = filtroCli.opcion === 'az' && !q && todos.length > 12;
+  const letra = f => normalizar(f.c.nombre).charAt(0).toUpperCase() || '#';
+  const grupos = [];
+  for (const f of todos) {
+    const g = conLetras ? letra(f) : '';
+    if (!grupos.length || grupos.at(-1).g !== g) grupos.push({ g, filas: [] });
+    grupos.at(-1).filas.push(f);
+  }
+  cont.querySelector('#fLista').innerHTML = !filas.length
+    ? `<div class="card vacio">${icono.cuenta(40)}<h3>Sin clientes todavía</h3><p>Se agregan al registrar una venta o con “Nuevo”.</p></div>`
+    : !todos.length
+      ? `<div class="card vacio">${icono.buscar(40)}<h3>Nadie con ese nombre</h3><p>Revisa cómo está escrito o agrégalo con “Nuevo”.</p></div>`
+      : grupos.map(({ g, filas: fs }) => `
+        ${g ? `<div class="letra" aria-hidden="true">${esc(g)}</div>` : ''}
+        <div class="lista">${fs.map(f => `
+          <a class="mov" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
+            <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
+            <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
+              <span class="meta" style="display:block">${esc(detalle(f))}</span></span>
+            <span class="der c-muted">${icono.der(18)}</span>
+          </a>`).join('')}</div>`).join('');
+}
+
+/* ---------- Ajustes (como la pestaña "Ajustes" de la hoja) ---------- */
+const FILTROS_AJUSTE = [['', 'Todos'], ['abono', 'Abonos'], ['le_debo', 'Le debo'], ['le_devolvi', 'Le devolví']];
+const filtroAju = { texto: '', opcion: '' };
+
+export function vistaAjustes(cont, negocio) {
+  const clave = 'ajustes:' + negocio.id;
+  if (hayQueMontar(cont, clave)) {
+    cont.innerHTML = `
+      <div class="col-a fija" data-vista="${esc(clave)}">
+        ${cabecera('Fiados', rutaNegocio(negocio.id, 'fiados'), 'Ajustes')}
+        <div id="jResumen"></div>
+        <button type="button" class="btn btn-primario btn-bloque" id="jNuevo">${icono.mas(18)}Anotar ajuste</button>
+        <details class="card ayuda-ajustes">
+          <summary>¿Qué es cada tipo?</summary>
+          <p><strong>Abono:</strong> el cliente paga parte (o todo) de lo que debe.</p>
+          <p><strong>Le debo:</strong> vuelto pendiente o pago adelantado; queda a favor del cliente.</p>
+          <p><strong>Le devolví:</strong> le entregaste un vuelto o saldo que le debías.</p>
+          <p class="c-muted">El monto siempre va en positivo; el tipo decide si sube o baja lo que debe.</p>
+        </details>
+      </div>
+      <div class="col-b">
+        <h3 class="seccion-titulo" id="jTitulo"></h3>
+        <div class="filtros-caja">
+          ${htmlBuscador('jBuscar', 'Buscar cliente o nota', filtroAju.texto)}
+          ${htmlFiltros('Filtrar por tipo', FILTROS_AJUSTE, filtroAju.opcion)}
+        </div>
+        <div id="jLista" class="dias"></div>
+      </div>`;
+    conectarFiltros(cont, 'jBuscar', filtroAju, () => pintarAjustes(cont, negocio));
+    cont.querySelector('#jNuevo').addEventListener('click', () => abrirAjuste(negocio.id, null));
+    cont.querySelector('#jLista').addEventListener('click', e => {
+      const b = e.target.closest('[data-ajuste]');
+      const a = b && estado.neg_ajustes.find(x => x.id === b.dataset.ajuste);
+      if (!a) return;
+      // El vuelto que se anotó con una venta se corrige desde la venta
+      const venta = a.id.endsWith('-vuelto') ? estado.neg_ventas.find(v => v.id === a.id.slice(0, -7)) : null;
+      if (venta) abrirVenta(negocio.id, venta); else abrirAjuste(negocio.id, a.cliente_id, { previo: a });
+    });
+  }
+  pintarAjustes(cont, negocio);
+}
+
+function pintarAjustes(cont, negocio) {
+  const d = datosNegocio(estado, negocio.id);
+  const mes = estado.mes;
+  const nombreDe = id => d.clientes.find(c => c.id === id)?.nombre || 'Cliente borrado';
+  const q = normalizar(filtroAju.texto);
+  const delMes = d.ajustes.filter(a => a.fecha.slice(0, 7) === mes);
+  const lista = delMes
+    .filter(a => !filtroAju.opcion || a.tipo === filtroAju.opcion)
+    .filter(a => !q || normalizar(`${nombreDe(a.cliente_id)} ${a.notas || ''}`).includes(q))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
+
+  const suma = t => delMes.filter(a => a.tipo === t).reduce((s, a) => s + a.monto_cent, 0);
+  cont.querySelector('#jResumen').innerHTML = `
+    <div class="negocio-cifras">
+      <section class="kpi"><div class="etiqueta">Abonos</div><div class="cifra c-ingreso">${soles(suma('abono'))}</div></section>
+      <section class="kpi"><div class="etiqueta">Le debo</div><div class="cifra">${soles(suma('le_debo'))}</div></section>
+      <section class="kpi"><div class="etiqueta">Le devolví</div><div class="cifra">${soles(suma('le_devolvi'))}</div></section>
+    </div>`;
+  cont.querySelector('#jTitulo').textContent = `Ajustes de ${nombreMes(mes).toLowerCase()}`;
+  cont.querySelector('.filtros-caja').hidden = !delMes.length;
+
+  const caja = cont.querySelector('#jLista');
+  if (!lista.length) {
+    caja.innerHTML = delMes.length
+      ? `<div class="card vacio">${icono.buscar(40)}<h3>Nada coincide</h3><p>Prueba con otro nombre o quita el filtro.</p></div>`
+      : `<div class="card vacio">${icono.billetera(40)}<h3>Sin ajustes en ${esc(nombreMes(mes).toLowerCase())}</h3><p>Abonos, vueltos pendientes y devoluciones aparecerán aquí.</p></div>`;
+    return;
+  }
+  const porDia = new Map();
+  for (const a of lista) { if (!porDia.has(a.fecha)) porDia.set(a.fecha, []); porDia.get(a.fecha).push(a); }
+  caja.innerHTML = [...porDia].map(([fecha, as]) => `
+    <div class="dia"><span>${esc(tituloDia(fecha))}</span></div>
+    <div class="lista">${as.map(a => {
+      const ef = efectoAjuste(a.tipo, a.monto_cent);
+      return `
+      <button type="button" class="mov" data-ajuste="${esc(a.id)}">
+        <span class="avatar" aria-hidden="true">${inicial(nombreDe(a.cliente_id))}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(nombreDe(a.cliente_id))}</span>
+          <span class="meta" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.medio ? ' · ' + esc(MEDIOS[a.medio]) : ''}${a.notas ? ' · ' + esc(a.notas) : ''}</span></span>
+        <span class="der"><span class="monto ${ef < 0 ? 'c-ingreso' : 'c-balance'}">${soles(a.monto_cent)}</span>
+          <span class="pend c-muted" style="display:block">${ef < 0 ? 'debe menos' : 'debe más'}</span></span>
+      </button>`;
+    }).join('')}</div>`).join('');
 }
 
 /* ---------- Un cliente ---------- */
@@ -162,11 +313,16 @@ export function vistaCliente(cont, negocio, clienteId) {
 /* ---------- Anotar o corregir un ajuste (abono / le debo / le devolví) ---------- */
 export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = null } = {}) {
   const d = datosNegocio(estado, negocioId);
-  const cliente = d.clientes.find(c => c.id === clienteId);
-  if (!cliente) return;
+  // Sin cliente (desde la lista de ajustes) se elige en el formulario
+  if (clienteId && !d.clientes.some(c => c.id === clienteId)) return;
+  const elegir = !clienteId;
+  let cli = clienteId || '';
+  const clientes = d.clientes.filter(c => !c.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   // Saldo sin contar el ajuste que se corrige
   const dSin = previo ? { ...d, ajustes: d.ajustes.filter(a => a.id !== previo.id) } : d;
-  const saldo = saldosClientes(dSin).get(clienteId)?.saldo || 0;
+  const saldosSin = saldosClientes(dSin);
+  const saldoDe = () => (cli && saldosSin.get(cli)?.saldo) || 0;
+  const nombreCli = () => d.clientes.find(c => c.id === cli)?.nombre || '';
 
   const f = {
     tipo: previo?.tipo || tipo,
@@ -176,16 +332,20 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
     notas: previo?.notas || '',
   };
   // Monto sugerido: todo lo que debe / todo lo que tiene a favor
-  const sugerido = t => t === 'abono' ? Math.max(saldo, 0) : t === 'le_devolvi' ? Math.max(-saldo, 0) : 0;
+  const sugerido = t => t === 'abono' ? Math.max(saldoDe(), 0) : t === 'le_devolvi' ? Math.max(-saldoDe(), 0) : 0;
   if (f.monto === null) f.monto = sugerido(f.tipo) || null;
 
-  const titulo = previo ? 'Corregir ajuste' : f.tipo === 'abono' ? `Cobrar a ${cliente.nombre}` : f.tipo === 'le_devolvi' ? `Devolver a ${cliente.nombre}` : `Ajuste de ${cliente.nombre}`;
+  const titulo = previo ? 'Corregir ajuste' : elegir ? 'Anotar ajuste'
+    : f.tipo === 'abono' ? `Cobrar a ${nombreCli()}` : f.tipo === 'le_devolvi' ? `Devolver a ${nombreCli()}` : `Ajuste de ${nombreCli()}`;
 
   abrirHoja({
     titulo,
     cuerpo: `
       <form id="fAju" novalidate>
-        <p class="ayuda" style="margin:0 0 12px">Ahora ${esc(describirSaldo(saldo, soles))}.</p>
+        ${elegir ? `<div class="campo"><label for="aCli">Cliente</label>
+          <select id="aCli" class="entrada"><option value="">Elige el cliente</option>
+            ${clientes.map(c => `<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('')}</select></div>` : ''}
+        <p class="ayuda" id="aAhora" style="margin:0 0 12px"></p>
         <div class="segmento" role="radiogroup" aria-label="Tipo de ajuste">
           ${Object.entries(TIPOS_AJUSTE).map(([v, t]) => `<button type="button" role="radio" data-tipo="${v}" aria-checked="${f.tipo === v}">${t.nombre}</button>`).join('')}
         </div>
@@ -213,11 +373,17 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
       const montoActual = () => aCentimos($('#aMonto').value || '') || 0;
       const pintar = () => {
         $('#aAyuda').textContent = TIPOS_AJUSTE[f.tipo].ayuda;
-        const despues = saldo + efectoAjuste(f.tipo, montoActual());
-        $('#aEfecto').textContent = montoActual() ? `Después ${describirSaldo(despues, soles)}.` : '';
+        $('#aAhora').textContent = cli ? `${nombreCli()} ${describirSaldo(saldoDe(), soles)}.` : '';
+        const despues = saldoDe() + efectoAjuste(f.tipo, montoActual());
+        $('#aEfecto').textContent = cli && montoActual() ? `Después ${describirSaldo(despues, soles)}.` : '';
       };
       pintar();
-      setTimeout(() => $('#aMonto').focus(), 50);
+      if (!elegir) setTimeout(() => $('#aMonto').focus(), 50);
+      $('#aCli')?.addEventListener('change', e => {
+        cli = e.target.value;
+        if (!previo && sugerido(f.tipo)) $('#aMonto').value = centimosATexto(sugerido(f.tipo));
+        pintar();
+      });
       hoja.querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => {
         f.tipo = b.dataset.tipo;
         hoja.querySelectorAll('[data-tipo]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
@@ -234,16 +400,17 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
         e.preventDefault();
         const monto = aCentimos($('#aMonto').value || '');
         const fecha = $('#aFecha').value;
+        if (!cli) { $('#aErr').textContent = 'Elige el cliente.'; return; }
         if (!monto || monto <= 0) { $('#aErr').textContent = 'Escribe el monto (ej. 1.50).'; return; }
         if (!fecha || fecha > hoyISO()) { $('#aErr').textContent = 'Revisa la fecha.'; return; }
         const fila = await guardarNegocio('neg_ajustes', {
           ...(previo ? { id: previo.id } : {}),
-          negocio_id: negocioId, cliente_id: clienteId, fecha, tipo: f.tipo, monto_cent: monto,
+          negocio_id: negocioId, cliente_id: cli, fecha, tipo: f.tipo, monto_cent: monto,
           medio: f.medio, notas: $('#aNotas').value.trim().replace(/\s+/g, ' '),
         });
         cerrarHojaYVolver();
-        const despues = saldo + efectoAjuste(f.tipo, monto);
-        aviso(`${TIPOS_AJUSTE[f.tipo].nombre} anotado. ${cliente.nombre} ${describirSaldo(despues, soles)}.`, {
+        const despues = saldoDe() + efectoAjuste(f.tipo, monto);
+        aviso(`${TIPOS_AJUSTE[f.tipo].nombre} anotado. ${nombreCli()} ${describirSaldo(despues, soles)}.`, {
           accion: 'Deshacer', ms: 8000,
           alAccion: async () => {
             if (previo) await guardarNegocio('neg_ajustes', previo);

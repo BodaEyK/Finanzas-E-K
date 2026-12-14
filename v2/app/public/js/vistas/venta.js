@@ -6,7 +6,7 @@
    junto con la venta. */
 
 import { datosNegocio, stockPorProducto, saldosClientes, cobroDeVenta, clientesRecientes, productosPorVenta, iconoSnack } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, aCentimos } from '../formato.js';
+import { soles, esc, hoyISO, tituloDia, aCentimos, normalizar } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
@@ -29,7 +29,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     cliente: previa?.cliente_id || opciones.cliente || '',
     cant: new Map((previa?.items || []).map(it => [it.producto_id, it.cantidad])),
     pago: 'yape', con: 0, debo: false, resto: 'yape',
-    buscar: '', nuevoCliente: false, nuevoProducto: false, cambiarFecha: false,
+    buscar: '', buscarCli: '', nuevoCliente: false, nuevoProducto: false, cambiarFecha: false,
   };
   if (previa) {
     if (previa.saldo_cent > 0) { f.pago = 'saldo'; f.resto = previa.fiado_cent ? 'fiado' : (previa.medio || 'yape'); }
@@ -70,14 +70,18 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
   }
 
   function htmlClientes() {
-    const lista = clientesRecientes(d);
+    const todos = clientesRecientes(d);
+    // Con búsqueda: solo los que coinciden (y el elegido), en varias filas para verlos todos
+    const q = normalizar(f.buscarCli);
+    const lista = q ? todos.filter(c => c.id === f.cliente || normalizar(c.nombre).includes(q)) : todos;
     const chip = (id, nombre) => `<button type="button" class="chip" role="radio" data-cli="${esc(id)}" aria-checked="${f.cliente === id}">${esc(nombre)}</button>`;
     const fav = favor();
     const debe = f.cliente ? Math.max(0, saldos.get(f.cliente)?.saldo || 0) : 0;
+    const nadie = q && !todos.some(c => normalizar(c.nombre).includes(q));
     return `
-      <div class="chips desliza" role="radiogroup" aria-label="Cliente">
-        ${chip('', 'Sin nombre')}${lista.map(c => chip(c.id, c.nombre)).join('')}
-        <button type="button" class="chip chip-nuevo" id="vCliNuevo" aria-expanded="${f.nuevoCliente}">${icono.mas(16)}Nuevo</button>
+      <div class="chips${q ? '' : ' desliza'}" role="radiogroup" aria-label="Cliente">
+        ${q ? '' : chip('', 'Sin nombre')}${lista.map(c => chip(c.id, c.nombre)).join('')}
+        <button type="button" class="chip chip-nuevo" id="vCliNuevo" aria-expanded="${f.nuevoCliente}">${icono.mas(16)}${nadie ? `Agregar “${esc(f.buscarCli.trim())}”` : 'Nuevo'}</button>
       </div>
       ${f.nuevoCliente ? `
         <div class="fila-agregar">
@@ -202,7 +206,9 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     titulo: previa ? 'Corregir venta' : 'Nueva venta',
     cuerpo: `
       <div class="venta-cab"><span class="c-muted">${esc(negocio.nombre)}</span><span id="vFechaCaja"></span></div>
-      <section class="venta-sec" aria-labelledby="vCliEt"><h3 id="vCliEt">Cliente</h3><div id="vCli"></div></section>
+      <section class="venta-sec" aria-labelledby="vCliEt"><h3 id="vCliEt">Cliente</h3>
+        ${clientesRecientes(d).length > 8 ? `<input type="search" id="vBuscarCli" class="entrada" placeholder="Buscar cliente" autocomplete="off" aria-label="Buscar cliente" />` : ''}
+        <div id="vCli"></div></section>
       <section class="venta-sec" aria-labelledby="vProdEt"><h3 id="vProdEt">Productos</h3><div id="vProd"></div></section>
       <section class="venta-sec" aria-labelledby="vPagoEt"><h3 id="vPagoEt">¿Cómo pagó?</h3><div id="vPago"></div></section>
       <p id="vErr" class="msg-error" role="alert"></p>`,
@@ -220,13 +226,18 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         if (b.id === 'vFechaBtn') { f.cambiarFecha = true; pintar('fecha'); $('#vFecha').focus(); return; }
         if (b.dataset.cli !== undefined) {
           f.cliente = b.dataset.cli;
+          limpiarBusquedaCli();
           if (!f.cliente && (f.pago === 'fiado' || f.pago === 'saldo')) f.pago = 'yape';
           if (favor() > 0 && !previa) f.pago = 'saldo';
           else if (f.pago === 'saldo') f.pago = 'yape';
           pintar('clientes', 'pago');
           return;
         }
-        if (b.id === 'vCliNuevo') { f.nuevoCliente = !f.nuevoCliente; pintar('clientes'); if (f.nuevoCliente) $('#vCliNombre').focus(); return; }
+        if (b.id === 'vCliNuevo') {
+          f.nuevoCliente = !f.nuevoCliente; pintar('clientes');
+          if (f.nuevoCliente) { $('#vCliNombre').value = f.buscarCli.trim(); $('#vCliNombre').focus(); }
+          return;
+        }
         if (b.id === 'vCliAgregar') return agregarCliente();
         if (b.id === 'vProdNuevo') { f.nuevoProducto = !f.nuevoProducto; pintar('productos'); if (f.nuevoProducto) $('#vProdNombre').focus(); return; }
         if (b.id === 'vProdAgregar') return agregarProducto();
@@ -252,6 +263,8 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
       });
 
       hoja.addEventListener('input', e => {
+        // El buscador de clientes está fuera de lo que se repinta: no pierde el foco
+        if (e.target.id === 'vBuscarCli') { f.buscarCli = e.target.value; pintar('clientes'); return; }
         if (e.target.id === 'vBuscar') {
           f.buscar = e.target.value;
           const pos = e.target.selectionStart;
@@ -270,6 +283,13 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     },
   });
 
+  // Al elegir o agregar un cliente se limpia la búsqueda y vuelve la fila completa
+  function limpiarBusquedaCli() {
+    f.buscarCli = '';
+    const i = $('#vBuscarCli');
+    if (i) i.value = '';
+  }
+
   async function agregarCliente() {
     const nombre = ($('#vCliNombre')?.value || '').trim().replace(/\s+/g, ' ');
     if (!nombre) { $('#vErr').textContent = 'Escribe el nombre del cliente.'; return; }
@@ -277,6 +297,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     const c = existe || await guardarNegocio('neg_clientes', { negocio_id: negocioId, nombre, notas: '', archivado: 0 });
     recargar();
     f.cliente = c.id; f.nuevoCliente = false;
+    limpiarBusquedaCli();
     pintar('clientes', 'pago');
   }
 

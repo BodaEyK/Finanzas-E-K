@@ -8,7 +8,7 @@ import { estado, guardarNegocio } from '../estado.js';
 import { icono, chipIcono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { vistaNegocio } from './negocio-ver.js';
-import { vistaFiados, vistaCliente } from './negocio-clientes.js';
+import { vistaFiados, vistaCliente, vistaAjustes } from './negocio-clientes.js';
 import { vistaCatalogo, vistaCompras } from './negocio-catalogo.js';
 import { paramsNegocio } from './negocio-comun.js';
 import { abrirImportar } from './negocio-importar.js';
@@ -38,6 +38,7 @@ export function vistaNegocios(cont) {
     const negocio = estado.negocios.find(n => n.id === abierto);
     if (negocio && ver === 'fiados') return vistaFiados(cont, negocio);
     if (negocio && ver === 'cliente') return vistaCliente(cont, negocio, c);
+    if (negocio && ver === 'ajustes') return vistaAjustes(cont, negocio);
     if (negocio && ver === 'catalogo') return vistaCatalogo(cont, negocio);
     if (negocio && ver === 'compras') return vistaCompras(cont, negocio);
     return vistaNegocio(cont, abierto);

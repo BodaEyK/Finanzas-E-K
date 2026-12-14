@@ -2,11 +2,11 @@
    El stock = lo comprado − lo vendido; el costo es el promedio de lo comprado. */
 
 import { datosNegocio, stockPorProducto, valorStock, iconoSnack } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, nombreMes, aCentimos, centimosATexto } from '../formato.js';
+import { soles, esc, hoyISO, tituloDia, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { rutaNegocio, cabecera } from './negocio-comun.js';
+import { rutaNegocio, cabecera, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros } from './negocio-comun.js';
 import { iconoProductoNeg } from './venta.js';
 
 const ICONOS = [
@@ -14,68 +14,102 @@ const ICONOS = [
   ['caramelo', 'Dulce'], ['botella', 'Bebida'], ['pan', 'Pan'], ['taza', 'Café'], ['fruta', 'Fruta'], ['bolsa', 'Otro'],
 ];
 let _orden = 'stock';   // se recuerda mientras la app está abierta
+const filtroCat = { texto: '', opcion: '' };
+const FILTROS_CAT = [['', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin compras']];
 
 /* ---------- Catálogo ---------- */
 export function vistaCatalogo(cont, negocio) {
+  const clave = 'catalogo:' + negocio.id;
+  if (hayQueMontar(cont, clave)) {
+    cont.innerHTML = `
+      <div class="col-a fija" data-vista="${esc(clave)}">
+        ${cabecera(negocio.nombre, rutaNegocio(negocio.id), 'Catálogo y stock',
+          `<button type="button" class="btn-icono" id="pNuevo" aria-label="Agregar producto">${icono.mas(22)}</button>`)}
+        <div id="pKpis"></div>
+        ${negocio.usa_stock ? `
+          <div class="segmento" role="radiogroup" aria-label="Ordenar">
+            ${[['stock', 'Stock'], ['vendido', 'Más vendido'], ['ganancia', 'Ganancia']].map(([v, n]) =>
+              `<button type="button" role="radio" data-orden="${v}" aria-checked="${_orden === v}">${n}</button>`).join('')}
+          </div>` : ''}
+        <div class="dos-botones">
+          <a class="btn btn-secundario" href="${rutaNegocio(negocio.id, 'compras')}">${icono.bolsa(18)}Compras</a>
+          <button type="button" class="btn btn-primario" id="pComprar">${icono.mas(18)}Nueva compra</button>
+        </div>
+        ${negocio.usa_stock ? '<p class="ayuda" style="margin:0 4px">El número es lo que queda; en rojo cuando llega al mínimo. Las compras suman stock y definen el costo.</p>' : ''}
+      </div>
+      <div class="col-b">
+        <div class="filtros-caja">
+          ${htmlBuscador('pBuscar', 'Buscar producto', filtroCat.texto)}
+          ${negocio.usa_stock ? htmlFiltros('Filtrar productos', FILTROS_CAT, filtroCat.opcion) : ''}
+        </div>
+        <div id="pLista" class="dias"></div>
+      </div>`;
+    const repintar = () => pintarCatalogo(cont, negocio);
+    conectarFiltros(cont, 'pBuscar', filtroCat, repintar);
+    cont.querySelectorAll('[data-orden]').forEach(b => b.addEventListener('click', () => {
+      _orden = b.dataset.orden;
+      cont.querySelectorAll('[data-orden]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+      repintar();
+    }));
+    cont.querySelector('#pLista').addEventListener('click', e => {
+      if (e.target.closest('#pNuevo2')) return abrirProducto(negocio, null);
+      const b = e.target.closest('[data-prod]');
+      if (b) abrirProducto(negocio, estado.neg_productos.find(p => p.id === b.dataset.prod));
+    });
+    cont.querySelector('#pNuevo').addEventListener('click', () => abrirProducto(negocio, null));
+    cont.querySelector('#pComprar').addEventListener('click', () => abrirCompra(negocio, null));
+  }
+  pintarCatalogo(cont, negocio);
+}
+
+function pintarCatalogo(cont, negocio) {
   const d = datosNegocio(estado, negocio.id);
   const st = stockPorProducto(d);
   const vs = valorStock(d);
+  const dato = p => st.get(p.id) || { stock: 0, vendido: 0, costo: 0, comprado: 0 };
+  const bajo = p => negocio.usa_stock && dato(p).stock <= (p.stock_minimo ?? 3);
+  const q = normalizar(filtroCat.texto);
+  const cumple = p => (!q || normalizar(p.nombre).includes(q))
+    && (!filtroCat.opcion || (filtroCat.opcion === 'bajo' ? bajo(p) : !dato(p).comprado));
   const activos = d.productos.filter(p => !p.archivado);
-  const archivados = d.productos.filter(p => p.archivado);
-  const dato = p => st.get(p.id) || { stock: 0, vendido: 0, costo: 0 };
+  const archivados = d.productos.filter(p => p.archivado && cumple(p));
   const orden = {
     stock: (a, b) => dato(a).stock - dato(b).stock,
     vendido: (a, b) => dato(b).vendido - dato(a).vendido,
     ganancia: (a, b) => (b.precio_cent - dato(b).costo) - (a.precio_cent - dato(a).costo),
   };
-  const lista = [...activos].sort((a, b) => (negocio.usa_stock || _orden !== 'stock' ? orden[_orden](a, b) : 0) || a.nombre.localeCompare(b.nombre, 'es'));
+  const lista = activos.filter(cumple).sort((a, b) => (negocio.usa_stock || _orden !== 'stock' ? orden[_orden](a, b) : 0) || a.nombre.localeCompare(b.nombre, 'es'));
+
+  cont.querySelector('#pKpis').innerHTML = negocio.usa_stock ? `
+    <div class="kpis">
+      <section class="kpi"><div class="etiqueta">Stock a precio de costo</div><div class="cifra">${soles(vs.costo)}</div></section>
+      <section class="kpi"><div class="etiqueta">Si vendes todo, ganas</div><div class="cifra c-ingreso">+ ${soles(vs.ganancia)}</div></section>
+    </div>` : '';
+  cont.querySelector('.filtros-caja').hidden = d.productos.length < 2;
 
   const fila = p => {
     const f = dato(p);
-    const bajo = negocio.usa_stock && f.stock <= (p.stock_minimo ?? 3);
     const margen = f.costo ? ` · <span class="c-ingreso">gana ${soles(Math.round(p.precio_cent - f.costo))}</span>` : ' · sin compras';
     return `
       <button type="button" class="mov" data-prod="${esc(p.id)}">
         <span class="ico" aria-hidden="true">${iconoProductoNeg(p)}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(p.nombre)}</span>
-          <span class="meta" style="display:block">Vende ${soles(p.precio_cent)}${margen}</span></span>
-        ${negocio.usa_stock ? `<span class="stock-num${bajo ? ' bajo' : ''}" aria-label="Quedan ${f.stock}">${f.stock}</span>` : ''}
+          <span class="meta" style="display:block">Vende ${soles(p.precio_cent)}${margen}${_orden === 'vendido' && f.vendido ? ` · vendió ${f.vendido}` : ''}</span></span>
+        ${negocio.usa_stock ? `<span class="stock-num${bajo(p) ? ' bajo' : ''}" aria-label="Quedan ${f.stock}">${f.stock}</span>` : ''}
       </button>`;
   };
 
-  cont.innerHTML = `
-    <div class="col-a fija">
-      ${cabecera(negocio.nombre, rutaNegocio(negocio.id), 'Catálogo y stock',
-        `<button type="button" class="btn-icono" id="pNuevo" aria-label="Agregar producto">${icono.mas(22)}</button>`)}
-      ${negocio.usa_stock ? `
-        <div class="kpis">
-          <section class="kpi"><div class="etiqueta">Stock a precio de costo</div><div class="cifra">${soles(vs.costo)}</div></section>
-          <section class="kpi"><div class="etiqueta">Si vendes todo, ganas</div><div class="cifra c-ingreso">+ ${soles(vs.ganancia)}</div></section>
-        </div>
-        <div class="segmento" role="radiogroup" aria-label="Ordenar">
-          ${[['stock', 'Stock'], ['vendido', 'Más vendido'], ['ganancia', 'Ganancia']].map(([v, n]) =>
-            `<button type="button" role="radio" data-orden="${v}" aria-checked="${_orden === v}">${n}</button>`).join('')}
-        </div>` : ''}
-      <div class="dos-botones">
-        <a class="btn btn-secundario" href="${rutaNegocio(negocio.id, 'compras')}">${icono.bolsa(18)}Compras</a>
-        <button type="button" class="btn btn-primario" id="pComprar">${icono.mas(18)}Nueva compra</button>
-      </div>
-      ${negocio.usa_stock ? '<p class="ayuda" style="margin:0 4px">El número es lo que queda; en rojo cuando llega al mínimo. Las compras suman stock y definen el costo.</p>' : ''}
-    </div>
-    <div class="col-b">
-      ${lista.length ? `<div class="lista">${lista.map(fila).join('')}</div>`
-        : `<div class="card vacio">${icono.bolsa(40)}<h3>Sin productos</h3><p>Agrega lo que vendes con su precio. También puedes hacerlo al registrar una venta.</p>
-            <button type="button" class="btn btn-primario" id="pNuevo2">${icono.mas(18)}Agregar producto</button></div>`}
-      ${archivados.length ? `<details class="archivados"><summary>Ocultos (${archivados.length})</summary>
-        <div class="lista">${archivados.map(fila).join('')}</div></details>` : ''}
-    </div>`;
-
-  cont.querySelectorAll('[data-orden]').forEach(b => b.addEventListener('click', () => { _orden = b.dataset.orden; vistaCatalogo(cont, negocio); }));
-  cont.querySelectorAll('[data-prod]').forEach(b => b.addEventListener('click', () =>
-    abrirProducto(negocio, estado.neg_productos.find(p => p.id === b.dataset.prod))));
-  cont.querySelector('#pNuevo').addEventListener('click', () => abrirProducto(negocio, null));
-  cont.querySelector('#pNuevo2')?.addEventListener('click', () => abrirProducto(negocio, null));
-  cont.querySelector('#pComprar').addEventListener('click', () => abrirCompra(negocio, null));
+  const caja = cont.querySelector('#pLista');
+  if (!activos.length && !archivados.length) {
+    caja.innerHTML = `<div class="card vacio">${icono.bolsa(40)}<h3>Sin productos</h3><p>Agrega lo que vendes con su precio. También puedes hacerlo al registrar una venta.</p>
+      <button type="button" class="btn btn-primario" id="pNuevo2">${icono.mas(18)}Agregar producto</button></div>`;
+    return;
+  }
+  caja.innerHTML = `
+    ${lista.length ? `<div class="lista">${lista.map(fila).join('')}</div>`
+      : `<div class="card vacio">${icono.buscar(40)}<h3>Nada coincide</h3><p>Prueba con otro nombre o quita el filtro.</p></div>`}
+    ${archivados.length ? `<details class="archivados"><summary>Ocultos (${archivados.length})</summary>
+      <div class="lista">${archivados.map(fila).join('')}</div></details>` : ''}`;
 }
 
 /* ---------- Crear o editar un producto ---------- */
@@ -148,45 +182,66 @@ export function abrirProducto(negocio, producto) {
 }
 
 /* ---------- Compras ---------- */
+const filtroCom = { texto: '', opcion: '' };
+
 export function vistaCompras(cont, negocio) {
+  const clave = 'compras:' + negocio.id;
+  if (hayQueMontar(cont, clave)) {
+    cont.innerHTML = `
+      <div class="col-a fija" data-vista="${esc(clave)}">
+        ${cabecera('Catálogo', rutaNegocio(negocio.id, 'catalogo'), 'Compras')}
+        <div id="cResumen"></div>
+        <button type="button" class="btn btn-primario btn-bloque" id="cNueva">${icono.mas(18)}Registrar compra</button>
+      </div>
+      <div class="col-b">
+        <div class="filtros-caja">${htmlBuscador('cBuscar', 'Buscar producto o proveedor', filtroCom.texto)}</div>
+        <div id="cLista" class="dias"></div>
+      </div>`;
+    conectarFiltros(cont, 'cBuscar', filtroCom, () => pintarCompras(cont, negocio));
+    cont.querySelector('#cNueva').addEventListener('click', () => abrirCompra(negocio, null));
+    cont.querySelector('#cLista').addEventListener('click', e => {
+      const b = e.target.closest('[data-compra]');
+      if (b) abrirCompra(negocio, estado.neg_compras.find(c => c.id === b.dataset.compra));
+    });
+  }
+  pintarCompras(cont, negocio);
+}
+
+function pintarCompras(cont, negocio) {
   const d = datosNegocio(estado, negocio.id);
   const mes = estado.mes;
-  const compras = d.compras.filter(c => c.fecha.slice(0, 7) === mes)
-    .sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
   const prod = id => d.productos.find(p => p.id === id);
-  const porDia = new Map();
-  for (const c of compras) { if (!porDia.has(c.fecha)) porDia.set(c.fecha, []); porDia.get(c.fecha).push(c); }
+  const q = normalizar(filtroCom.texto);
+  const delMes = d.compras.filter(c => c.fecha.slice(0, 7) === mes);
+  const compras = delMes
+    .filter(c => !q || normalizar(`${prod(c.producto_id)?.nombre || ''} ${c.notas || ''}`).includes(q))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
   const total = compras.reduce((s, c) => s + c.costo_cent, 0);
+  const unidades = compras.reduce((s, c) => s + c.unidades, 0);
+
+  cont.querySelector('#cResumen').innerHTML = `
+    <section class="kpi"><div class="etiqueta">${q ? 'Lo buscado' : 'Invertido'} en ${esc(nombreMes(mes).toLowerCase())}</div><div class="cifra">${soles(total)}</div>
+      <div class="nota">${compras.length} compra${compras.length === 1 ? '' : 's'}${q && unidades ? ` · ${unidades} unidades` : ''}</div></section>`;
+  cont.querySelector('.filtros-caja').hidden = !delMes.length;
 
   const fila = c => {
     const p = prod(c.producto_id);
-    const detalle = `${c.unidades} unidad${c.unidades > 1 ? 'es' : ''}`;
     return `
       <button type="button" class="mov" data-compra="${esc(c.id)}">
         <span class="ico" aria-hidden="true">${iconoProductoNeg(p || {})}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(p?.nombre || 'Producto borrado')}</span>
-          <span class="meta" style="display:block">${esc(detalle)} · ${soles(Math.round(c.costo_cent / c.unidades))} c/u${c.notas ? ' · ' + esc(c.notas) : ''}</span></span>
+          <span class="meta" style="display:block">${c.unidades} unidad${c.unidades > 1 ? 'es' : ''} · ${soles(Math.round(c.costo_cent / c.unidades))} c/u${c.notas ? ' · ' + esc(c.notas) : ''}</span></span>
         <span class="der"><span class="monto">${soles(c.costo_cent)}</span></span>
       </button>`;
   };
-
-  cont.innerHTML = `
-    <div class="col-a fija">
-      ${cabecera('Catálogo', rutaNegocio(negocio.id, 'catalogo'), 'Compras')}
-      <section class="kpi"><div class="etiqueta">Invertido en ${esc(nombreMes(mes).toLowerCase())}</div><div class="cifra">${soles(total)}</div>
-        <div class="nota">${compras.length} compra${compras.length === 1 ? '' : 's'}</div></section>
-      <button type="button" class="btn btn-primario btn-bloque" id="cNueva">${icono.mas(18)}Registrar compra</button>
-    </div>
-    <div class="col-b">
-      ${compras.length ? [...porDia].map(([fecha, cs]) => `
-        <div class="dia"><span>${esc(tituloDia(fecha))}</span><span class="dia-total">${soles(cs.reduce((s, c) => s + c.costo_cent, 0))}</span></div>
-        <div class="lista">${cs.map(fila).join('')}</div>`).join('')
-      : `<div class="card vacio">${icono.bolsa(40)}<h3>Sin compras este mes</h3><p>Anota la mercadería que compras: suma stock y sirve para calcular la ganancia.</p></div>`}
-    </div>`;
-
-  cont.querySelector('#cNueva').addEventListener('click', () => abrirCompra(negocio, null));
-  cont.querySelectorAll('[data-compra]').forEach(b => b.addEventListener('click', () =>
-    abrirCompra(negocio, estado.neg_compras.find(c => c.id === b.dataset.compra))));
+  const porDia = new Map();
+  for (const c of compras) { if (!porDia.has(c.fecha)) porDia.set(c.fecha, []); porDia.get(c.fecha).push(c); }
+  cont.querySelector('#cLista').innerHTML = compras.length ? [...porDia].map(([fecha, cs]) => `
+      <div class="dia"><span>${esc(tituloDia(fecha))}</span><span class="dia-total">${soles(cs.reduce((s, c) => s + c.costo_cent, 0))}</span></div>
+      <div class="lista">${cs.map(fila).join('')}</div>`).join('')
+    : delMes.length
+      ? `<div class="card vacio">${icono.buscar(40)}<h3>Nada coincide</h3><p>Prueba con otro nombre.</p></div>`
+      : `<div class="card vacio">${icono.bolsa(40)}<h3>Sin compras en ${esc(nombreMes(mes).toLowerCase())}</h3><p>Anota la mercadería que compras: suma stock y sirve para calcular la ganancia.</p></div>`;
 }
 
 /** Registrar o corregir una compra. "Paquetes × unidades por paquete", o unidades sueltas. */

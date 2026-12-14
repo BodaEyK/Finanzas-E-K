@@ -41,3 +41,38 @@ export function describirSaldo(saldo, soles) {
   if (saldo < 0) return `tiene ${soles(-saldo)} a favor`;
   return 'está al día';
 }
+
+/* ---------- Búsqueda y filtros ----------
+   La cabecera con el buscador se monta una sola vez por pantalla; cuando
+   cambian los datos (o se escribe) solo se repinta la lista, así no se
+   pierde lo que se está escribiendo ni se cierra el teclado. */
+
+/** true si hay que montar la pantalla de nuevo (otra pantalla u otro negocio). */
+export const hayQueMontar = (cont, clave) => cont.firstElementChild?.dataset.vista !== clave;
+
+export const htmlBuscador = (id, placeholder, valor = '') => `
+  <div class="buscador">
+    ${icono.buscar(18)}
+    <label for="${id}" class="sr-only">${esc(placeholder)}</label>
+    <input id="${id}" class="entrada" type="search" autocomplete="off" enterkeyhint="search" placeholder="${esc(placeholder)}" value="${esc(valor)}" />
+  </div>`;
+
+/** Fila de chips de filtro. opciones: [[valor, texto], …] */
+export const htmlFiltros = (etiqueta, opciones, actual) => `
+  <div class="chips desliza filtros" role="radiogroup" aria-label="${esc(etiqueta)}">
+    ${opciones.map(([v, t]) => `<button type="button" class="chip" role="radio" data-filtro="${esc(v)}" aria-checked="${v === actual}">${esc(t)}</button>`).join('')}
+  </div>`;
+
+/** Conecta buscador y chips de una pantalla a un objeto de filtro { texto, opcion }. */
+export function conectarFiltros(raiz, idBuscador, filtro, pintar) {
+  let espera;
+  raiz.querySelector('#' + idBuscador)?.addEventListener('input', e => {
+    clearTimeout(espera);
+    espera = setTimeout(() => { filtro.texto = e.target.value; pintar(); }, 120);
+  });
+  raiz.querySelectorAll('[data-filtro]').forEach(b => b.addEventListener('click', () => {
+    filtro.opcion = b.dataset.filtro;
+    raiz.querySelectorAll('[data-filtro]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+    pintar();
+  }));
+}
