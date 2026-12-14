@@ -20,6 +20,7 @@ import { abrirVenta } from './vistas/venta.js';
 import { exportarMes, exportarHistorial } from './exportar.js';
 import { abrirExcelNegocio } from './vistas/negocio-excel.js';
 import { abrirRegistro } from './vistas/registro.js';
+import { esAppAndroid, iniciarAvisos, abrirPagosAutomaticos } from './android.js';
 
 // `mas`: en el celular no van en la barra de abajo sino en el menú "Más"
 // (en la computadora, con la barra lateral, se ven todas).
@@ -166,6 +167,11 @@ function abrirMas() {
     titulo: 'Más',
     cuerpo: `
       <div class="lista">${filas}
+        ${esAppAndroid() ? `<button type="button" class="mov" id="masAvisos">
+          ${chipIcono(icono.tendenciaSube(20))}
+          <span class="izq"><span class="desc" style="display:block">Pagos automáticos</span><span class="meta" style="display:block">Avisos de Yape, BCP, Interbank y Sip</span></span>
+          <span class="der c-muted">${icono.der(18)}</span>
+        </button>` : ''}
         <button type="button" class="mov" id="masCuenta">
           ${chipIcono(icono.cuenta(20), 'neutro')}
           <span class="izq"><span class="desc" style="display:block">Mi cuenta</span><span class="meta" style="display:block">Apariencia, Excel, contraseña y sesión</span></span>
@@ -180,6 +186,7 @@ function abrirMas() {
         cerrarHojaYVolver();
       }));
       hoja.querySelector('#masCuenta').addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirCuenta, 300); });
+      hoja.querySelector('#masAvisos')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirPagosAutomaticos, 300); });
     },
   });
 }
@@ -338,6 +345,7 @@ async function iniciarApp(u) {
     pintarVista();
   }
   iniciarSincronizacion();
+  iniciarAvisos();   // solo hace algo dentro de la app Android
   // Datos frescos del usuario y la familia (sin bloquear el arranque)
   if (navigator.onLine) api('/api/yo').then(async yo => {
     estado.usuario = { email: yo.email, nombre: yo.nombre };

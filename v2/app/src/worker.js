@@ -7,6 +7,7 @@
    Sesión  (auth.js): /api/registro, /api/login, /api/logout, /api/yo
    Datos   (sync.js): /api/cambios   (requiere sesión)
    Escáner (escaner.js): /api/escanear (requiere sesión)
+   Avisos  (avisos.js): /api/avisos   (requiere sesión; app Android)
    Respaldo semanal (respaldo.js): tarea programada (cron)
    ============================================================ */
 
@@ -14,6 +15,7 @@ import { manejarAuth, usuarioDeSesion } from './auth.js';
 import { leerCambios, recibirCambios } from './sync.js';
 import { escanear } from './escaner.js';
 import { respaldar } from './respaldo.js';
+import { recibirAvisos, leerAvisos } from './avisos.js';
 
 export default {
   async fetch(request, env) {
@@ -50,6 +52,17 @@ export default {
         const usuario = await usuarioDeSesion(request, env);
         if (!usuario) return json({ error: 'Sin sesión' }, 401);
         const res = await escanear(request, env, usuario, json);
+        if (usuario.setCookie) res.headers.append('Set-Cookie', usuario.setCookie);
+        return res;
+      }
+
+      if (url.pathname === '/api/avisos') {
+        const usuario = await usuarioDeSesion(request, env);
+        if (!usuario) return json({ error: 'Sin sesión' }, 401);
+        let res;
+        if (request.method === 'GET')       res = await leerAvisos(url, env, json);
+        else if (request.method === 'POST') res = await recibirAvisos(request, env, usuario, json);
+        else                                res = json({ error: 'Método no permitido' }, 405);
         if (usuario.setCookie) res.headers.append('Set-Cookie', usuario.setCookie);
         return res;
       }

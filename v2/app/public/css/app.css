@@ -1020,3 +1020,21 @@ a.btn { text-decoration: none; }
 .rep-cli .medio { flex: 1; display: flex; flex-direction: column; min-width: 0; font-size: 13.5px; }
 .rep-cli .meta { font-size: 11.5px; color: var(--text-2); }
 .rep-fiado { display: flex; justify-content: space-between; font-size: 12.5px; padding-top: 9px; border-top: 1px solid var(--border); color: var(--text-2); }
+
+/* Pagos automáticos (app Android) */
+.av-card { display: flex; flex-direction: column; padding: 4px 14px; }
+.av-tit { font-size: 15px; font-weight: 700; margin-top: 4px; }
+.av-tit .meta { font-weight: 500; color: var(--text-2); font-size: 13px; }
+.av-paso, .av-app, .av-aviso { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--border); }
+.av-paso:first-child, .av-app:first-child, .av-aviso:first-child { border-top: 0; }
+.av-paso .izq, .av-app .izq, .av-aviso .izq { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.av-paso .desc, .av-app .desc, .av-aviso .desc { font-size: 14px; font-weight: 650; }
+.av-paso .meta, .av-app .meta, .av-aviso .meta { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.av-paso .num { width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; font-weight: 800; background: var(--surface-2); color: var(--text-2); flex: none; }
+.av-paso .num.ok { background: var(--ok-bg); color: var(--ingreso); }
+.av-paso .estado-ok { font-size: 12.5px; font-weight: 700; color: var(--ingreso); }
+.av-app { cursor: pointer; }
+.av-logo { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 14px; flex: none; }
+.av-logo.neutro { background: var(--surface-2); color: var(--text); }
+.av-aviso { align-items: flex-start; }
+.av-aviso .texto { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }

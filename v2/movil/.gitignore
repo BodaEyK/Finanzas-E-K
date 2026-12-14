@@ -1,0 +1,3 @@
+node_modules/
+# Tiene la dirección real de la app: no va al repositorio público
+capacitor.config.json

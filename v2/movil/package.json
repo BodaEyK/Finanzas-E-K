@@ -1,0 +1,16 @@
+{
+  "name": "finanzas-ek-movil",
+  "private": true,
+  "description": "App Android de Finanzas E&K: abre la app web y captura los avisos de pago del banco",
+  "scripts": {
+    "sync": "cap sync android",
+    "apk": "cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
+}

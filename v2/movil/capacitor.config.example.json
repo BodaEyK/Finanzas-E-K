@@ -1,0 +1,13 @@
+{
+  "appId": "com.finanzasek.app",
+  "appName": "Finanzas E&K",
+  "webDir": "www",
+  "server": {
+    "url": "https://TU-APP.workers.dev",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
