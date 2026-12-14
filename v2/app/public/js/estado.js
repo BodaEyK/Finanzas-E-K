@@ -6,7 +6,7 @@
    Cada cambio se guarda primero en el teléfono y luego se sincroniza.
    ============================================================ */
 
-import { leerTodo, guardarLocal, nuevoId, TABLAS_NEGOCIO } from './db.js';
+import { leerTodo, guardarLocal, nuevoId, TABLAS_NEGOCIO, TABLAS_GENERICAS } from './db.js';
 import { mesActual } from './formato.js';
 
 export const estado = {
@@ -20,6 +20,7 @@ export const estado = {
   // Negocios (sin los borrados): ver negocio.js para los cálculos
   negocios: [], neg_productos: [], neg_clientes: [], neg_ventas: [], neg_compras: [], neg_ajustes: [],
   neg_inventario: [], neg_prestamos: [], neg_caja: [],
+  lugares: [],              // lugares con nombre del mapa de gastos
   pendientes: new Set(),    // 'tabla:id' aún no enviados
   sync: { modo: 'ok', error: null, ultima: null },
 };
@@ -37,8 +38,8 @@ export function avisar() {
 /* ---------- Carga desde el teléfono ---------- */
 export async function cargarLocal() {
   const [tx, pr, bo, po, pend, ...neg] = await Promise.all(
-    ['transacciones', 'presupuestos', 'boletas', 'productos', 'pendientes', ...TABLAS_NEGOCIO].map(leerTodo));
-  TABLAS_NEGOCIO.forEach((t, i) => { estado[t] = neg[i].filter(x => !x.borrado); });
+    ['transacciones', 'presupuestos', 'boletas', 'productos', 'pendientes', ...TABLAS_GENERICAS].map(leerTodo));
+  TABLAS_GENERICAS.forEach((t, i) => { estado[t] = neg[i].filter(x => !x.borrado); });
   estado.transacciones = tx.filter(t => !t.borrado);
   estado.presupuestos = pr.filter(p => !p.borrado);
   estado.boletas = bo.filter(b => !b.borrado);
@@ -84,11 +85,20 @@ export async function guardarTransaccion(datos) {
     // Plata entre un negocio y la casa
     negocio_id: datos.negocio_id ?? previa?.negocio_id ?? '',
     medio: datos.medio ?? previa?.medio ?? '',
+    // Dónde se hizo (solo gastos). ubicacion: undefined = no cambia · null = sin lugar · { lat, lng, lugar_id }
+    ...ubicacionDeFila(datos, previa),
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
   await aplicar([{ tabla: 'transacciones', fila }]);
   return fila;
+}
+
+function ubicacionDeFila(datos, previa) {
+  if (datos.tipo !== 'Gasto' || datos.ubicacion === null) return { lat: '', lng: '', lugar_id: '' };
+  if (datos.ubicacion === undefined) return { lat: previa?.lat ?? '', lng: previa?.lng ?? '', lugar_id: previa?.lugar_id ?? '' };
+  const { lat, lng, lugar_id = '' } = datos.ubicacion;
+  return { lat, lng, lugar_id };
 }
 
 export async function borrarTransaccion(id) {
@@ -115,7 +125,7 @@ export async function guardarPresupuestos(mes, montos) {
 /* ---------- Negocios ---------- */
 /** Crea o edita una fila de una tabla de negocios. Devuelve la fila guardada. */
 export async function guardarNegocio(tabla, datos) {
-  if (!TABLAS_NEGOCIO.includes(tabla)) throw new Error('Tabla desconocida: ' + tabla);
+  if (!TABLAS_GENERICAS.includes(tabla)) throw new Error('Tabla desconocida: ' + tabla);
   const previa = datos.id ? estado[tabla].find(x => x.id === datos.id) : null;
   const fila = {
     ...(previa || {}),
@@ -136,7 +146,7 @@ export async function guardarNegocio(tabla, datos) {
 export async function guardarJuntos(lista) {
   const ahora = new Date().toISOString();
   const filas = lista.map(({ tabla, datos, borrar = false }) => {
-    if (tabla !== 'transacciones' && !TABLAS_NEGOCIO.includes(tabla)) throw new Error('Tabla desconocida: ' + tabla);
+    if (tabla !== 'transacciones' && !TABLAS_GENERICAS.includes(tabla)) throw new Error('Tabla desconocida: ' + tabla);
     const previa = datos.id ? estado[tabla].find(x => x.id === datos.id) : null;
     if (borrar) {
       if (!previa) throw new Error('No existe la fila a borrar');
@@ -232,7 +242,7 @@ function repartoPorCategoria(items) {
  *  · registra un gasto por cada categoría (todo en un solo paso).
  * Devuelve { boleta, gastos }.
  */
-export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items }) {
+export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items, ubicacion = null }) {
   const ahora = ahoraIso();
   const { itemsFinales, productos } = prepararItems(items, ahora);
   const cambios = productos.map(p => ({ tabla: 'productos', fila: p }));
@@ -248,6 +258,8 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
     id: nuevoId(), fecha, descripcion: boleta.tienda, categoria, tipo: 'Gasto', monto_cent,
     notas: boleta.comprobante ? `Boleta ${boleta.comprobante}` : 'Boleta escaneada',
     evento: '', borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, actualizado_en: ahora,
+    // Dónde se escaneó la boleta (si se pudo saber)
+    lat: ubicacion ? ubicacion.lat : '', lng: ubicacion ? ubicacion.lng : '', lugar_id: ubicacion?.lugar_id || '',
   }));
   for (const g of gastos) cambios.push({ tabla: 'transacciones', fila: g });
 

@@ -47,6 +47,10 @@ const opcional = validar => v => (v === undefined || v === null) ? null : valida
 /* Celular de Perú: 9 dígitos que empiezan con 9, o vacío */
 const celular = v => (typeof v === 'string' && /^(9\d{8})?$/.test(v)) ? v : FALLA;
 const icono = v => (v === undefined || v === null) ? '' : (typeof v === 'string' && ICONO_RE.test(v) ? v : FALLA);
+/* Un emoji (con sus modificadores) o vacío */
+const EMOJI_RE = /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f){1,8}$/u;
+const emoji = v => (v === undefined || v === null || v === '') ? '' : (typeof v === 'string' && v.length <= 16 && EMOJI_RE.test(v) ? v : FALLA);
+const coord = max => v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max ? Math.round(v * 1e6) / 1e6 : FALLA;
 
 function items(v) {
   if (!Array.isArray(v) || v.length < 1 || v.length > MAX_ITEMS) return FALLA;
@@ -145,6 +149,12 @@ const DEF = {
       if (f.tipo === 'pago_prestamo' && !f.prestamo_id) return 'falta el préstamo';
       if (f.tipo !== 'pago_prestamo' && f.prestamo_id) return 'préstamo de más';
       return null;
+    },
+  },
+  // No es de negocios: lugares del mapa de gastos (usa la misma validación y sincronización)
+  lugares: {
+    campos: {
+      nombre: texto(60, true), icono: emoji, lat: coord(90), lng: coord(180), direccion: texto(120),
     },
   },
   neg_ajustes: {

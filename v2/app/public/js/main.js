@@ -3,7 +3,7 @@
    ============================================================ */
 
 import { estado, alCambiar, avisar, cargarLocal, trasGuardar } from './estado.js';
-import { leerMeta, guardarMeta, leerTodo, borrarTodo, TABLAS_NEGOCIO } from './db.js';
+import { leerMeta, guardarMeta, leerTodo, borrarTodo, TABLAS_GENERICAS } from './db.js';
 import { api, postJSON, alPerderSesion } from './api.js';
 import { sincronizar, iniciarSincronizacion } from './sync.js';
 import { nombreMes, sumarMeses, mesActual, mesCorto, esc } from './formato.js';
@@ -15,6 +15,7 @@ import { vistaMovimientos } from './vistas/movimientos.js';
 import { vistaPresupuesto } from './vistas/presupuesto.js';
 import { vistaEventos } from './vistas/eventos.js';
 import { vistaProductos } from './vistas/productos.js';
+import { vistaMapa } from './vistas/mapa.js';
 import { vistaNegocios, negocioAbierto } from './vistas/negocios.js';
 import { abrirVenta } from './vistas/venta.js';
 import { exportarMes, exportarHistorial } from './exportar.js';
@@ -29,6 +30,7 @@ const RUTAS = {
   movimientos: { titulo: 'Movimientos', icono: icono.lista,       vista: vistaMovimientos, mes: true },
   negocios:    { titulo: 'Negocios',    icono: icono.tienda,      vista: vistaNegocios,    mes: true },
   presupuesto: { titulo: 'Presupuesto', icono: icono.presupuesto, vista: vistaPresupuesto, mes: true },
+  mapa:        { titulo: 'Dónde gastas', icono: icono.pin,         vista: vistaMapa,        mes: true, mas: 'Mapa de tus gastos por lugar' },
   productos:   { titulo: 'Productos',   icono: icono.bolsa,       vista: vistaProductos,   mes: true, mas: 'Precios y boletas del súper' },
   eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false, mas: 'Viajes, cumpleaños y gastos agrupados' },
 };
@@ -314,7 +316,7 @@ async function salirLocal() {
   estado.presupuestos = [];
   estado.boletas = [];
   estado.productos = [];
-  for (const t of TABLAS_NEGOCIO) estado[t] = [];
+  for (const t of TABLAS_GENERICAS) estado[t] = [];
   estado.pendientes = new Set();
   rutaActual = null;
   mostrarEntrar();

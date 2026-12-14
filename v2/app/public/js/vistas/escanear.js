@@ -7,6 +7,7 @@
    Las fotos no se guardan en ningún lado.
    ============================================================ */
 
+import { adelantarUbicacion } from '../ubicacion.js';
 import { postJSON, SinSesion } from '../api.js';
 import { soles } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
@@ -67,6 +68,7 @@ const aBase64 = blob => new Promise((res, rej) => {
 });
 
 export function abrirEscaner() {
+  adelantarUbicacion();   // para el mapa de gastos: dónde se compró
   const fotos = [];
   let qr = null;
   let control = null;

@@ -9,7 +9,21 @@ import { estado, guardarBoleta, actualizarBoleta, deshacerEdicionBoleta, avisar 
 import { CATEGORIAS_GASTO } from '../categorias.js';
 import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, cantidadTexto } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { ubicacionAdelantada } from '../ubicacion.js';
+import { lugarEn } from '../lugares.js';
+import { crearLugar, nombreBonito } from '../lugar-acciones.js';
 import { icono } from '../iconos.js';
+
+/** Dónde se escaneó: el lugar guardado de ahí, o uno nuevo con el nombre de la tienda. */
+async function ubicacionDeBoleta(tienda) {
+  const u = await ubicacionAdelantada();
+  if (!u) return null;
+  let lugar = lugarEn(estado.lugares, u);
+  if (!lugar && tienda?.trim()) {
+    try { lugar = await crearLugar({ nombre: nombreBonito(tienda), icono: '🛒', lat: u.lat, lng: u.lng }); } catch { lugar = null; }
+  }
+  return { lat: u.lat, lng: u.lng, lugar_id: lugar ? lugar.id : '' };
+}
 
 const UNIDADES = [['u', 'Unidades'], ['kg', 'Kilos'], ['l', 'Litros']];
 
@@ -229,7 +243,9 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       aviso('Boleta actualizada', { accion: 'Deshacer', ms: 8000, alAccion: () => deshacerEdicionBoleta(deshacer) });
       return;
     }
-    const { gastos } = await guardarBoleta({ ...b, qr_ok: qrCuadra() });
+    // Solo si la boleta es de hoy: una boleta vieja se escanea en otro sitio (ej. en casa)
+    const ubicacion = b.fecha === hoyISO() ? await ubicacionDeBoleta(b.tienda) : null;
+    const { gastos } = await guardarBoleta({ ...b, qr_ok: qrCuadra(), ubicacion });
     guardada = true;
     const total = gastos.reduce((s, g) => s + g.monto_cent, 0);
     estado.mes = b.fecha.slice(0, 7);

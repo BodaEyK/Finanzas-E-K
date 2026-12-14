@@ -1,0 +1,182 @@
+/* ============================================================
+   Campo "Lugar" del formulario de gastos.
+   · Gasto nuevo: toma dónde estás y reconoce el lugar guardado más
+     cercano ("📍 Plaza Vea · Estás aquí · Av. …").
+   · Cambiar: lugares guardados cerca, ponerle nombre, elegir en el
+     mapa o dejarlo sin lugar. Todo dentro del mismo formulario.
+   ============================================================ */
+
+import { estado } from '../estado.js';
+import { lugarEn, lugaresCercanos, distancia, tieneUbicacion, EMOJI_CATEGORIA } from '../lugares.js';
+import { crearLugar } from '../lugar-acciones.js';
+import { ubicacionActual, buscarDireccion } from '../ubicacion.js';
+import { crearMapa, CENTRO_INICIAL } from '../mapa-base.js';
+import { esc } from '../formato.js';
+
+const metros = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+
+/**
+ * caja: elemento donde se dibuja. existente: movimiento que se edita (o null).
+ * Devuelve { valor(categoria) → Promise<undefined|null|{lat,lng,lugar_id}>, mostrar(bool) }.
+ * undefined = no se tocó (se conserva lo que tenía).
+ */
+export function montarCampoLugar(caja, { existente = null, abierto = false } = {}) {
+  const u = {
+    modo: 'buscando',        // buscando | listo | sin
+    punto: null,             // { lat, lng }
+    lugar: null,             // lugar guardado elegido
+    nombre: '',              // nombre para un lugar nuevo (sugerido por el mapa o escrito)
+    direccion: '',
+    aqui: !existente,        // el punto es "donde estás ahora"
+    tocado: !existente,
+    panel: abierto,
+    elegirMapa: false,
+    error: '',
+  };
+  let miniMapa = null;
+
+  if (existente && tieneUbicacion(existente)) {
+    u.modo = 'listo';
+    u.punto = { lat: existente.lat, lng: existente.lng };
+    u.lugar = estado.lugares.find(l => l.id === existente.lugar_id) || null;
+    u.direccion = u.lugar?.direccion || '';
+    if (!u.lugar) buscarDireccion(u.punto.lat, u.punto.lng).then(d => { u.direccion = d.direccion; u.nombre = d.nombre; pintar(); });
+  } else if (existente) {
+    u.modo = 'sin';
+  } else {
+    usarMiUbicacion();
+  }
+
+  async function usarMiUbicacion() {
+    u.modo = 'buscando'; u.error = ''; u.tocado = true; pintar();
+    try {
+      const p = await ubicacionActual({ timeout: 10000, maximumAge: 30000 });
+      ponerPunto({ lat: p.lat, lng: p.lng }, true);
+    } catch (e) {
+      u.modo = 'sin';
+      u.error = e.message === 'sin-permiso'
+        ? 'La app no tiene permiso para saber dónde estás.'
+        : 'No se pudo saber dónde estás.';
+      pintar();
+    }
+  }
+
+  function ponerPunto(punto, aqui) {
+    u.punto = punto; u.aqui = aqui; u.modo = 'listo'; u.tocado = true;
+    u.lugar = lugarEn(estado.lugares, punto);
+    u.nombre = ''; u.direccion = u.lugar?.direccion || '';
+    pintar();
+    if (!u.lugar) buscarDireccion(punto.lat, punto.lng).then(d => {
+      if (u.punto !== punto) return;
+      u.direccion = d.direccion; if (!u.nombre) u.nombre = d.nombre; pintar();
+    });
+  }
+
+  function pintar() {
+    if (u.modo === 'buscando') {
+      caja.innerHTML = `<div class="lc-caja"><span class="lc-pin" aria-hidden="true">📍</span><div class="lc-medio"><div class="lc-tit">Buscando dónde estás…</div></div></div>`;
+      return;
+    }
+    if (u.modo === 'sin') {
+      caja.innerHTML = `
+        <div class="lc-caja sin"><span class="lc-pin" aria-hidden="true">📍</span>
+          <div class="lc-medio"><div class="lc-tit">Sin lugar</div><div class="lc-sub">${esc(u.error || 'No aparecerá en el mapa de gastos.')}</div></div>
+          ${existente
+            ? `<button type="button" class="lc-btn" data-lc="panel" aria-expanded="${u.panel}">Poner lugar</button>`
+            : `<button type="button" class="lc-btn" data-lc="aqui">Usar mi ubicación</button>`}
+        </div>
+        ${existente ? '' : `<div class="lc-chips"><button type="button" class="lc-chip" data-lc="panel">Elegir lugar</button></div>`}
+        ${u.panel ? htmlPanel() : ''}`;
+      montarMiniMapa();
+      return;
+    }
+    const otros = u.punto ? lugaresCercanos(estado.lugares, u.punto).filter(x => x.lugar.id !== u.lugar?.id) : [];
+    const titulo = u.lugar ? u.lugar.nombre : (u.nombre || 'Lugar nuevo');
+    const donde = u.aqui ? 'Estás aquí' : 'Guardado aquí';
+    caja.innerHTML = `
+      <div class="lc-caja"><span class="lc-pin" aria-hidden="true">📍</span>
+        <div class="lc-medio"><div class="lc-tit">${esc(titulo)}</div><div class="lc-sub">${donde}${u.direccion ? ' · ' + esc(u.direccion) : ''}</div></div>
+        <button type="button" class="lc-btn" data-lc="panel" aria-expanded="${u.panel}">Cambiar</button>
+      </div>
+      <div class="lc-chips">
+        ${otros[0] ? `<button type="button" class="lc-chip" data-lugar="${esc(otros[0].lugar.id)}">Otro lugar cercano: ${esc(otros[0].lugar.nombre)}</button>` : ''}
+        <button type="button" class="lc-chip" data-lc="sin">Sin lugar</button>
+      </div>
+      ${u.panel ? htmlPanel() : ''}`;
+    montarMiniMapa();
+  }
+
+  function htmlPanel() {
+    const ref = u.punto;
+    const lista = ref
+      ? lugaresCercanos(estado.lugares, ref, 5000).slice(0, 6)
+      : [...estado.lugares].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).slice(0, 6).map(l => ({ lugar: l, m: null }));
+    return `
+      <div class="lc-panel">
+        ${lista.length ? `<div class="lc-etq">Tus lugares${ref ? ' cerca' : ''}</div>
+        <div class="lc-lista">${lista.map(x => `
+          <button type="button" class="lc-fila" data-lugar="${esc(x.lugar.id)}" aria-pressed="${x.lugar.id === u.lugar?.id}">
+            <span class="emo" aria-hidden="true">${esc(x.lugar.icono || '📍')}</span>
+            <span class="nom">${esc(x.lugar.nombre)}</span>
+            ${x.m !== null ? `<span class="dist">${metros(x.m)}</span>` : ''}
+          </button>`).join('')}</div>` : ''}
+        ${u.modo === 'listo' && !u.lugar ? `
+          <label class="lc-etq" for="lcNombre">Nombre de este lugar <span class="ayuda">(para que la app lo reconozca)</span></label>
+          <input id="lcNombre" class="entrada" maxlength="60" placeholder="Ej: Plaza Vea, Mercado Central" value="${esc(u.nombre)}" />` : ''}
+        <button type="button" class="lc-chip ancho" data-lc="mapa" aria-expanded="${u.elegirMapa}">🗺️ Elegir en el mapa</button>
+        ${u.elegirMapa ? `<div class="lc-mapa"><div id="lcMapa" class="lc-mapa-div"></div><span class="lc-mira" aria-hidden="true">📍</span></div>
+          <button type="button" class="btn btn-secundario btn-bloque" data-lc="usarmapa">Usar este punto</button>` : ''}
+      </div>`;
+  }
+
+  async function montarMiniMapa() {
+    const div = caja.querySelector('#lcMapa');
+    if (!div) { miniMapa = null; return; }
+    const centro = u.punto || CENTRO_INICIAL;
+    const { mapa } = await crearMapa(div, { centro, zoom: u.punto ? 17 : 12 });
+    miniMapa = mapa;
+  }
+
+  caja.addEventListener('input', e => { if (e.target.id === 'lcNombre') u.nombre = e.target.value; });
+  caja.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.lugar) {
+      const l = estado.lugares.find(x => x.id === b.dataset.lugar);
+      if (!l) return;
+      u.lugar = l; u.punto = { lat: l.lat, lng: l.lng }; u.aqui = false; u.direccion = l.direccion;
+      u.modo = 'listo'; u.tocado = true; u.panel = false; u.elegirMapa = false;
+      pintar(); return;
+    }
+    const accion = b.dataset.lc;
+    if (accion === 'panel') { u.panel = !u.panel; pintar(); }
+    else if (accion === 'sin') { u.modo = 'sin'; u.punto = null; u.lugar = null; u.error = ''; u.tocado = true; u.panel = false; pintar(); }
+    else if (accion === 'aqui') usarMiUbicacion();
+    else if (accion === 'mapa') { u.elegirMapa = !u.elegirMapa; pintar(); }
+    else if (accion === 'usarmapa' && miniMapa) {
+      const c = miniMapa.getCenter();
+      u.panel = false; u.elegirMapa = false;
+      ponerPunto({ lat: Math.round(c.lat * 1e6) / 1e6, lng: Math.round(c.lng * 1e6) / 1e6 }, false);
+    }
+  });
+
+  pintar();
+
+  return {
+    mostrar(si) { caja.hidden = !si; },
+    /** Lo que se guarda con el gasto (crea el lugar nuevo si tiene nombre). */
+    async valor(categoria) {
+      if (caja.hidden) return null;
+      if (!u.tocado) return undefined;
+      if (u.modo !== 'listo' || !u.punto) return null;
+      let lugar = u.lugar;
+      const nombre = u.nombre.trim();
+      if (!lugar && nombre) {
+        lugar = await crearLugar({ nombre, icono: EMOJI_CATEGORIA[categoria] || '📍', lat: u.punto.lat, lng: u.punto.lng, direccion: u.direccion });
+      }
+      // Un lugar elegido de la lista guarda su punto; "Estás aquí" guarda donde estás
+      const punto = lugar && !u.aqui ? { lat: lugar.lat, lng: lugar.lng } : u.punto;
+      return { lat: punto.lat, lng: punto.lng, lugar_id: lugar && distancia(punto, lugar) <= 400 ? lugar.id : '' };
+    },
+  };
+}

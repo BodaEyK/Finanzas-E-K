@@ -13,11 +13,13 @@ import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 import { abrirEscaner } from './escanear.js';
 import { abrirBoleta } from './boleta.js';
+import { montarCampoLugar } from './lugar-campo.js';
 
 const CHIPS_VISIBLES = 6;
 
-/** existente: movimiento a editar. previo: datos para precargar uno nuevo (ej. desde el QR de una boleta). */
-export function abrirRegistro(existente = null, previo = null) {
+/** existente: movimiento a editar. previo: datos para precargar uno nuevo (ej. desde el QR de una boleta).
+    opciones.lugarAbierto: abre directo la elección de lugar (desde "Ponerles lugar"). */
+export function abrirRegistro(existente = null, previo = null, opciones = {}) {
   const editando = !!existente;
   const base = existente || previo;
   const f = {
@@ -74,6 +76,11 @@ export function abrirRegistro(existente = null, previo = null) {
           <div id="eMonto" class="error-campo" aria-live="polite"></div>
         </div>
 
+        <div class="campo" id="rLugarCampo">
+          <span class="etiqueta">Lugar</span>
+          <div id="rLugar"></div>
+        </div>
+
         <fieldset class="campo" style="border:0;padding:0;margin:0">
           <legend class="etiqueta" style="margin-bottom:8px">Categoría</legend>
           <div id="rCats" class="chips" role="radiogroup" aria-describedby="eCat"></div>
@@ -113,11 +120,11 @@ export function abrirRegistro(existente = null, previo = null) {
       ${editando
         ? `<button type="button" class="btn btn-peligro btn-bloque" id="rBorrar">${icono.basura(18)}Eliminar movimiento</button>`
         : '<p class="ayuda">Se guarda en el teléfono al instante y se sincroniza solo.</p>'}`,
-    alMontar: hoja => montar(hoja, f, existente, sugerencias),
+    alMontar: hoja => montar(hoja, f, existente, sugerencias, opciones),
   });
 }
 
-function montar(hoja, f, existente, sugerencias) {
+function montar(hoja, f, existente, sugerencias, opciones = {}) {
   const $ = sel => hoja.querySelector(sel);
   $('#rEscanear')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirEscaner, 300); });
   $('#rVerBoleta')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(() => abrirBoleta(existente.boleta_id), 300); });
@@ -125,9 +132,14 @@ function montar(hoja, f, existente, sugerencias) {
   const inDesc = $('#rDesc'), inMonto = $('#rMonto'), inFecha = $('#rFecha');
   const cajaSug = $('#rSug'), cajaCats = $('#rCats');
 
+  /* --- Lugar (solo gastos) --- */
+  const campoLugar = montarCampoLugar($('#rLugar'), { existente, abierto: !!opciones.lugarAbierto });
+
   /* --- Tipo --- */
   const pintarTipo = () => {
     hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.valor === f.tipo)));
+    $('#rLugarCampo').hidden = f.tipo !== 'Gasto';
+    campoLugar.mostrar(f.tipo === 'Gasto');
   };
   hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.addEventListener('click', () => {
     if (f.tipo === b.dataset.valor) return;
@@ -295,7 +307,9 @@ function montar(hoja, f, existente, sugerencias) {
     const btn = $('#rGuardar');
     btn.disabled = true;
     try {
+      const ubicacion = f.tipo === 'Gasto' ? await campoLugar.valor(f.categoria) : null;
       const fila = await guardarTransaccion({
+        ubicacion,
         id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha,
         evento: $('#rEventoCampo').hidden ? '' : $('#rEvento').value,
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,

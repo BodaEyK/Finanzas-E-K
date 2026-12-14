@@ -44,7 +44,7 @@ export async function leerCambios(url, env, json) {
 
 /* Qué se lee de cada tabla (sin el filtro de rev, que se agrega arriba) */
 const SELECTS = [
-  `SELECT 'transacciones' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria, 'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento, 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev, 'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad, 'negocio_id', negocio_id, 'medio', medio) AS fila FROM transacciones WHERE 1`,
+  `SELECT 'transacciones' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria, 'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento, 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev, 'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad, 'negocio_id', negocio_id, 'medio', medio, 'lat', lat, 'lng', lng, 'lugar_id', lugar_id) AS fila FROM transacciones WHERE 1`,
   `SELECT 'presupuestos' AS tabla, rev, json_object( 'id', id, 'mes', mes, 'categoria', categoria, 'monto_cent', monto_cent, 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM presupuestos WHERE 1`,
   `SELECT 'boletas' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'tienda', tienda, 'ruc', ruc, 'comprobante', comprobante, 'total_cent', total_cent, 'qr_ok', qr_ok, 'items', json(items), 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM boletas WHERE 1`,
   `SELECT 'productos' AS tabla, rev, json_object( 'id', id, 'nombre', nombre, 'categoria', categoria, 'alias', json(alias), 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM productos WHERE 1`,
@@ -90,8 +90,9 @@ function sqlTransaccion(env, f, email, ahora) {
   return env.DB.prepare(
     `INSERT INTO transacciones (id, fecha, descripcion, categoria, tipo, monto_cent, notas, evento,
                                 borrado, creado_por, creado_en, actualizado_en, modificado_por, rev, boleta_id,
-                                producto_id, cantidad, negocio_id, medio)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13, COALESCE(?14, ''), COALESCE(?15, 0), COALESCE(?16, ''), COALESCE(?17, ''))
+                                producto_id, cantidad, negocio_id, medio, lat, lng, lugar_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13, COALESCE(?14, ''), COALESCE(?15, 0), COALESCE(?16, ''), COALESCE(?17, ''),
+             ${coordSql(18, null)}, ${coordSql(19, null)}, COALESCE(?20, ''))
      ON CONFLICT(id) DO UPDATE SET
        fecha = excluded.fecha, descripcion = excluded.descripcion, categoria = excluded.categoria,
        tipo = excluded.tipo, monto_cent = excluded.monto_cent, notas = excluded.notas,
@@ -99,10 +100,18 @@ function sqlTransaccion(env, f, email, ahora) {
        -- Un teléfono con la versión anterior no envía estos campos: se conservan
        producto_id = COALESCE(?14, transacciones.producto_id), cantidad = COALESCE(?15, transacciones.cantidad),
        negocio_id = COALESCE(?16, transacciones.negocio_id), medio = COALESCE(?17, transacciones.medio),
+       lat = ${coordSql(18, 'transacciones.lat')}, lng = ${coordSql(19, 'transacciones.lng')},
+       lugar_id = COALESCE(?20, transacciones.lugar_id),
        actualizado_en = excluded.actualizado_en, modificado_por = excluded.modificado_por,
        rev = excluded.rev`
   ).bind(f.id, f.fecha, f.descripcion, f.categoria, f.tipo, f.monto_cent, f.notas, f.evento,
-         f.borrado, email, ahora, f.actualizado_en, f.boleta_id, f.producto_id, f.cantidad, f.negocio_id, f.medio);
+         f.borrado, email, ahora, f.actualizado_en, f.boleta_id, f.producto_id, f.cantidad, f.negocio_id, f.medio,
+         f.lat, f.lng, f.lugar_id);
+}
+
+/* lat/lng: null = no vino (versión anterior) → se conserva; '' = quitar el lugar; número = poner */
+function coordSql(n, previo) {
+  return `CASE WHEN ?${n} IS NULL THEN ${previo ?? 'NULL'} WHEN ?${n} = '' THEN NULL ELSE ?${n} END`;
 }
 
 function sqlBoleta(env, f, email, ahora) {
@@ -150,6 +159,12 @@ const texto = (v, max, obligatorio) => {
   if (obligatorio && !t) return null;
   return t.length <= max ? t : null;
 };
+/* null/undefined = no vino · '' = quitar · número dentro del rango = poner · false = inválido */
+const coordOk = (v, max) => {
+  if (v === undefined || v === null) return null;
+  if (v === '') return '';
+  return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max ? Math.round(v * 1e6) / 1e6 : false;
+};
 const borradoOk = v => v === 0 || v === 1 || v === true || v === false;
 const fechaIsoOk = v => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
 
@@ -186,11 +201,16 @@ function limpiarTransaccion(f) {
   // medio: por dónde entró o salió la plata de la caja de un negocio (null = conservar)
   const medio = f.medio === undefined || f.medio === null ? null : f.medio;
   if (medio !== null && !['', 'efectivo', 'yape'].includes(medio)) return { error: 'medio inválido' };
+  // Dónde se hizo el gasto (ver coordSql). lugar_id: null = conservar, '' = ninguno
+  const lat = coordOk(f.lat, 90), lng = coordOk(f.lng, 180);
+  if (lat === false || lng === false || (lat === '') !== (lng === '') || (lat === null) !== (lng === null)) return { error: 'ubicación inválida' };
+  const lugar_id = f.lugar_id === undefined || f.lugar_id === null ? null : f.lugar_id;
+  if (lugar_id !== null && lugar_id !== '' && (typeof lugar_id !== 'string' || !ID_RE.test(lugar_id))) return { error: 'lugar_id inválido' };
   return { fila: {
     id: f.id, fecha: f.fecha, descripcion, categoria: f.categoria, tipo: f.tipo,
     monto_cent: f.monto_cent, notas, evento, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
     boleta_id, producto_id: f.tipo === 'Gasto' ? producto_id : '', cantidad: f.tipo === 'Gasto' ? cantidad : 0,
-    negocio_id, medio,
+    negocio_id, medio, lat, lng, lugar_id,
   } };
 }
 
