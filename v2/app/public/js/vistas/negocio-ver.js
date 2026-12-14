@@ -103,6 +103,7 @@ function pintarResumen(cont, negocio) {
         <a href="${rutaNegocio(negocioId, 'caja')}"><span class="ico" style="background:var(--ok-bg);color:var(--ingreso)">${dibujo('monedas', 20)}</span>Caja</a>
         <a href="${rutaNegocio(negocioId, 'catalogo')}"><span class="ico">${icono.bolsa(20)}</span>Catálogo</a>
         <a href="${rutaNegocio(negocioId, 'compras')}"><span class="ico" style="background:var(--surface-2);color:var(--balance)">${icono.recibo(20)}</span>Compras</a>
+        <a href="${rutaNegocio(negocioId, 'reportes')}"><span class="ico" style="background:var(--ok-bg);color:var(--ingreso)">${icono.tendenciaSube(20)}</span>Reportes</a>
       </nav>
       ${negocio.usa_stock && r.stockBajo.length ? `
         <section class="card stock-bajo">

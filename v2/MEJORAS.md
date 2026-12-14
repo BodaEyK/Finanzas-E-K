@@ -15,7 +15,7 @@ Regla: antes de programar cada punto se muestra una maqueta y se espera el visto
 ## Prioridad media — más útil en el día a día
 
 - [x] **5. Cobrar por WhatsApp.** Botón en cada fiado que abre WhatsApp con el mensaje listo.
-- [ ] **6. Reportes.** Ventas por semana, productos más rentables, mejores días y horas.
+- [x] **6. Reportes.** Ventas por semana, productos más rentables, mejores días y horas.
 - [ ] **7. Quién anotó cada venta.** Mostrar el autor (ya se guarda).
 - [ ] **8. Sugerencia de reposición.** "Compra N paquetes" según lo que se vende por semana.
 
