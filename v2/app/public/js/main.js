@@ -18,6 +18,7 @@ import { vistaProductos } from './vistas/productos.js';
 import { vistaNegocios, negocioAbierto } from './vistas/negocios.js';
 import { abrirVenta } from './vistas/venta.js';
 import { exportarMes, exportarHistorial } from './exportar.js';
+import { abrirExcelNegocio } from './vistas/negocio-excel.js';
 import { abrirRegistro } from './vistas/registro.js';
 
 // `mas`: en el celular no van en la barra de abajo sino en el menú "Más"
@@ -215,6 +216,7 @@ function abrirCuenta() {
           <button type="button" class="btn btn-secundario" id="cXlsTodo">${icono.descarga(18)}Todo</button>
         </div>
         <p class="ayuda" style="margin-top:8px">Movimientos, presupuesto, resumen por mes y productos.</p>
+        ${estado.negocios.filter(n => !n.archivado).map(n => `<button type="button" class="btn btn-texto btn-excel" data-xls-negocio="${esc(n.id)}">${icono.descarga(18)}${esc(n.nombre)}</button>`).join('')}
       </div>
       <p id="cMsg" class="ayuda" aria-live="polite"></p>`,
     pie: `
@@ -228,6 +230,10 @@ function abrirCuenta() {
       hoja.querySelector('#cClave').addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirCambioClave, 300); });
       hoja.querySelector('#cXlsMes').addEventListener('click', () => exportarMes());
       hoja.querySelector('#cXlsTodo').addEventListener('click', () => exportarHistorial());
+      hoja.querySelectorAll('[data-xls-negocio]').forEach(b => b.addEventListener('click', () => {
+        const n = estado.negocios.find(x => x.id === b.dataset.xlsNegocio);
+        if (n) { cerrarHojaYVolver(); setTimeout(() => abrirExcelNegocio(n), 300); }
+      }));
       hoja.querySelector('#cSync').addEventListener('click', async () => {
         await sincronizar();
         hoja.querySelector('#cMsg').textContent = estado.sync.modo === 'ok' ? 'Todo está al día.' : 'No se pudo sincronizar. Revisa tu conexión.';

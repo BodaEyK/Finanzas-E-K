@@ -9,6 +9,7 @@ import { icono, dibujo } from '../iconos.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 import { rutaNegocio, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado } from './negocio-comun.js';
 import { htmlCasa, htmlListaCasa, abrirPasarCasa } from './negocio-casa.js';
+import { abrirExcelNegocio } from './negocio-excel.js';
 
 const MEDIO = { yape: 'Yape/Plin', efectivo: 'Efectivo' };
 const FILTROS_PAGO = [['', 'Todas'], ['fiado', 'Fiado'], ['yape', 'Yape/Plin'], ['efectivo', 'Efectivo'], ['saldo', 'Con saldo']];
@@ -95,11 +96,13 @@ function pintarResumen(cont, negocio) {
           <div class="chips">${r.stockBajo.map(f => `<span class="chip estatico">${esc(f.producto.nombre)} <strong>${f.stock}</strong></span>`).join('')}</div>
         </section>` : ''}
       ${htmlCasa(negocio, mes)}
-      ${htmlListaCasa(negocio, mes)}`;
+      ${htmlListaCasa(negocio, mes)}
+      <button type="button" class="btn btn-texto btn-excel" id="nExcel">${icono.descarga(18)}Descargar en Excel</button>`;
 
   const a = cont.querySelector('#nvA');
   a.querySelector('#nVender').addEventListener('click', () => abrirVenta(negocioId));
   a.querySelector('#nCasa').addEventListener('click', () => abrirPasarCasa(negocio));
+  a.querySelector('#nExcel').addEventListener('click', () => abrirExcelNegocio(negocio));
   a.querySelectorAll('[data-casa]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.casa);
     if (t) abrirPasarCasa(negocio, t);

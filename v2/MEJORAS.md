@@ -9,6 +9,8 @@ Regla: antes de programar cada punto se muestra una maqueta y se espera el visto
 - [x] **2. Caja del negocio.** Cuánta plata debería haber en efectivo y en Yape, y cierre del día para comparar con lo que hay de verdad.
 - [x] **3. Plata de la casa al negocio.** Registrar lo que la casa pone para comprar mercadería, para saber si el negocio ya recuperó lo invertido. (Incluye préstamos y la categoría Negocio conectada a las compras.)
 - [ ] **4. Respaldos probados.** Ensayar la restauración del respaldo semanal y agregar los negocios a la exportación a Excel.
+  - [x] Negocios en Excel (resumen y 8 hojas de detalle).
+  - [ ] Ensayar la restauración del respaldo semanal.
 
 ## Prioridad media — más útil en el día a día
 

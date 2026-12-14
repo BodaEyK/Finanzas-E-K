@@ -920,3 +920,9 @@ a.btn { text-decoration: none; }
 .nota-medio { margin: 0 2px 8px; padding: 10px 12px; border-radius: 12px; background: var(--ahorro-bg, var(--surface-2)); color: var(--ahorro); font-size: 13px; line-height: 1.45; }
 .pago-con { gap: 6px; } .pago-con .chip { padding: 0 10px; }
 .pago-con > span:first-child { flex-basis: 100%; }
+.hojas-excel { margin-top: 12px; padding: 4px 14px; }
+.hojas-excel .fila { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.35; }
+.hojas-excel .fila:last-child { border-bottom: 0; }
+.hojas-excel strong { flex: none; width: 78px; }
+.hojas-excel span { color: var(--text-2); }
+.btn-excel { align-self: center; gap: 6px; }
