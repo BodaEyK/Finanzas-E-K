@@ -915,3 +915,8 @@ a.btn { text-decoration: none; }
 #mDetallePago { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .accesos a { padding-left: 2px; padding-right: 2px; }
 .hoja #sTipo button { font-size: 13px; }
+.con-otro { margin: 8px 0 0; }
+.con-otro .monto-grande { height: 52px; }
+.nota-medio { margin: 0 2px 8px; padding: 10px 12px; border-radius: 12px; background: var(--ahorro-bg, var(--surface-2)); color: var(--ahorro); font-size: 13px; line-height: 1.45; }
+.pago-con { gap: 6px; } .pago-con .chip { padding: 0 10px; }
+.pago-con > span:first-child { flex-basis: 100%; }

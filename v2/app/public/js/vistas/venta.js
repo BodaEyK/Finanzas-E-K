@@ -6,12 +6,17 @@
    junto con la venta. */
 
 import { datosNegocio, stockPorProducto, saldosClientes, cobroDeVenta, clientesRecientes, productosPorVenta, iconoSnack } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, aCentimos, normalizar } from '../formato.js';
+import { soles, esc, hoyISO, tituloDia, aCentimos, centimosATexto, normalizar } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 
 const BILLETES = [100, 200, 500, 1000, 2000, 5000, 10000];
+/** Montos rápidos de "Pagó con": el siguiente sol entero (ej. S/ 3 para 2.70) y los billetes mayores. */
+const rapidos = tot => {
+  const entero = Math.ceil(tot / 100) * 100;
+  return [...new Set([...(entero > tot ? [entero] : []), ...BILLETES.filter(b => b > tot)])].slice(0, 3);
+};
 const PAGOS = { yape: 'Yape/Plin', efectivo: 'Efectivo', fiado: 'Fiado', saldo: 'Su saldo' };
 const idVuelto = ventaId => `${ventaId}-vuelto`;
 
@@ -28,14 +33,17 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     fecha: previa?.fecha || hoyISO(),
     cliente: previa?.cliente_id || opciones.cliente || '',
     cant: new Map((previa?.items || []).map(it => [it.producto_id, it.cantidad])),
-    pago: 'yape', con: 0, debo: false, resto: 'yape',
+    pago: 'yape', con: 0, otro: false, debo: false, resto: 'yape',
     buscar: '', buscarCli: '', nuevoCliente: false, nuevoProducto: false, cambiarFecha: false,
   };
   if (previa) {
     if (previa.saldo_cent > 0) { f.pago = 'saldo'; f.resto = previa.fiado_cent ? 'fiado' : (previa.medio || 'yape'); }
     else if (previa.fiado_cent > 0) f.pago = 'fiado';
     else f.pago = previa.medio || 'yape';
-    if (ajustePrevio) { f.con = previa.pagado_cent + ajustePrevio.monto_cent; f.debo = true; }
+    if (ajustePrevio) {
+      f.con = previa.pagado_cent + ajustePrevio.monto_cent; f.debo = true;
+      f.otro = !rapidos(previa.total_cent).includes(f.con);
+    }
   }
 
   // Datos del negocio (se recalculan al agregar clientes o productos)
@@ -130,6 +138,23 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         </div>` : ''}`;
   }
 
+  /** El vuelto (y si se le debe), según con cuánto pagó en efectivo. */
+  function htmlVuelto(r = cobro()) {
+    const tot = total();
+    if (f.otro && f.con && f.con < tot) return `<p class="nota-venta c-gasto">Es menos que el total: faltan ${soles(tot - f.con)}. Si quedó debiendo, usa Fiado.</p>`;
+    if (!r.vuelto) return '';
+    return `
+      <div class="caja-vuelto">
+        <strong>Vuelto: ${soles(r.vuelto)}</strong>
+        <div class="segmento" role="radiogroup" aria-label="Vuelto">
+          <button type="button" role="radio" data-debo="0" aria-checked="${!r.vueltoDebido}">Se lo di</button>
+          <button type="button" role="radio" data-debo="1" aria-checked="${!!r.vueltoDebido}" ${f.cliente ? '' : 'aria-disabled="true"'}>Le debo el vuelto</button>
+        </div>
+        ${r.vueltoDebido ? `<p class="nota-venta c-ingreso">Quedan ${soles(r.vueltoDebido)} a favor de ${esc(nombreCliente(f.cliente))}.</p>`
+          : !f.cliente ? '<p class="nota-venta">Para deberle el vuelto, elige el cliente.</p>' : ''}
+      </div>`;
+  }
+
   function htmlPago() {
     const tot = total();
     const fav = favor();
@@ -144,22 +169,16 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         ? `<p class="nota-venta c-ahorro">Se suma a lo que debe ${esc(nombreCliente(f.cliente))}.</p>`
         : '<p class="nota-venta c-gasto">Elige el cliente para anotar el fiado.</p>';
     } else if (f.pago === 'efectivo' && tot > 0) {
-      const billetes = BILLETES.filter(b => b > tot).slice(0, 3);
+      const montos = rapidos(tot);
       extra = `
-        <div class="pago-con"><span>Pagó con</span>
-          <button type="button" class="chip" role="radio" data-con="0" aria-checked="${!f.con || f.con <= tot}">Exacto</button>
-          ${billetes.map(b => `<button type="button" class="chip" role="radio" data-con="${b}" aria-checked="${f.con === b}">${soles(b).replace('.00', '')}</button>`).join('')}
+        <div class="pago-con" role="radiogroup" aria-label="Pagó con"><span>Pagó con</span>
+          <button type="button" class="chip" role="radio" data-con="0" aria-checked="${!f.otro && (!f.con || f.con <= tot)}">Exacto</button>
+          ${montos.map(b => `<button type="button" class="chip" role="radio" data-con="${b}" aria-checked="${!f.otro && f.con === b}">${soles(b).replace('.00', '')}</button>`).join('')}
+          <button type="button" class="chip" role="radio" data-otro="1" aria-checked="${f.otro}">Otro</button>
         </div>
-        ${r.vuelto ? `
-          <div class="caja-vuelto">
-            <strong>Vuelto: ${soles(r.vuelto)}</strong>
-            <div class="segmento" role="radiogroup" aria-label="Vuelto">
-              <button type="button" role="radio" data-debo="0" aria-checked="${!r.vueltoDebido}">Se lo di</button>
-              <button type="button" role="radio" data-debo="1" aria-checked="${!!r.vueltoDebido}" ${f.cliente ? '' : 'aria-disabled="true"'}>Le debo el vuelto</button>
-            </div>
-            ${r.vueltoDebido ? `<p class="nota-venta c-ingreso">Quedan ${soles(r.vueltoDebido)} a favor de ${esc(nombreCliente(f.cliente))}.</p>`
-              : !f.cliente ? '<p class="nota-venta">Para deberle el vuelto, elige el cliente.</p>' : ''}
-          </div>` : ''}`;
+        ${f.otro ? `<div class="campo con-otro"><label for="vConOtro">¿Con cuánto pagó?</label>
+          <div class="monto-grande"><span>S/</span><input id="vConOtro" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${f.con ? centimosATexto(f.con) : ''}" /></div></div>` : ''}
+        <div id="vVuelto">${htmlVuelto(r)}</div>`;
     } else if (f.pago === 'saldo') {
       const falta = tot - r.saldo_cent;
       const restos = ['yape', 'efectivo'].concat(negocio.permite_fiado ? ['fiado'] : []);
@@ -252,7 +271,12 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
           if (b.dataset.pago === 'fiado' && !f.cliente) { $('#vErr').textContent = 'Para fiar, primero elige el cliente.'; return; }
           f.pago = b.dataset.pago; pintar('pago'); return;
         }
-        if (b.dataset.con !== undefined) { f.con = Number(b.dataset.con); pintar('pago'); return; }
+        if (b.dataset.con !== undefined) { f.con = Number(b.dataset.con); f.otro = false; pintar('pago'); return; }
+        if (b.dataset.otro) {
+          f.otro = true; f.con = f.con > total() ? f.con : 0; pintar('pago');
+          setTimeout(() => $('#vConOtro')?.focus(), 30);
+          return;
+        }
         if (b.dataset.debo !== undefined) {
           if (b.dataset.debo === '1' && !f.cliente) { $('#vErr').textContent = 'Para deberle el vuelto, elige el cliente.'; return; }
           f.debo = b.dataset.debo === '1'; pintar('pago'); return;
@@ -265,6 +289,8 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
       hoja.addEventListener('input', e => {
         // El buscador de clientes está fuera de lo que se repinta: no pierde el foco
         if (e.target.id === 'vBuscarCli') { f.buscarCli = e.target.value; pintar('clientes'); return; }
+        // "Otro" monto: solo se repinta el vuelto, así el campo no pierde el foco
+        if (e.target.id === 'vConOtro') { f.con = aCentimos(e.target.value || '') || 0; $('#vVuelto').innerHTML = htmlVuelto(); return; }
         if (e.target.id === 'vBuscar') {
           f.buscar = e.target.value;
           const pos = e.target.selectionStart;
@@ -320,6 +346,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     const tot = total();
     if (!tot) return;
     if ((f.pago === 'fiado' || (f.pago === 'saldo' && f.resto === 'fiado')) && !f.cliente) { $('#vErr').textContent = 'Para fiar, primero elige el cliente.'; return; }
+    if (f.pago === 'efectivo' && f.otro && f.con && f.con < tot) { $('#vErr').textContent = `Pagó menos del total: faltan ${soles(tot - f.con)}. Si quedó debiendo, usa Fiado.`; return; }
     const r = cobro();
     const items = [...f.cant].filter(([, c]) => c > 0).map(([pid, cantidad]) => ({
       producto_id: pid,

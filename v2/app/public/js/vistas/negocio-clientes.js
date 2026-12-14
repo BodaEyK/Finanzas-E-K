@@ -353,7 +353,7 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
         <p class="ayuda" id="aAyuda" style="margin:8px 2px 4px"></p>
         <div class="campo"><label for="aMonto">Monto</label>
           <div class="monto-grande"><span>S/</span><input id="aMonto" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${f.monto ? centimosATexto(f.monto) : ''}" /></div></div>
-        <div class="campo"><span class="etiqueta" id="aMedioEt">Cómo</span>
+        <div class="campo"><span class="etiqueta" id="aMedioEt">¿Cómo pagó?</span>
           <div class="segmento" role="radiogroup" aria-labelledby="aMedioEt">
             ${Object.entries(MEDIOS).map(([v, n]) => `<button type="button" role="radio" data-medio="${v}" aria-checked="${f.medio === v}">${n}</button>`).join('')}
           </div></div>
@@ -363,6 +363,7 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
           <div class="campo"><label for="aNotas">Nota (opcional)</label>
             <input id="aNotas" class="entrada" maxlength="200" autocomplete="off" value="${esc(f.notas)}" placeholder="Ej: a cuenta del chifle" /></div>
         </div>
+        <p class="nota-medio" id="aNotaMedio" hidden>El vuelto no se decide aquí: cuando se lo des, anota <strong>“Le devolví”</strong> (o toca “Ya le di”) y eliges si fue en efectivo o Yape.</p>
         <p class="efecto-ajuste" id="aEfecto" aria-live="polite"></p>
         <p id="aErr" class="msg-error" role="alert"></p>
       </form>`,
@@ -374,6 +375,9 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
       const montoActual = () => aCentimos($('#aMonto').value || '') || 0;
       const pintar = () => {
         $('#aAyuda').textContent = TIPOS_AJUSTE[f.tipo].ayuda;
+        // Qué significa el medio en cada tipo: por dónde entró o salió esa plata
+        $('#aMedioEt').textContent = { abono: '¿Cómo pagó?', le_debo: '¿Cómo te dio la plata de más?', le_devolvi: '¿Cómo se lo diste?' }[f.tipo];
+        $('#aNotaMedio').hidden = f.tipo !== 'le_debo';
         $('#aAhora').textContent = cli ? `${nombreCli()} ${describirSaldo(saldoDe(), soles)}.` : '';
         const despues = saldoDe() + efectoAjuste(f.tipo, montoActual());
         $('#aEfecto').textContent = cli && montoActual() ? `Después ${describirSaldo(despues, soles)}.` : '';
