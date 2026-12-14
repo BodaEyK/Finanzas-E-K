@@ -131,7 +131,7 @@ export function clientesParecidos(nombre, clientes, excepto = '') {
     const cn = limpioNombre(c.nombre);
     const palabras = cn.split(' ');
     let d = distancia(n, cn);
-    if (d > tope) d = Math.min(d, ...palabras.map(w => distancia(n, w) + 0.5));   // "Ayrton" ≈ "Ayrton Salas"
+    if (d > tope) d = Math.min(d, ...palabras.map(w => distancia(n, w) + 0.5));   // "Juan" ≈ "Juan Pérez"
     if (d > tope && n.length >= 3 && palabras.some(w => w.startsWith(n))) d = tope;
     return { c, d };
   }).filter(x => x.d <= tope).sort((a, b) => a.d - b.d || a.c.nombre.localeCompare(b.c.nombre, 'es'))
