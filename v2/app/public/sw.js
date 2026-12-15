@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = 'bfe2ea8bbd';
+const VERSION = '564b4cb860';
 const FECHA = '2026-12-15';
-const NOVEDADES = 'Aviso de versión nueva que no se pierde';
+const NOVEDADES = 'La hora y la batería del celular se leen bien';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',

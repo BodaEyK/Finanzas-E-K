@@ -1,6 +1,9 @@
 package com.finanzasek.app;
 
 import android.os.Bundle;
+import android.webkit.WebView;
+
+import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -9,5 +12,16 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AvisosPlugin.class);   // antes de super.onCreate
         super.onCreate(savedInstanceState);
+
+        // Atrás: primero dentro de la app (cierra la hoja abierta o vuelve a la sección
+        // anterior). Sin nada atrás, la app pasa al fondo sin cerrarse.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView web = getBridge() == null ? null : getBridge().getWebView();
+                if (web != null && web.canGoBack()) web.goBack();
+                else moveTaskToBack(true);
+            }
+        });
     }
 }

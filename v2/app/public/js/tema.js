@@ -18,6 +18,18 @@
       m.setAttribute('content', FONDO[efectivo]);
       m.removeAttribute('media');
     });
+    barras(efectivo);
+  }
+
+  /* App Android: la hora, la batería y los botones del celular siguen el tema de la app
+     (si no, con el celular en oscuro y la app en claro quedan blancos sobre blanco). */
+  function barras(efectivo) {
+    try {
+      var c = window.Capacitor;
+      if (!c || !c.isNativePlatform || !c.isNativePlatform()) return;
+      var p = c.Plugins && c.Plugins.SystemBars;
+      if (p) Promise.resolve(p.setStyle({ style: efectivo === 'oscuro' ? 'DARK' : 'LIGHT' })).catch(function () {});
+    } catch (e) { /* sin la función: quedan como las pone el celular */ }
   }
 
   window.temaApp = {
@@ -30,4 +42,5 @@
 
   sistema.addEventListener('change', function () { aplicar(leer()); });
   aplicar(leer());
+  window.addEventListener('load', function () { aplicar(leer()); });   // por si el puente de Android llega después
 })();
