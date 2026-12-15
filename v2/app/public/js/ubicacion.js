@@ -4,15 +4,42 @@
 
 import { api } from './api.js';
 
-/** Posición actual: { lat, lng, precision } (rechaza si no hay permiso o tarda). */
-export function ubicacionActual({ timeout = 10000, maximumAge = 60000 } = {}) {
+/** Una lectura del teléfono. precisa: GPS (lento bajo techo); si no, wifi y antenas (rápida). */
+function leer(precisa, timeout, maximumAge) {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) { reject(new Error('Este teléfono no da su ubicación')); return; }
     navigator.geolocation.getCurrentPosition(
-      p => { recordar(true); resolve({ lat: round6(p.coords.latitude), lng: round6(p.coords.longitude), precision: Math.round(p.coords.accuracy) }); },
-      e => { if (e.code === 1) recordar(false); reject(new Error(e.code === 1 ? 'sin-permiso' : 'No se pudo saber dónde estás')); },
-      { enableHighAccuracy: true, timeout, maximumAge });
+      p => resolve({ lat: round6(p.coords.latitude), lng: round6(p.coords.longitude), precision: Math.round(p.coords.accuracy) }),
+      e => reject(new Error(e.code === 1 ? 'sin-permiso' : 'No se pudo saber dónde estás')),
+      { enableHighAccuracy: precisa, timeout, maximumAge });
   });
+}
+
+/** Cuánto más se espera al GPS cuando ya llegó la ubicación rápida */
+const ESPERA_GPS = 4000;
+
+/**
+ * Posición actual: { lat, lng, precision } (rechaza si no hay permiso o tarda).
+ * Se piden la rápida y la precisa a la vez: recién encendido o bajo techo el
+ * GPS puede tardar más de 10 s, y entonces vale la rápida.
+ */
+export async function ubicacionActual({ timeout = 10000, maximumAge = 60000 } = {}) {
+  if (!('geolocation' in navigator)) throw new Error('Este teléfono no da su ubicación');
+  const precisa = leer(true, timeout, maximumAge);
+  const rapida = leer(false, timeout, maximumAge);
+  precisa.catch(() => {}); rapida.catch(() => {});
+  try {
+    const conEspera = rapida.then(r => Promise.race([
+      precisa.catch(() => r),
+      new Promise(res => setTimeout(() => res(r), ESPERA_GPS)),
+    ]));
+    const u = await Promise.any([precisa, conEspera]);
+    recordar(true);
+    return u;
+  } catch (e) {
+    const sinPermiso = (e.errors || []).some(x => x.message === 'sin-permiso');
+    if (sinPermiso) recordar(false);
+    throw new Error(sinPermiso ? 'sin-permiso' : 'No se pudo saber dónde estás');
+  }
 }
 const round6 = n => Math.round(n * 1e6) / 1e6;
 
