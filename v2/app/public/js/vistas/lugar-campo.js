@@ -14,11 +14,12 @@ import { crearSelectorMapa, metros } from './lugar-mapa.js';
 import { esc, normalizar } from '../formato.js';
 
 /**
+ * buscar: false = no toma dónde estás ahora (el gasto fue hace rato, en otro sitio).
  * caja: elemento donde se dibuja. existente: movimiento que se edita (o null).
  * Devuelve { valor(categoria) → Promise<undefined|null|{lat,lng,lugar_id}>, mostrar(bool) }.
  * undefined = no se tocó (se conserva lo que tenía).
  */
-export function montarCampoLugar(caja, { existente = null, abierto = false } = {}) {
+export function montarCampoLugar(caja, { existente = null, abierto = false, buscar = true } = {}) {
   const u = {
     modo: 'buscando',        // buscando | listo | sin
     punto: null,             // { lat, lng }
@@ -39,7 +40,7 @@ export function montarCampoLugar(caja, { existente = null, abierto = false } = {
     u.lugar = estado.lugares.find(l => l.id === existente.lugar_id) || null;
     u.direccion = u.lugar?.direccion || '';
     if (!u.lugar) buscarDireccion(u.punto.lat, u.punto.lng).then(d => { u.direccion = d.direccion; u.nombre = d.nombre; pintar(); });
-  } else if (existente) {
+  } else if (existente || !buscar) {
     u.modo = 'sin';
   } else {
     usarMiUbicacion();

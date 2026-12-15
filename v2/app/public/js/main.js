@@ -17,6 +17,9 @@ import { vistaEventos } from './vistas/eventos.js';
 import { vistaProductos } from './vistas/productos.js';
 import { iniciarVersion, pintarVersion, buscarVersion, actualizar, versionNueva, versionActual, fechaVersion } from './version.js';
 import { vistaTarjeta } from './vistas/tarjeta.js';
+import { vistaCuentas } from './vistas/cuentas.js';
+import { vistaRevisar } from './vistas/por-revisar.js';
+import { traerAvisos } from './revisar.js';
 import { vistaMapa } from './vistas/mapa.js';
 import { vistaNegocios, negocioAbierto } from './vistas/negocios.js';
 import { abrirVenta } from './vistas/venta.js';
@@ -27,12 +30,15 @@ import { esAppAndroid, iniciarAvisos, abrirPagosAutomaticos } from './android.js
 
 // `mas`: en el celular no van en la barra de abajo sino en el menú "Más"
 // (en la computadora, con la barra lateral, se ven todas).
+// `dentro`: no tiene entrada propia, se llega desde otra sección.
 const RUTAS = {
   inicio:      { titulo: 'Inicio',      icono: icono.inicio,      vista: vistaInicio,      mes: true },
   movimientos: { titulo: 'Movimientos', icono: icono.lista,       vista: vistaMovimientos, mes: true },
   negocios:    { titulo: 'Negocios',    icono: icono.tienda,      vista: vistaNegocios,    mes: true },
   presupuesto: { titulo: 'Presupuesto', icono: icono.presupuesto, vista: vistaPresupuesto, mes: true },
-  tarjeta:     { titulo: 'Tarjeta de crédito', icono: icono.tarjeta, vista: vistaTarjeta, mes: false, mas: 'Cuánto debes, pagos y recurrentes' },
+  cuentas:     { titulo: 'Cuentas y tarjetas', icono: icono.tarjeta, vista: vistaCuentas, mes: false, mas: 'Cuánto tienes en cada una y cuánto debes' },
+  tarjeta:     { titulo: 'Tarjeta de crédito', icono: icono.tarjeta, vista: vistaTarjeta, mes: false, dentro: 'cuentas' },
+  revisar:     { titulo: 'Por revisar',  icono: icono.campana,     vista: vistaRevisar,     mes: false, dentro: 'inicio' },
   mapa:        { titulo: 'Dónde gastas', icono: icono.pin,         vista: vistaMapa,        mes: true, mas: 'Mapa de tus gastos por lugar' },
   productos:   { titulo: 'Productos',   icono: icono.bolsa,       vista: vistaProductos,   mes: true, mas: 'Precios y boletas del súper' },
   eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false, mas: 'Viajes, cumpleaños y gastos agrupados' },
@@ -66,7 +72,7 @@ function montarMarco() {
       <nav class="nav" aria-label="Secciones">
         <div class="nav-in">
           <div class="nav-marca" aria-hidden="true"><span class="nav-logo">${icono.logo(20)}</span><span>Finanzas E&amp;K</span></div>
-          ${Object.entries(RUTAS).map(([id, r]) => `<a href="#/${id}" data-ruta="${id}"${r.mas ? ' data-mas' : ''}>${r.icono(22)}<span>${r.titulo}</span></a>`).join('')}
+          ${Object.entries(RUTAS).filter(([, r]) => !r.dentro).map(([id, r]) => `<a href="#/${id}" data-ruta="${id}"${r.mas ? ' data-mas' : ''}>${r.icono(22)}<span>${r.titulo}</span></a>`).join('')}
           <button type="button" class="nav-mas" id="navMas" aria-haspopup="dialog">${icono.masOpciones(22)}<span>Más</span></button>
         </div>
       </nav>
@@ -104,10 +110,10 @@ function pintarMarco() {
     titulo.innerHTML = `<h1 style="padding-left:4px">${esc(r.titulo)}</h1>`;
   }
   document.querySelectorAll('[data-ruta]').forEach(a => {
-    if (a.dataset.ruta === rutaActual) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (a.dataset.ruta === (r.dentro || rutaActual)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   // En el celular, "Más" se marca cuando estás en una sección que vive ahí
-  document.getElementById('navMas').classList.toggle('actual', !!r.mas);
+  document.getElementById('navMas').classList.toggle('actual', !!RUTAS[r.dentro || rutaActual].mas);
 
   const inicial = (estado.usuario?.nombre || '?').trim().charAt(0).toUpperCase();
   document.getElementById('btnCuenta').innerHTML =
@@ -116,6 +122,7 @@ function pintarMarco() {
   // Botón +: "Nueva venta" dentro de un negocio
   const enNegocio = rutaActual === 'negocios' && estado.negocios.some(n => n.id === negocioAbierto());
   const fab = document.getElementById('fab');
+  fab.hidden = rutaActual === 'revisar';   // taparía los botones de cada pago
   const textoFab = enNegocio ? 'Nueva venta' : 'Nuevo movimiento';
   if (fab.getAttribute('aria-label') !== textoFab) {
     fab.setAttribute('aria-label', textoFab);
@@ -344,6 +351,7 @@ async function salirLocal() {
   estado.boletas = [];
   estado.productos = [];
   for (const t of TABLAS_GENERICAS) estado[t] = [];
+  estado.avisos = [];
   estado.pendientes = new Set();
   rutaActual = null;
   mostrarEntrar();
@@ -374,7 +382,7 @@ async function iniciarApp(u) {
     pintarVista();
   }
   iniciarSincronizacion();
-  iniciarAvisos();   // solo hace algo dentro de la app Android
+  iniciarAvisos();   // trae los avisos por revisar; en la app Android, antes los sube
   // Datos frescos del usuario y la familia (sin bloquear el arranque)
   if (navigator.onLine) api('/api/yo').then(async yo => {
     estado.usuario = { email: yo.email, nombre: yo.nombre };

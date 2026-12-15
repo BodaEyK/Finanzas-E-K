@@ -419,7 +419,7 @@ export function vistaCliente(cont, negocio, clienteId) {
 }
 
 /* ---------- Anotar o corregir un ajuste (abono / le debo / le devolví) ---------- */
-export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = null } = {}) {
+export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = null, monto = null, medio = 'yape', fecha = hoyISO(), alGuardar = null } = {}) {
   const d = datosNegocio(estado, negocioId);
   // Sin cliente (desde la lista de ajustes) se elige en el formulario
   if (clienteId && !d.clientes.some(c => c.id === clienteId)) return;
@@ -434,9 +434,9 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
 
   const f = {
     tipo: previo?.tipo || tipo,
-    monto: previo?.monto_cent ?? null,
-    medio: previo?.medio || 'yape',
-    fecha: previo?.fecha || hoyISO(),
+    monto: previo?.monto_cent ?? monto,
+    medio: previo?.medio || medio,
+    fecha: previo?.fecha || fecha,
     notas: previo?.notas || '',
   };
   // Monto sugerido: todo lo que debe / todo lo que tiene a favor
@@ -520,12 +520,15 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
           negocio_id: negocioId, cliente_id: cli, fecha, tipo: f.tipo, monto_cent: monto,
           medio: f.medio, notas: $('#aNotas').value.trim().replace(/\s+/g, ' '),
         });
+        // alGuardar(fila) puede devolver cómo deshacer todo junto
+        const atras = await alGuardar?.(fila);
         cerrarHojaYVolver();
         const despues = saldoDe() + efectoAjuste(f.tipo, monto);
         aviso(`${TIPOS_AJUSTE[f.tipo].nombre} anotado. ${nombreCli()} ${describirSaldo(despues, soles)}.`, {
           accion: 'Deshacer', ms: 8000,
           alAccion: async () => {
-            if (previo) await guardarNegocio('neg_ajustes', previo);
+            if (atras) await atras();
+            else if (previo) await guardarNegocio('neg_ajustes', previo);
             else await borrarNegocio('neg_ajustes', fila.id);
             aviso('Se deshizo el ajuste');
           },

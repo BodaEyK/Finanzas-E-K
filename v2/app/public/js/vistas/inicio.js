@@ -7,7 +7,8 @@ import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { icono, iconoCategoria, iconoMovimiento, chipIcono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
-import { htmlTarjetaInicio } from './tarjeta.js';
+import { htmlCuentasInicio, conectarCuentasInicio } from './cuentas.js';
+import { htmlRevisarInicio, conectarRevisarInicio } from './por-revisar.js';
 
 const MAX_BARRAS = 5;
 const MESES = 6;
@@ -71,8 +72,9 @@ export function vistaInicio(cont) {
       </div>
     </section>
 
+    ${htmlRevisarInicio()}
+    ${htmlCuentasInicio()}
     ${avisoMensual()}
-    ${htmlTarjetaInicio()}
 
     <div class="kpis">
       <section class="kpi"><div class="etiqueta">Balance del mes</div><div class="cifra c-balance">${soles(r.balance)}</div></section>
@@ -99,6 +101,8 @@ export function vistaInicio(cont) {
     </section>
     </div>`;
 
+  conectarRevisarInicio(cont);
+  conectarCuentasInicio(cont);
   cont.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.id);
     if (t) abrirRegistro(t);
@@ -229,7 +233,7 @@ function abrirOtras(resto) {
 
 export function filaMovimiento(t, { fecha = true } = {}) {
   const quien = estado.miembros.length > 1 && t.creado_por ? ` · ${esc(nombreDe(t.creado_por))}` : '';
-  const evento = (t.evento ? ` · ${esc(t.evento)}` : '') + (t.tarjeta_id ? ' · Tarjeta' : '');
+  const evento = (t.evento ? ` · ${esc(t.evento)}` : '') + (t.tarjeta_id ? ' · Crédito' : '');
   return `
     <button type="button" class="mov" data-id="${esc(t.id)}">
       ${chipIcono(iconoMovimiento(t), t.tipo === 'Ingreso' ? 'ingreso' : '')}

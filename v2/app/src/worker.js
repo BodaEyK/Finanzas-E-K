@@ -71,7 +71,7 @@ export default {
         const usuario = await usuarioDeSesion(request, env);
         if (!usuario) return json({ error: 'Sin sesión' }, 401);
         let res;
-        if (request.method === 'GET')       res = await leerAvisos(url, env, json);
+        if (request.method === 'GET')       res = await leerAvisos(url, env, usuario, json);
         else if (request.method === 'POST') res = await recibirAvisos(request, env, usuario, json);
         else                                res = json({ error: 'Método no permitido' }, 405);
         if (usuario.setCookie) res.headers.append('Set-Cookie', usuario.setCookie);

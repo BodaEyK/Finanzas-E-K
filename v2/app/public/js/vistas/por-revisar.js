@@ -1,0 +1,237 @@
+/* ============================================================
+   Pagos por revisar: lo que avisó el celular, listo para confirmar.
+   Nada se anota solo: cada aviso espera un toque.
+   ============================================================ */
+
+import { estado, guardarJuntos } from '../estado.js';
+import { nuevoId } from '../db.js';
+import { porRevisar, categoriaHabitual, yaAnotados, decidir, deshacer, separar, misCuentas } from '../revisar.js';
+import { nombreCorto } from '../cuentas.js';
+import { sumarDias } from '../tarjeta.js';
+import { soles, dolares, fechaCorta, esc } from '../formato.js';
+import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { icono } from '../iconos.js';
+import { datosNegocio, saldosClientes } from '../negocio.js';
+import { logoApp } from './plastico.js';
+import { abrirRegistro } from './registro.js';
+import { abrirTraspaso } from './cuentas.js';
+import { abrirAjuste } from './negocio-clientes.js';
+
+const APP = { yape: 'Yape', sip: 'Sip', interbank: 'Interbank', bcp: 'BCP' };
+const corta = c => nombreCorto(c, misCuentas(), false);
+const hora = iso => { const d = new Date(iso); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const monto = p => p.usd ? dolares(p.cent) : soles(p.cent);
+const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
+const MINUTOS_AQUI = 10;   // pasado este tiempo, quizá ya no estás donde pagaste
+const DESHACER = { accion: 'Deshacer', ms: 8000 };
+const avisosDe = x => x.tipo === 'traspaso' ? [x.de.aviso, x.a.aviso] : [x.aviso];
+
+/* ---------- Inicio ---------- */
+export function htmlRevisarInicio() {
+  const xs = porRevisar(), yape = misCuentas().some(c => c.banco === 'yape');
+  const salidas = xs.filter(x => x.tipo === 'pago' && x.pago.sentido === 'salio').length, entradas = xs.filter(x => x.tipo === 'pago' && x.pago.sentido === 'entro').length;
+  const entre = xs.length - salidas - entradas;
+  const partes = [
+    salidas && `${salidas} salida${salidas > 1 ? 's' : ''}`,
+    entradas && `${entradas} entrada${entradas > 1 ? 's' : ''}`,
+    entre && `${entre} entre tus cuentas`,
+  ].filter(Boolean);
+  const detalle = partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes.at(-1)}` : partes[0];
+  return `
+    ${xs.length ? `
+      <a class="card cta-fila" href="#/revisar"><span class="rv-campana" aria-hidden="true">${icono.campana(20)}</span>
+        <span class="izq"><span class="t">${xs.length === 1 ? '1 pago por revisar' : `${xs.length} pagos por revisar`}</span><span class="d">${detalle}</span></span>
+        <span class="enlace">Revisar</span></a>` : ''}
+    ${yape ? `
+      <button type="button" class="card cta-fila" data-yapear>${logoApp('yape')}
+        <span class="izq"><span class="t">Acabo de yapear</span><span class="d">Escribes el monto y listo</span></span>
+        <span class="c-muted">${icono.der(18)}</span></button>` : ''}`;
+}
+export function conectarRevisarInicio(cont) {
+  // Yape solo avisa cuando recibes: este botón abre el gasto con Yape ya elegido
+  cont.querySelector('[data-yapear]')?.addEventListener('click', () => {
+    abrirRegistro(null, { tipo: 'Gasto', cuenta_id: misCuentas().find(c => c.banco === 'yape')?.id });
+  });
+}
+
+/* ---------- Pantalla ---------- */
+export function vistaRevisar(cont) {
+  const xs = porRevisar();
+  cont.innerHTML = xs.length
+    ? xs.map((x, i) => `<section class="card rv" data-i="${i}">${x.tipo === 'traspaso' ? htmlTraspaso(x) : htmlPago(x)}</section>`).join('')
+      + '<p class="ayuda tj-nota">Propone la categoría que usaste la última vez con ese nombre.</p>'
+    : `<div class="card vacio">${icono.check(44)}<h3>Nada por revisar</h3>
+        <p>${misCuentas().length ? 'Cuando pagues o te paguen y tu celular reciba el aviso, aparecerá aquí.' : 'Primero agrega tus cuentas. Desde ese momento, los avisos de tus pagos aparecerán aquí.'}</p>
+        ${misCuentas().length ? '' : '<a class="btn btn-primario" href="#/cuentas">Agregar mis cuentas</a>'}</div>`;
+  cont.querySelectorAll('[data-hacer]').forEach(b => b.addEventListener('click', () => {
+    const x = xs[Number(b.closest('[data-i]').dataset.i)];
+    b.disabled = true;                // un doble toque no debe anotarlo dos veces
+    Promise.resolve(ACCIONES[b.dataset.hacer](x)).finally(() => { b.disabled = false; });
+  }));
+}
+
+const botones = (si, hacerSi, no, hacerNo) => `
+  <div class="rv-botones"><button type="button" class="btn btn-primario" data-hacer="${hacerSi}">${esc(si)}</button>
+    <button type="button" class="btn btn-borde" data-hacer="${hacerNo}">${esc(no)}</button></div>`;
+const cabecera = (logo, titulo, meta, cifra, entra = false) => `
+  <div class="rv-cab">${logo}<div><p class="t">${esc(titulo)}</p><p class="d">${esc(meta)}</p></div><strong${entra ? ' class="c-ingreso"' : ''}>${cifra}</strong></div>`;
+
+function tituloDe({ pago, app }) {
+  if (pago.sentido === 'entro') return pago.quien ? `${pago.quien} ${app === 'yape' ? 'te yapeó' : 'te pagó'}` : 'Te pagaron';
+  return pago.quien || `Pago con ${APP[app] || 'tu cuenta'}`;
+}
+
+function htmlPago(x) {
+  const { pago, app, cuenta, tarjeta } = x, entra = pago.sentido === 'entro';
+  const cuando = `${fechaCorta(x.fecha)}, ${hora(x.aviso.recibido_en)}`;
+  const de = tarjeta ? `Crédito ${tarjeta.nombre}` : pago.canal ? `${pago.canal}${cuenta ? ` desde ${corta(cuenta)}` : ''}`
+    : !entra && !pago.quien ? 'No dice a quién' : !entra ? (cuenta ? corta(cuenta) : APP[app] || '') : '';
+  const meta = de ? `${de} · ${/^(Hoy|Ayer)/.test(cuando) ? cuando.charAt(0).toLowerCase() + cuando.slice(1) : cuando}` : cuando;
+  const cab = cabecera(logoApp(pago.canal === 'Plin' ? 'plin' : app), tituloDe(x), meta, `${entra ? '+' : '−'} ${monto(pago)}`, entra);
+  if (x.repetido) return `${cab}
+    <p class="rv-pregunta">¿Es “${esc(x.repetido.descripcion)}”, que ya anotaste?</p>${botones('Sí, es el mismo', 'repetido', 'Es otro', 'separar')}`;
+  if (entra) return cab + botones('Es un ingreso', 'ingreso', 'Otra cosa', 'otra');
+  const categoria = !pago.usd && categoriaHabitual(pago.quien, 'Gasto');
+  return categoria ? `${cab}<p class="rv-pregunta">¿${esc(categoria)}?</p>${botones('Sí, guardar', 'gasto', 'Cambiar', 'cambiar')}`
+    : cab + botones('Elegir categoría', 'cambiar', 'No es gasto', 'otra');
+}
+
+function htmlTraspaso({ de, a, nombre }) {
+  return cabecera(`<span class="logo-l azul" aria-hidden="true">${icono.cambio(19)}</span>`, `De ${corta(de.cuenta)} a ${corta(a.cuenta)}`,
+    `Llegaron dos avisos del mismo monto${nombre ? ', con tu nombre' : ''}`, monto(de.pago)) + botones('Sí, entre mis cuentas', 'traspaso', 'No', 'separar');
+}
+
+/* ---------- Qué se hace con cada uno ---------- */
+/** El movimiento ya lleno con lo que dice el aviso. */
+function movimientoDe(x) {
+  const { pago, app, cuenta, tarjeta } = x, gasto = pago.sentido === 'salio';
+  const usd = pago.usd && tarjeta ? pago.cent : 0;
+  return {
+    tipo: gasto ? 'Gasto' : 'Ingreso', fecha: x.fecha,
+    descripcion: pago.quien || (gasto ? '' : `Me pagaron por ${APP[app] || 'transferencia'}`),
+    monto_cent: pago.usd ? 0 : pago.cent, notas: pago.canal || '',
+    cuenta_id: cuenta?.id || '', tarjeta_id: tarjeta?.id || '', usado_por: tarjeta ? estado.usuario?.email : '', usd_cent: usd,
+  };
+}
+async function guardarDirecto(x, categoria) {
+  const id = nuevoId(), m = movimientoDe(x);
+  await decidir([x.aviso], m.tipo === 'Gasto' ? 'gasto' : 'ingreso', id, [{ tabla: 'transacciones', datos: {
+    ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', recurrente_id: '',
+  } }]);
+  aviso(`${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => deshacer([x.aviso], [{ tabla: 'transacciones', id }]) });
+}
+const abrirLleno = x => {
+  const m = movimientoDe(x);
+  abrirRegistro(null, { ...m, categoria: categoriaHabitual(x.pago.quien, m.tipo) || null }, {
+    yaPaso: Date.now() - Date.parse(x.aviso.recibido_en) > MINUTOS_AQUI * 60_000,
+    alGuardar: fila => decidir([x.aviso], fila.tipo === 'Gasto' ? 'gasto' : 'ingreso', fila.id),
+  });
+};
+async function marcar(x, resultado, texto) {
+  await decidir(avisosDe(x), resultado);
+  aviso(texto, { ...DESHACER, alAccion: () => deshacer(avisosDe(x)) });
+}
+async function guardarTraspaso(x, datos) {
+  const id = nuevoId();
+  await decidir(avisosDe(x), 'traspaso', id, [{ tabla: 'cuenta_movs', datos: { ...datos, id } }]);
+  aviso(`${soles(datos.monto_cent)} cambiaron de lugar: no es gasto ni ingreso`, { ...DESHACER, alAccion: () => deshacer(avisosDe(x), [{ tabla: 'cuenta_movs', id }]) });
+}
+/** Une el aviso a un movimiento que ya estaba; si no decía de qué cuenta salió, ahora sí. */
+async function unir(x, t) {
+  const completar = !t.cuenta_id && !t.tarjeta_id && (x.cuenta || x.tarjeta);
+  const datos = x.tarjeta ? { tarjeta_id: x.tarjeta.id, usado_por: estado.usuario?.email } : { cuenta_id: x.cuenta?.id };
+  await decidir([x.aviso], 'repetido', t.id, completar ? [{ tabla: 'transacciones', datos: { id: t.id, ...datos } }] : []);
+  aviso(`Es “${t.descripcion}”: no se repite`, { ...DESHACER, alAccion: () => decidirAtras(x, t, completar) });
+}
+const decidirAtras = async (x, t, completado) => {
+  await deshacer([x.aviso]);
+  if (completado) await guardarJuntos([{ tabla: 'transacciones', datos: { id: t.id, cuenta_id: '', tarjeta_id: '', usado_por: '' } }]);
+};
+
+const ACCIONES = {
+  gasto: x => guardarDirecto(x, categoriaHabitual(x.pago.quien, 'Gasto')),
+  cambiar: abrirLleno,
+  // En otra moneda hay que escribir el monto en soles
+  ingreso: x => x.pago.usd ? abrirLleno(x) : guardarDirecto(x, categoriaHabitual(x.pago.quien, 'Ingreso') || 'Otros Ingresos'),
+  otra: abrirOtraCosa,
+  separar: x => separar(avisosDe(x).map(a => a.id)),
+  repetido: x => unir(x, x.repetido),
+  traspaso: x => guardarTraspaso(x, { tipo: 'traspaso', fecha: x.de.fecha, monto_cent: x.de.pago.cent, de_id: x.de.cuenta.id, a_id: x.a.cuenta.id, notas: '' }),
+};
+
+/* ---------- "Otra cosa" ---------- */
+function abrirOtraCosa(x) {
+  const entra = x.pago.sentido === 'entro', negocios = estado.negocios.filter(n => !n.archivado);
+  const fila = (id, ico, tono, t, m) => `
+    <button type="button" class="mov" data-op="${id}"><span class="tj-ico ${tono}" aria-hidden="true">${ico}</span>
+      <span class="izq"><span class="desc" style="display:block">${esc(t)}</span><span class="meta completa" style="display:block">${esc(m)}</span></span></button>`;
+  abrirHoja({
+    titulo: entra ? 'No es un ingreso' : 'No es un gasto',
+    cuerpo: `
+      <div class="cuenta-bloque"><div><span>${esc(tituloDe(x))}</span><strong>${monto(x.pago)}</strong></div></div>
+      <div class="lista">
+        ${entra && !x.pago.usd && negocios.length ? fila('cliente', icono.bolsa(19), '', 'Pago de un cliente', `Lo relaciona con ${negocios.length === 1 ? negocios[0].nombre : 'tu negocio'}`) : ''}
+        ${x.pago.usd || !x.cuenta ? '' : fila('pase', icono.cambio(19), 'azul', 'Pasé plata entre mis cuentas', `No cuenta como ${entra ? 'ingreso' : 'gasto'}`)}
+        ${fila('ya', icono.check(19), 'bien', 'Ya lo había anotado', 'Elige cuál y no se repite')}
+        ${fila('ignorar', icono.campana(19), 'apagado', 'Ignorar', 'No cambia ningún saldo')}
+      </div>`,
+    alMontar: hoja => hoja.querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', () => luego(() => {
+      if (b.dataset.op === 'cliente') abrirCliente(x, negocios);
+      else if (b.dataset.op === 'ya') abrirYaAnotado(x);
+      else if (b.dataset.op === 'ignorar') marcar(x, 'ignorado', 'Aviso ignorado: no cambia ningún saldo');
+      else abrirTraspaso({ [entra ? 'a' : 'de']: x.cuenta.id, monto_cent: x.pago.cent, fecha: x.fecha, alGuardar: datos => guardarTraspaso(x, datos) });
+    }))),
+  });
+}
+
+function abrirYaAnotado(x) {
+  const xs = yaAnotados(x, 5).slice(0, 12);
+  abrirHoja({
+    titulo: '¿Cuál es?',
+    cuerpo: xs.length ? `
+      <div class="lista">${xs.map(t => `
+        <button type="button" class="mov" data-tx="${esc(t.id)}"><span class="izq"><span class="desc" style="display:block">${esc(t.descripcion)}</span><span class="meta" style="display:block">${esc(t.categoria)} · ${esc(fechaCorta(t.fecha))}</span></span>
+          <span class="der"><span class="monto">${soles(t.monto_cent)}</span></span></button>`).join('')}</div>`
+      : `<p class="ayuda" style="text-align:left">No hay otro movimiento tuyo de ${monto(x.pago)} entre el ${esc(fechaCorta(sumarDias(x.fecha, -5)))} y el ${esc(fechaCorta(sumarDias(x.fecha, 5)))}. Si lo anotaste con otro monto, toca “Ignorar” en el paso anterior.</p>`,
+    alMontar: hoja => hoja.querySelectorAll('[data-tx]').forEach(b => b.addEventListener('click', async () => {
+      const t = xs.find(y => y.id === b.dataset.tx);
+      cerrarHojaYVolver();
+      await unir(x, t);
+    })),
+  });
+}
+
+/** La plata es del negocio: entra a la cuenta sin ser ingreso de la casa. */
+function abrirCliente(x, negocios) {
+  const deudas = negocios.flatMap(n => {
+    const d = datosNegocio(estado, n.id), saldos = saldosClientes(d);
+    return d.clientes.map(c => ({ n, c, saldo: saldos.get(c.id)?.saldo || 0 })).filter(y => y.saldo > 0);
+  }).sort((a, b) => Math.abs(a.saldo - x.pago.cent) - Math.abs(b.saldo - x.pago.cent) || b.saldo - a.saldo);
+  const sumar = (nombre, creados) => {
+    const id = nuevoId();
+    return decidir([x.aviso], 'negocio', id, x.cuenta ? [{ tabla: 'cuenta_movs', datos: { id, tipo: 'negocio', fecha: x.fecha, monto_cent: x.pago.cent, de_id: '', a_id: x.cuenta.id, notas: nombre } }] : [])
+      .then(() => [...creados, { tabla: 'cuenta_movs', id }]);
+  };
+  abrirHoja({
+    titulo: 'Pago de un cliente',
+    cuerpo: `
+      ${deudas.length ? `<p class="ayuda" style="text-align:left">¿Quién te pagó ${monto(x.pago)}? Se anota como abono de su deuda.</p>
+      <div class="lista">${deudas.slice(0, 30).map((y, i) => `
+        <button type="button" class="mov" data-cli="${i}"><span class="izq"><span class="desc" style="display:block">${esc(y.c.nombre)}</span><span class="meta" style="display:block">Debe ${soles(y.saldo)}${negocios.length > 1 ? ` · ${esc(y.n.nombre)}` : ''}</span></span>
+          <span class="der c-muted">${icono.der(18)}</span></button>`).join('')}</div>` : ''}
+      <div class="lista"><button type="button" class="mov" data-suelto><span class="tj-ico bien" aria-hidden="true">${icono.tienda(19)}</span>
+        <span class="izq"><span class="desc" style="display:block">La venta ya está anotada</span><span class="meta completa" style="display:block">Solo suma la plata a ${x.cuenta ? esc(corta(x.cuenta)) : 'tu cuenta'}</span></span></button></div>`,
+    alMontar: hoja => {
+      hoja.querySelectorAll('[data-cli]').forEach(b => b.addEventListener('click', () => {
+        const { n, c } = deudas[Number(b.dataset.cli)];
+        luego(() => abrirAjuste(n.id, c.id, { tipo: 'abono', monto: x.pago.cent, medio: 'yape', fecha: x.fecha,
+          alGuardar: fila => sumar(`Pago de ${c.nombre}`, [{ tabla: 'neg_ajustes', id: fila.id }]).then(creados => () => deshacer([x.aviso], creados)) }));
+      }));
+      hoja.querySelector('[data-suelto]').addEventListener('click', async () => {
+        cerrarHojaYVolver();
+        const creados = await sumar(x.pago.quien ? `Pago de ${x.pago.quien}` : 'Pago de un cliente', []);
+        aviso('Sumado a tu cuenta: no es ingreso de la casa', { ...DESHACER, alAccion: () => deshacer([x.aviso], creados) });
+      });
+    },
+  });
+}

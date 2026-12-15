@@ -22,6 +22,8 @@ import { ultimoCambio, leerCambio, aSoles, recurrenteDe, parecePagoTarjeta, cicl
 const CHIPS_VISIBLES = 6;
 
 /** existente: movimiento a editar. previo: datos para precargar uno nuevo (ej. desde el QR de una boleta).
+    opciones.yaPaso: el gasto fue hace rato; no se le pone el lugar donde estás ahora.
+    opciones.alGuardar(fila): después de guardar (ej. marcar el aviso revisado).
     opciones.lugarAbierto: abre directo la elección de lugar (desde "Ponerles lugar"). */
 export function abrirRegistro(existente = null, previo = null, opciones = {}) {
   const editando = !!existente;
@@ -155,7 +157,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   const cajaSug = $('#rSug'), cajaCats = $('#rCats');
 
   /* --- Lugar (solo gastos) --- */
-  const campoLugar = montarCampoLugar($('#rLugar'), { existente, abierto: !!opciones.lugarAbierto });
+  const campoLugar = montarCampoLugar($('#rLugar'), { existente, abierto: !!opciones.lugarAbierto, buscar: !opciones.yaPaso });
 
   /* --- Con qué se pagó (solo gastos) y moneda --- */
   const inCambio = $('#rCambio');
@@ -179,13 +181,14 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   };
   const ponerMoneda = usd => { f.usd = usd; inMonto.placeholder = '0.00'; pintarMoneda(); inMonto.focus(); };
   const campoPago = montarCampoPago($('#rPago'), {
-    inicial: base || {}, fecha: f.fecha,
+    inicial: base || {}, nuevo: !existente, fecha: f.fecha, tipo: f.tipo,
+    monto: () => f.usd ? 0 : aCentimos(inMonto.value) || 0,
     alCambiar: () => { $('#ePago').textContent = ''; pintarMoneda(); },
     alDolares: puedeDolares ? () => { ponerMoneda(true); $('#rMoneda').scrollIntoView({ block: 'center' }); } : null,
   });
   inCambio.value = cambioPrevio ? String(Math.round(cambioPrevio * 1000) / 1000) : String(ultimoCambio(estado.transacciones, estado.tarjeta_pagos));
   inCambio.addEventListener('input', () => { cambioTocado = true; $('#eMonto').textContent = ''; pintarMoneda(); });
-  inMonto.addEventListener('input', pintarMoneda);
+  inMonto.addEventListener('input', () => { pintarMoneda(); campoPago.refrescar(); });
   $('#rMoneda').addEventListener('click', e => { const b = e.target.closest('[data-moneda]'); if (b) ponerMoneda(b.dataset.moneda === 'usd'); });
 
   /* El pago mensual anotado a la antigua se contaría dos veces */
@@ -208,7 +211,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
     hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.valor === f.tipo)));
     $('#rLugarCampo').hidden = f.tipo !== 'Gasto';
     campoLugar.mostrar(f.tipo === 'Gasto');
-    $('#rPago').hidden = f.tipo !== 'Gasto';
+    campoPago.ponerTipo(f.tipo);
     $('#ePago').textContent = '';
     pintarMoneda();
     pintarEsPago();
@@ -379,15 +382,15 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
     if (usd_cent && !monto) marcar(inCambio, $('#eMonto'), 'Revisa el tipo de cambio (ej: 3.56)');
     else if (monto === null || monto <= 0) marcar(inMonto, $('#eMonto'), 'Escribe un monto mayor a 0 (ej: 12.50)');
     if (!f.categoria) marcar(null, $('#eCat'), 'Elige una categoría');
-    const malPago = f.tipo === 'Gasto' ? campoPago.error() : '';
-    if (malPago) marcar(null, $('#ePago'), 'Elige “Efectivo o cuenta” o cambia la fecha.');
+    const malPago = campoPago.error();
+    if (malPago) marcar(null, $('#ePago'), malPago);
     if (primerError) { (primerError.focus ? primerError : cajaCats).scrollIntoView({ block: 'center', behavior: 'smooth' }); primerError.focus?.(); return; }
 
     const btn = $('#rGuardar');
     btn.disabled = true;
     try {
       const ubicacion = f.tipo === 'Gasto' ? await campoLugar.valor(f.categoria) : null;
-      const pago = campoPago.hay && f.tipo === 'Gasto' ? campoPago.valor() : {};
+      const pago = campoPago.hay ? campoPago.valor() : {};
       // Un cobro que se repite queda unido a su pago recurrente, aunque se anote a mano
       const recurrente_id = base?.recurrente_id || (pago.tarjeta_id && recurrenteDe(descripcion, estado.recurrentes, pago.tarjeta_id)?.id) || '';
       const fila = await guardarTransaccion({
@@ -397,6 +400,8 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,
         ...(f.puedeProducto ? { producto_id: f.tipo === 'Gasto' ? f.producto_id : '', cantidad: f.tipo === 'Gasto' && f.producto_id ? f.cantidad : 0 } : {}),
       });
+      campoPago.recordar();
+      await opciones.alGuardar?.(fila);
       cerrarHojaYVolver();
       const cuando = fila.fecha === hoyISO() ? '' : ` (${fechaCorta(fila.fecha)})`;
       aviso(f.id ? 'Cambios guardados' : `${fila.tipo} de ${soles(fila.monto_cent)} guardado${cuando}`);

@@ -23,6 +23,8 @@ export const estado = {
   lugares: [],              // lugares con nombre del mapa de gastos
   eventos: [],              // eventos creados a mano (los demás salen de los movimientos)
   tarjetas: [], tarjeta_pagos: [], recurrentes: [],   // tarjeta de crédito: ver tarjeta.js
+  cuentas: [], cuenta_movs: [], avisos_vistos: [],    // cuentas de cada persona: ver cuentas.js
+  avisos: [],               // avisos de pago de esta persona (los trae avisos.js; no se sincronizan)
   pendientes: new Set(),    // 'tabla:id' aún no enviados
   sync: { modo: 'ok', error: null, ultima: null },
 };
@@ -90,6 +92,8 @@ export async function guardarTransaccion(datos) {
     // Dónde se hizo (solo gastos). ubicacion: undefined = no cambia · null = sin lugar · { lat, lng, lugar_id }
     ...ubicacionDeFila(datos, previa),
     ...tarjetaDeFila(datos, previa),
+    // De qué cuenta salió o a cuál entró; con tarjeta de crédito, de ninguna
+    cuenta_id: datos.tarjeta_id ? '' : (datos.cuenta_id ?? (datos.tarjeta_id === undefined && previa?.tarjeta_id ? '' : previa?.cuenta_id) ?? ''),
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
@@ -334,7 +338,7 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
     evento: limpio(evento), borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, actualizado_en: ahora,
     // Dónde se escaneó la boleta (si se pudo saber)
     lat: ubicacion ? ubicacion.lat : '', lng: ubicacion ? ubicacion.lng : '', lugar_id: ubicacion?.lugar_id || '',
-    tarjeta_id: pago?.tarjeta_id || '', usado_por: pago?.usado_por || '', usd_cent: 0, recurrente_id: '',
+    tarjeta_id: pago?.tarjeta_id || '', usado_por: pago?.usado_por || '', usd_cent: 0, recurrente_id: '', cuenta_id: pago?.cuenta_id || '',
   }));
   for (const g of gastos) cambios.push({ tabla: 'transacciones', fila: g });
 
@@ -363,7 +367,8 @@ export async function actualizarBoleta(id, { tienda, comprobante, fecha, total_c
   cambios.push({ tabla: 'boletas', fila: boleta });
 
   // Con qué se pagó: lo elegido ahora o, si no se tocó, lo que ya tenía
-  const con = { tarjeta_id: (pago || gastosAntes[0])?.tarjeta_id || '', usado_por: (pago || gastosAntes[0])?.usado_por || '' };
+  const con = { tarjeta_id: (pago || gastosAntes[0])?.tarjeta_id || '', usado_por: (pago || gastosAntes[0])?.usado_por || '',
+    cuenta_id: (pago || gastosAntes[0])?.cuenta_id || '' };
   const libres = new Map(gastosAntes.map(g => [g.categoria, g]));
   const gastos = repartoPorCategoria(itemsFinales).map(([categoria, monto_cent]) => {
     const previo = libres.get(categoria);

@@ -18,7 +18,7 @@ const COL_MOV = [
   { titulo: 'Dólares', ancho: 10, tipo: 'numero' },
 ];
 const filaMov = t => [t.fecha, t.tipo, t.categoria, t.descripcion, t.monto_cent, t.evento, t.notas, nombreDe(t.creado_por),
-  t.tipo !== 'Gasto' ? '' : t.tarjeta_id ? 'Tarjeta' : 'Efectivo o cuenta', t.usd_cent ? t.usd_cent / 100 : null];
+  t.tarjeta_id ? 'Crédito' : estado.cuentas.find(c => c.id === t.cuenta_id)?.nombre || (t.tipo === 'Gasto' ? 'Efectivo o cuenta' : ''), t.usd_cent ? t.usd_cent / 100 : null];
 const ordenar = txs => [...txs].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.actualizado_en || '').localeCompare(b.actualizado_en || ''));
 
 const COL_PROD = [

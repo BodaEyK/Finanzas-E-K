@@ -55,6 +55,11 @@ const icono = v => (v === undefined || v === null) ? '' : (typeof v === 'string'
 /* Un emoji (con sus modificadores) o vacío */
 const EMOJI_RE = /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f){1,8}$/u;
 const emoji = v => (v === undefined || v === null || v === '') ? '' : (typeof v === 'string' && v.length <= 16 && EMOJI_RE.test(v) ? v : FALLA);
+/* Últimos 4 números de una tarjeta, o vacío: nunca el número completo */
+const cuatro = v => (typeof v === 'string' && /^(\d{4})?$/.test(v)) ? v : FALLA;
+const instante = v => (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v))) ? v : FALLA;
+const DISENOS = ['', 'azul', 'blanco', 'verde', 'terracota', 'noche', 'grafito'];
+const BANCOS = ['', 'interbank', 'bcp', 'bbva', 'scotiabank', 'otro'];
 const coord = max => v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max ? Math.round(v * 1e6) / 1e6 : FALLA;
 
 function items(v) {
@@ -171,14 +176,17 @@ const DEF = {
       nombre: texto(40, true), linea_cent: cent(0), dia_cierre: entero(1, 31), dia_pago: entero(1, 31),
       desde: fecha, notas: texto(200), archivado: bool,
       color: opcion(['verde', 'terracota', 'noche', 'grafito']),
+      banco: opcional(opcion(BANCOS)), termina: opcional(cuatro), diseno: opcional(opcion(DISENOS)),
     },
+    conservar: { banco: "''", termina: "''", diseno: "''" },
     revisar: f => f.dia_cierre === f.dia_pago ? 'el cierre y el pago no pueden ser el mismo día' : null,
   },
   tarjeta_pagos: {
     campos: {
       tarjeta_id: idRef(), ciclo: mes, fecha, soles_cent: cent(0), dolares_cent: cent(0), usd_cent: cent(0),
-      ajuste_cent: entero(-MAX_CENT, MAX_CENT), ajuste_id: idRef(false),
+      ajuste_cent: entero(-MAX_CENT, MAX_CENT), ajuste_id: idRef(false), cuenta_id: opcional(idRef(false)),
     },
+    conservar: { cuenta_id: "''" },
     revisar: f => {
       if (f.soles_cent + f.dolares_cent <= 0) return 'pago en cero';
       if (f.soles_cent + f.dolares_cent - f.ajuste_cent < 0) return 'ajuste inválido';
@@ -190,6 +198,33 @@ const DEF = {
       tarjeta_id: idRef(), nombre: texto(60, true), categoria: categoriaGasto, dia: entero(1, 31),
       monto_cent: cent(0), usd_cent: cent(0), varia: bool, desde: fecha, archivado: bool,
     },
+  },
+  // No es de negocios: cuentas de cada persona (ver migraciones/0011_cuentas.sql)
+  cuentas: {
+    soloDueno: true,
+    campos: {
+      nombre: texto(40, true), clase: opcion(['banco', 'billetera', 'efectivo']), banco: opcion([...BANCOS, 'yape', 'sip']),
+      saldo_cent: entero(-MAX_CENT, MAX_CENT), desde: fecha, abierta_en: instante, comprobado_en: instante,
+      tarjeta: bool, tarjeta_nombre: texto(40), tarjeta_banco: opcion(BANCOS), termina: cuatro, diseno: opcion(DISENOS), archivado: bool,
+    },
+  },
+  cuenta_movs: {
+    soloDueno: true,
+    campos: {
+      tipo: opcion(['traspaso', 'ajuste', 'negocio']), fecha, monto_cent: entero(-MAX_CENT, MAX_CENT),
+      de_id: idRef(false), a_id: idRef(false), notas: texto(200),
+    },
+    revisar: f => {
+      if (!f.monto_cent) return 'monto en cero';
+      if (f.tipo !== 'ajuste' && f.monto_cent < 0) return 'monto inválido';
+      if (!f.a_id) return 'falta la cuenta';
+      if (f.tipo === 'traspaso' ? (!f.de_id || f.de_id === f.a_id) : !!f.de_id) return 'cuentas inválidas';
+      return null;
+    },
+  },
+  avisos_vistos: {
+    soloDueno: true,
+    campos: { resultado: opcion(['gasto', 'ingreso', 'traspaso', 'negocio', 'repetido', 'ignorado']), ref_id: idRef(false) },
   },
   neg_ajustes: {
     campos: {
@@ -227,7 +262,7 @@ function limpiador(tabla) {
 const REV = '(SELECT valor FROM secuencia WHERE id = 1)';
 
 function escritor(tabla) {
-  const { campos, json = [], conservar = {} } = DEF[tabla];
+  const { campos, json = [], conservar = {}, soloDueno = false } = DEF[tabla];
   const cols = Object.keys(campos);
   // ?1 id · ?2..?n columnas · luego borrado, creado_por, creado_en, actualizado_en
   const n = cols.length;
@@ -241,7 +276,8 @@ function escritor(tabla) {
      ON CONFLICT(id) DO UPDATE SET
        ${cols.map(poner).join(', ')},
        borrado = excluded.borrado, actualizado_en = excluded.actualizado_en,
-       modificado_por = excluded.modificado_por, rev = excluded.rev`;
+       modificado_por = excluded.modificado_por, rev = excluded.rev
+     ${soloDueno ? `WHERE ${tabla}.creado_por = excluded.modificado_por` : ''}`;
   return (env, f, email, ahora) => env.DB.prepare(sql).bind(
     f.id, ...cols.map(c => json.includes(c) ? JSON.stringify(f[c]) : f[c]),
     f.borrado, email, ahora, f.actualizado_en);

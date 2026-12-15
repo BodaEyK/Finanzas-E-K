@@ -4,107 +4,63 @@
    Los cálculos están en tarjeta.js.
    ============================================================ */
 
-import { estado, guardarNegocio, guardarJuntos, borrarNegocio } from '../estado.js';
+import { estado, guardarNegocio, guardarJuntos } from '../estado.js';
 import { nuevoId } from '../db.js';
 import { CATEGORIAS_GASTO } from '../categorias.js';
-import { resumenMes } from '../calculos.js';
 import {
-  cuentaTarjeta, cicloDe, inicioSugerido, sumarDias, ultimoCambio, aSoles, leerDiferencia,
-  estadoRecurrente, comprasDe,
+  cuentaTarjeta, cicloDe, cierreDe, ultimoCambio, aSoles, leerDiferencia, estadoRecurrente,
 } from '../tarjeta.js';
-import { soles, dolares, aCentimos, centimosATexto, hoyISO, mesActual, sumarMeses, fechaCorta, mesSolo, mesCorto, esc } from '../formato.js';
+import { soles, dolares, aCentimos, centimosATexto, hoyISO, fechaCorta, mesSolo, esc } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono, iconoMovimiento, chipIcono } from '../iconos.js';
+import { saldoCuenta, nombreCorto } from '../cuentas.js';
+import { misCuentas } from '../revisar.js';
+import { htmlPlastico } from './plastico.js';
+import { abrirVincular, htmlGuia } from './vincular.js';
 import { htmlSegmento, conectarSegmento, valorSegmento } from './negocio-comun.js';
 import { abrirRegistro } from './registro.js';
-import { tarjetasActivas, nombrePila } from './pago-campo.js';
+import { tarjetasActivas, nombrePila, ordenarCuentas } from './pago-campo.js';
 
 export const cuentaDe = t => cuentaTarjeta(t, estado.transacciones, estado.tarjeta_pagos);
 const cambio = () => ultimoCambio(estado.transacciones, estado.tarjeta_pagos);
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 /** "15 de febrero" */
 const diaMes = iso => `${Number(iso.slice(8))} de ${mesSolo(iso.slice(0, 7))}`;
-const nombreTarjeta = t => /tarjeta/i.test(t.nombre) ? t.nombre : `Tarjeta ${t.nombre}`;
+const VOLVER = `<a href="#/cuentas" class="volver">${icono.izq(18)}Cuentas y tarjetas</a>`;
 
-const COLORES = [['verde', 'Verde'], ['terracota', 'Terracota'], ['noche', 'Noche'], ['grafito', 'Grafito']];
-const colorDe = t => COLORES.some(([k]) => k === t.color) ? t.color : 'verde';
-
-/** Dibujo propio de la tarjeta: nunca lleva el número ni logos del banco. */
-function htmlPlastico(t, etiqueta, monto) {
-  const titular = nombrePila(estado.miembros.find(m => m.email === t.creado_por));
-  return `
-    <section class="plastico ${colorDe(t)}" aria-label="${esc(nombreTarjeta(t))}">
-      <div class="pl-cab"><h2>${esc(t.nombre)}</h2><span>Crédito</span></div>
-      <div class="pl-chip" aria-hidden="true">
-        <svg width="38" height="28" viewBox="0 0 38 28"><rect x=".5" y=".5" width="37" height="27" rx="5" fill="#E7C98A" stroke="#B9965A"/><path d="M0 9.5h12M0 18.5h12M26 9.5h12M26 18.5h12M12 1v26M26 1v26" stroke="#B9965A" fill="none"/></svg>
-        <svg width="20" height="24" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8.5a7 7 0 0 1 0 7M8 5.5a12 12 0 0 1 0 13M13 2.5a17 17 0 0 1 0 19"/></svg>
-      </div>
-      <div><p class="pl-et">${esc(etiqueta)}</p>${monto ? `<p class="pl-monto">${monto}</p>` : ''}</div>
-      <div class="pl-pie"><strong>${esc(titular)}</strong><span>Cierra ${t.dia_cierre} · Paga antes del ${t.dia_pago}</span></div>
-    </section>`;
-}
-
-/* ---------- Resumen (Inicio y la pantalla de la tarjeta) ---------- */
-function htmlResumen(t, c, { ver = false } = {}) {
-  const hoy = hoyISO();
-  const empieza = hoy < t.desde && !c.deuda;
+/* ---------- La tarjeta y lo que toca pagar ---------- */
+function htmlResumen(t, c) {
+  const hoy = hoyISO(), empieza = hoy < t.desde && !c.deuda;
   const vencido = c.pagar && c.pagar.limite < hoy;
-  const pct = t.linea_cent ? Math.min(100, Math.max(c.deuda > 0 ? 2 : 0, Math.round(c.deuda / t.linea_cent * 100))) : 0;
-  const despues = c.despues.reduce((s, x) => s + x.resto, 0);
-  const etiqueta = empieza ? `Empiezas a anotar tus compras el ${diaMes(t.desde)}` : !c.pagar ? 'Nada por pagar'
-    : `${vencido ? 'Debías pagar' : 'Por pagar'} antes del ${diaMes(c.pagar.limite)}`;
-  const monto = empieza ? '' : soles(c.pagar ? c.pagar.resto : 0);
+  const pct = t.linea_cent ? Math.min(100, Math.max(c.deuda > 0 ? 2 : 0, Math.round(c.deuda / t.linea_cent * 1000) / 10)) : 0;
   return `
-    ${ver ? '' : htmlPlastico(t, etiqueta, monto)}
-    <section class="${ver ? 'card tj-resumen' : 'tj-uso-caja'}" aria-label="${ver ? esc(nombreTarjeta(t)) : 'Línea de crédito'}">
-      ${ver ? `<div class="tj-cab"><span class="plastico mini ${colorDe(t)}" aria-hidden="true"></span><h2>${esc(nombreTarjeta(t))}</h2>
-        <a class="enlace" href="#/tarjeta">Ver</a></div>
-      <p class="tj-et${vencido ? ' c-gasto' : ''}">${esc(etiqueta)}</p>
-      ${monto ? `<p class="tj-cifra">${monto}</p>` : ''}` : ''}
-      <div class="barra tj-barra"><span style="width:${pct}%"></span></div>
-      <div class="tj-uso"><span>Usado ${soles(c.deuda)}</span><span>Libre ${soles(c.libre)} de ${esc((t.linea_cent / 100).toLocaleString('es-PE'))}</span></div>
-    </section>
-    ${despues > 0 ? `<p class="ayuda tj-nota">Lo usado incluye ${soles(despues)} comprados después del cierre, que se pagan ${c.despues.length > 1 ? 'más adelante' : `en ${esc(mesSolo(c.despues[0].ciclo))}`}.</p>` : ''}`;
-}
-
-/** Para Inicio: la tarjeta y lo que de verdad queda. Solo en el mes actual. */
-export function htmlTarjetaInicio() {
-  if (estado.mes !== mesActual()) return '';
-  const lista = tarjetasActivas();
-  if (!lista.length) return '';
-  const cuentas = lista.map(t => ({ t, c: cuentaDe(t) }));
-  const deuda = cuentas.reduce((s, x) => s + x.c.deuda, 0);
-  const queda = resumenMes(estado.transacciones, estado.mes).saldo;
-  return cuentas.map(({ t, c }) => htmlResumen(t, c, { ver: true })).join('') + (deuda > 0 ? `
-    <section class="cuenta-bloque" aria-label="Tu saldo y la tarjeta">
-      <div><span>Tienes</span><span>${soles(queda + deuda)}</span></div>
-      <div class="c-link"><span>Debes en la tarjeta</span><span>− ${soles(deuda)}</span></div>
-      <div class="fin ${queda < 0 ? 'c-gasto' : 'c-ingreso'}"><span>Te queda de verdad</span><span>${soles(queda)}</span></div>
-    </section>` : '');
+    ${htmlPlastico(t, { etiqueta: 'Consumido', monto: soles(c.deuda), pie: `Disponible: ${soles(c.libre)}`, pct })}
+    ${c.pagar ? `
+      <section class="card tj-pagar"><div><p class="et${vencido ? ' c-gasto' : ''}">${vencido ? 'Debías pagar' : 'Pagar'} antes del ${esc(diaMes(c.pagar.limite))}</p>
+        <p class="cifra">${soles(c.pagar.resto)}</p></div><button type="button" class="btn btn-primario" data-pagar>Pagar</button></section>`
+      : `<p class="ayuda tj-nota">${empieza ? `Empiezas a anotar tus compras el ${esc(diaMes(t.desde))}.` : 'Nada por pagar.'}</p>`}`;
 }
 
 /* ---------- Pantalla ---------- */
 export function vistaTarjeta(cont) {
   const lista = tarjetasActivas();
   if (!lista.length) {
-    cont.innerHTML = `
+    cont.innerHTML = `${VOLVER}
       <div class="card vacio">
         ${icono.tarjeta(44)}
         <h3>Tu tarjeta es una forma de pagar</h3>
         <p>Anota cada compra cuando la haces, con su categoría. Verás cuánto debes y cuándo toca pagar.</p>
         <button type="button" class="btn btn-primario" id="tjNueva">${icono.mas(20)}Agregar mi tarjeta</button>
       </div>`;
-    cont.querySelector('#tjNueva').addEventListener('click', () => abrirTarjeta());
+    cont.querySelector('#tjNueva').addEventListener('click', () => abrirVincular());
     return;
   }
-  cont.innerHTML = lista.map(htmlTarjeta).join('')
-    + `<button type="button" class="btn-texto tj-mas" id="tjNueva">${icono.mas(17)}Agregar otra tarjeta</button>`;
-  cont.querySelector('#tjNueva').addEventListener('click', () => abrirTarjeta());
+  cont.innerHTML = VOLVER + lista.map(htmlTarjeta).join('');
 
   const de = b => estado.tarjetas.find(t => t.id === b.closest('[data-tj]').dataset.tj);
   const recur = id => estado.recurrentes.find(r => r.id === id);
   const al = (sel, fn) => cont.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => fn(b)));
-  al('[data-editar]', b => abrirTarjeta(de(b)));
+  al('[data-editar]', b => abrirVincular({ t: de(b) }));
   al('[data-pagar]', b => abrirPagar(de(b)));
   al('[data-id]', b => { const t = estado.transacciones.find(x => x.id === b.dataset.id); if (t) abrirRegistro(t); });
   al('[data-pago]', b => abrirPago(de(b), estado.tarjeta_pagos.find(p => p.id === b.dataset.pago)));
@@ -117,7 +73,7 @@ export function vistaTarjeta(cont) {
 function htmlTarjeta(t) {
   const c = cuentaDe(t);
   const abiertos = c.ciclos.filter(x => x.resto !== 0 && x.compras.length);
-  const hoy = hoyISO();
+  const hoy = hoyISO(), enCurso = cierreDe(t, cicloDe(t, hoy));
   const compra = x => {
     const quien = x.usado_por && x.usado_por !== t.creado_por ? nombrePila(estado.miembros.find(m => m.email === x.usado_por)) : '';
     const meta = [fechaCorta(x.fecha), x.usd_cent ? `${dolares(x.usd_cent)} · aprox.` : x.categoria, quien].filter(Boolean).join(' · ');
@@ -133,12 +89,12 @@ function htmlTarjeta(t) {
       ${htmlResumen(t, c)}
       ${hoy < t.desde ? htmlGuia(t) : ''}
       ${abiertos.map(x => `
-        <div class="sm-tit con-total"><span>${c.pagar === x ? `PAGAR ANTES DEL ${Number(x.limite.slice(8))} ${esc(mesCorto(x.ciclo).toUpperCase())}` : `SE PAGA EN ${esc(mesSolo(x.ciclo).toUpperCase())}`}</span>
-          <span${c.pagar === x ? ' class="c-link"' : ''}>${soles(x.resto)}</span></div>
+        <div class="sm-tit con-total"><span>${x.cierre >= hoy ? (x.cierre === enCurso ? 'COMPRAS DE ESTE CICLO' : `SE PAGA EN ${esc(mesSolo(x.ciclo).toUpperCase())}`) : 'LO QUE TOCA PAGAR'}</span>
+          <span>${soles(x.resto)}</span></div>
         ${x.cubierto > 0 ? `<p class="ayuda tj-nota">Ya pagaste ${soles(x.cubierto)} de ${soles(x.total)}.</p>` : ''}
         <div class="lista">${x.compras.map(compra).join('')}</div>`).join('')}
-      ${!abiertos.length && hoy >= t.desde ? '<p class="ayuda tj-nota">Cuando anotes un gasto, elige “Tarjeta” en “¿Con qué pagaste?” y aparecerá aquí.</p>' : ''}
-      ${c.pagar ? '<button type="button" class="btn btn-primario btn-bloque" data-pagar>Pagar tarjeta</button>' : ''}
+      ${!abiertos.length && hoy >= t.desde ? '<p class="ayuda tj-nota">Cuando anotes un gasto, elige “Crédito” en “¿Con qué pagaste?” y aparecerá aquí.</p>' : ''}
+      ${c.deuda > 0 ? '<p class="ayuda tj-nota">“Consumido” es todo lo que debes: lo que toca pagar más lo de este ciclo.</p>' : ''}
       ${htmlRecurrentes(t)}
       ${t.notas ? `<p class="ayuda tj-nota">${esc(t.notas)}</p>` : ''}
       ${c.pagos.length ? `
@@ -153,95 +109,6 @@ function htmlTarjeta(t) {
     </div>`;
 }
 
-/** Cómo se empieza sin perder ni duplicar nada. */
-function htmlGuia({ desde, dia_cierre, dia_pago }) {
-  const primero = cicloDe({ dia_cierre, dia_pago }, desde), anterior = sumarMeses(primero, -1);
-  const fila = (ico, t, d, on) => `
-    <div class="mov" style="cursor:default"><span class="tj-ico${on ? '' : ' apagado'}" aria-hidden="true">${ico}</span>
-      <span class="izq" style="flex:1"><span class="desc" style="display:block">${t}</span><span class="meta completa" style="display:block">${d}</span></span></div>`;
-  return `
-    <div class="lista tj-guia">
-      ${fila(icono.calendario(20), `Hasta el ${esc(fechaCorta(sumarDias(desde, -1)))}`, 'Como ahora. No anotas esas compras una por una.')}
-      ${fila(icono.calendario(20), `Desde el ${esc(fechaCorta(desde))}`, 'Anotas cada compra con “Tarjeta”.', true)}
-      ${fila(icono.check(20), `Pago de ${esc(mesSolo(anterior))}`, 'Pagas lo anterior y lo anotas como gasto, igual que siempre.')}
-      ${fila(icono.check(20), `Pago de ${esc(mesSolo(primero))}`, 'Primer pago nuevo: ya no es un gasto, baja la deuda.', true)}
-    </div>
-    <div class="aviso bien">Nada se pierde ni se cuenta dos veces. En ${esc(mesSolo(anterior))} verás juntos el pago anterior y las compras nuevas: ese mes saldrá más alto, solo una vez.</div>`;
-}
-
-/* ---------- Datos de la tarjeta ---------- */
-function abrirTarjeta(t = null) {
-  const tieneMovs = !!t && (comprasDe(t, estado.transacciones).length > 0 || estado.tarjeta_pagos.some(p => p.tarjeta_id === t.id));
-  abrirHoja({
-    titulo: t ? 'Datos de la tarjeta' : 'Agregar mi tarjeta',
-    cuerpo: `
-      <form id="fTj" novalidate autocomplete="off">
-        <div class="dos-col">
-          <div class="campo"><label for="tLinea">Línea total</label>
-            <input id="tLinea" class="entrada" inputmode="decimal" placeholder="S/ 0.00" value="${t ? centimosATexto(t.linea_cent) : ''}" /></div>
-          <div class="campo"><label for="tCierre">Cierra el día</label>
-            <input id="tCierre" class="entrada" inputmode="numeric" maxlength="2" placeholder="Ej: 10" value="${t?.dia_cierre ?? ''}" /></div>
-        </div>
-        <div class="dos-col">
-          <div class="campo"><label for="tPago">Paga antes del</label>
-            <input id="tPago" class="entrada" inputmode="numeric" maxlength="2" placeholder="Ej: 5" value="${t?.dia_pago ?? ''}" /></div>
-          <div class="campo"><label for="tNombre">Banco</label>
-            <input id="tNombre" class="entrada" maxlength="40" value="${esc(t?.nombre || '')}" placeholder="Ej: mi banco" /></div>
-        </div>
-        ${tieneMovs ? '' : `<div class="campo"><label for="tDesde">Empiezo a anotar desde</label>
-          <input id="tDesde" class="entrada" type="date" value="${t?.desde || ''}" /></div>`}
-        <div class="campo"><label for="tNotas">Nota (opcional)</label>
-          <input id="tNotas" class="entrada" maxlength="200" value="${esc(t?.notas || '')}" placeholder="Ej: la membresía se cobra en marzo" /></div>
-        <div class="campo"><span class="etiqueta" id="tColorE">Color de la tarjeta</span>
-          <div class="pl-colores" id="tColor" role="radiogroup" aria-labelledby="tColorE">${COLORES.map(([k, n]) => `
-            <button type="button" role="radio" data-color="${k}" aria-checked="${k === colorDe(t || {})}"><span class="plastico mini ${k}" aria-hidden="true"></span>${n}</button>`).join('')}</div></div>
-        <p class="ayuda">No escribas el número de tu tarjeta ni su clave: no hacen falta.</p>
-        <div id="tErr" class="error-campo" aria-live="polite"></div>
-        <div id="tGuia" class="tj"></div>
-      </form>`,
-    pie: `<button type="submit" form="fTj" class="btn btn-primario btn-bloque">Guardar</button>
-      ${t ? '<button type="button" class="btn-texto" id="tDejar">Ya no uso esta tarjeta</button>' : ''}`,
-    alMontar: hoja => {
-      const $ = s => hoja.querySelector(s);
-      const dia = s => { const n = Number($(s).value.trim()); return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null; };
-      $('#tColor').addEventListener('click', e => {
-        const b = e.target.closest('[data-color]');
-        if (b) $('#tColor').querySelectorAll('[data-color]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-      });
-      let tocado = !!t;
-      const pintarGuia = () => {
-        const dia_cierre = dia('#tCierre'), dia_pago = dia('#tPago');
-        if (dia_cierre && !tocado && $('#tDesde')) $('#tDesde').value = inicioSugerido(dia_cierre, hoyISO());
-        const desde = $('#tDesde')?.value;
-        $('#tGuia').innerHTML = !t && desde && dia_cierre && dia_pago && dia_cierre !== dia_pago ? htmlGuia({ desde, dia_cierre, dia_pago }) : '';
-      };
-      ['#tCierre', '#tPago'].forEach(s => $(s).addEventListener('input', pintarGuia));
-      $('#tDesde')?.addEventListener('change', () => { tocado = true; pintarGuia(); });
-      $('#fTj').addEventListener('submit', async e => {
-        e.preventDefault();
-        const linea_cent = aCentimos($('#tLinea').value), dia_cierre = dia('#tCierre'), dia_pago = dia('#tPago');
-        const nombre = $('#tNombre').value.trim(), desde = $('#tDesde') ? $('#tDesde').value : t.desde;
-        const mal = (txt, s) => { $('#tErr').textContent = txt; $(s).focus(); };
-        if (!linea_cent) return mal('Escribe la línea total (ej: 2500)', '#tLinea');
-        if (!dia_cierre) return mal('Escribe el día en que cierra (1 a 31)', '#tCierre');
-        if (!dia_pago) return mal('Escribe el último día para pagar (1 a 31)', '#tPago');
-        if (dia_cierre === dia_pago) return mal('El cierre y el pago no pueden ser el mismo día', '#tPago');
-        if (!nombre) return mal('Escribe el banco', '#tNombre');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(desde)) return mal('Elige desde cuándo empiezas', '#tDesde');
-        await guardarNegocio('tarjetas', { ...(t ? { id: t.id } : {}), nombre, linea_cent, dia_cierre, dia_pago, desde, notas: $('#tNotas').value.trim(), color: $('#tColor [aria-checked="true"]').dataset.color, archivado: 0 });
-        cerrarHojaYVolver();
-        aviso('Tarjeta guardada');
-      });
-      $('#tDejar')?.addEventListener('click', async () => {
-        if (cuentaDe(t).deuda > 0) { $('#tErr').textContent = 'Todavía tiene deuda. Registra el pago y después quítala.'; $('#tErr').scrollIntoView({ block: 'center' }); return; }
-        await guardarNegocio('tarjetas', { ...t, archivado: 1 });
-        cerrarHojaYVolver();
-        aviso('Tarjeta quitada. Sus compras siguen en Movimientos.', { accion: 'Deshacer', ms: 8000, alAccion: () => guardarNegocio('tarjetas', { ...t, archivado: 0 }) });
-      });
-    },
-  });
-}
-
 /* ---------- Pagar ---------- */
 export function abrirPagar(t) {
   const x = cuentaDe(t).pagar;
@@ -250,6 +117,8 @@ export function abrirPagar(t) {
   const usd = Math.max(0, x.usd_cent - yaUsd);
   const enDolares = usd ? Math.min(x.resto, x.total - x.soles) : 0;
   const enSoles = usd ? Math.max(0, Math.min(x.resto - enDolares, x.soles - yaSoles)) : x.resto;
+  // La plata sale de una cuenta propia: por defecto, la del mismo banco
+  const propias = ordenarCuentas(misCuentas()), preferida = propias.find(y => t.banco && y.banco === t.banco);
   let porque = null;   // al pagar de menos: 'parte' o 'menos'
   abrirHoja({
     titulo: `Pago de ${mesSolo(x.ciclo)}`,
@@ -265,6 +134,8 @@ export function abrirPagar(t) {
         ${usd ? '<p class="ayuda" id="pDolA" style="text-align:left">En soles: lo que el banco te cobró por los dólares.</p>' : ''}
         <div class="campo"><label for="pFecha">Fecha</label>
           <input id="pFecha" class="entrada" type="date" value="${hoyISO()}" max="${hoyISO()}" /></div>
+        ${propias.length ? `<div class="campo"><label for="pDe">¿De qué cuenta pagaste?</label>
+          <select id="pDe" class="entrada"><option value="">Otra o no sé</option>${propias.map(x => `<option value="${esc(x.id)}"${x === preferida ? ' selected' : ''}>${esc(nombreCorto(x, propias, false))} · ${soles(saldoCuenta(x, estado))}</option>`).join('')}</select></div>` : ''}
         <div id="pCuenta" aria-live="polite" class="tj"></div>
         <div id="pErr" class="error-campo" aria-live="polite"></div>
       </form>`,
@@ -314,13 +185,13 @@ export function abrirPagar(t) {
         const deudaAntes = cuentaDe(t).deuda;
         try {
           await guardarJuntos([
-            { tabla: 'tarjeta_pagos', datos: { id, tarjeta_id: t.id, ciclo: x.ciclo, fecha, soles_cent: r.s, dolares_cent: r.d, usd_cent: r.d ? usd : 0, ajuste_cent, ajuste_id } },
+            { tabla: 'tarjeta_pagos', datos: { id, tarjeta_id: t.id, ciclo: x.ciclo, fecha, soles_cent: r.s, dolares_cent: r.d, usd_cent: r.d ? usd : 0, ajuste_cent, ajuste_id, cuenta_id: $('#pDe')?.value || '' } },
             ...(ajuste_cent ? [{ tabla: 'transacciones', datos: {
               id: ajuste_id, fecha, tipo: ajuste_cent > 0 ? 'Gasto' : 'Ingreso', monto_cent: Math.abs(ajuste_cent),
               categoria: ajuste_cent > 0 ? 'Deudas/Cuotas' : 'Otros Ingresos',
               descripcion: ajuste_cent > 0 ? 'Diferencia al pagar la tarjeta' : 'La tarjeta costó menos de lo anotado',
               notas: `Pago de ${mesSolo(x.ciclo)}`, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '',
-              lat: '', lng: '', lugar_id: '', tarjeta_id: '', usd_cent: 0, usado_por: '', recurrente_id: '',
+              lat: '', lng: '', lugar_id: '', tarjeta_id: '', usd_cent: 0, usado_por: '', recurrente_id: '', cuenta_id: '',
             } }] : []),
           ]);
         } catch (err) {

@@ -38,6 +38,11 @@ export const icono = {
   cuenta:      (t) => svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', t),
   tarjeta:     (t) => svg('<rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4"/>', t),
   repetir:     (t) => svg('<path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>', t),
+  efectivo:    (t) => svg('<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/>', t),
+  ida:         (t) => svg('<path d="M7 17L17 7M8 7h9v9"/>', t),
+  venida:      (t) => svg('<path d="M17 7L7 17M16 17H7V8"/>', t),
+  cambio:      (t) => svg('<path d="M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/>', t),
+  campana:     (t) => svg('<path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7M10 20a2 2 0 0 0 4 0"/>', t),
   logo:        (t) => svg('<path d="M4 20V11M10 20V6M16 20v-8M21 20H3"/>', t, 'stroke-width="2.5"'),
 };
 

@@ -1,5 +1,6 @@
 /* ============================================================
-   Avisos de pago capturados por la app Android (etapa de aprendizaje)
+   Avisos de pago capturados por la app Android. Cada persona ve solo los suyos.
+   La publicidad y las claves se descartan; los códigos de seguridad se borran.
 
    POST /api/avisos  { avisos: [{ id, app, titulo, texto, recibido_en }] }
         → { guardados: [id, …], descartados: [id, …] }
@@ -9,6 +10,8 @@
         → { avisos: [...] }        (los más recientes primero)
    Los dos requieren sesión.
    ============================================================ */
+
+import { sinCodigos, avisoUtil } from '../public/js/avisos-pago.js';
 
 const MAX_POR_ENVIO = 100;
 const ID_RE = /^av[A-Za-z0-9]{20}$/;
@@ -30,8 +33,8 @@ export async function recibirAvisos(request, env, usuario, json) {
   for (const a of lista) {
     const id = a && typeof a.id === 'string' && a.id.length <= 64 ? a.id : null;
     const titulo = textoLimpio(a?.titulo, 300);
-    const texto = textoLimpio(a?.texto, 1000);
-    if (!a || !ID_RE.test(a.id) || !APP_RE.test(a.app) || !ISO_RE.test(a.recibido_en) || (!titulo && !texto)) {
+    const texto = sinCodigos(textoLimpio(a?.texto, 1000));
+    if (!a || !ID_RE.test(a.id) || !APP_RE.test(a.app) || !ISO_RE.test(a.recibido_en) || (!titulo && !texto) || !avisoUtil({ titulo, texto })) {
       if (id) descartados.push(id);
       continue;
     }
@@ -44,9 +47,9 @@ export async function recibirAvisos(request, env, usuario, json) {
   return json({ guardados, descartados });
 }
 
-export async function leerAvisos(url, env, json) {
+export async function leerAvisos(url, env, usuario, json) {
   const limite = Math.min(300, Math.max(1, Number.parseInt(url.searchParams.get('limite') || '100', 10) || 100));
   const { results } = await env.DB.prepare(
-    'SELECT id, app, titulo, texto, recibido_en, usuario FROM avisos ORDER BY recibido_en DESC LIMIT ?1').bind(limite).all();
+    'SELECT id, app, titulo, texto, recibido_en, usuario FROM avisos WHERE usuario = ?1 ORDER BY recibido_en DESC LIMIT ?2').bind(usuario.email, limite).all();
   return json({ avisos: results });
 }

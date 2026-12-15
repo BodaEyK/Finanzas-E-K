@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '564b4cb860';
+const VERSION = 'c19ef360a3';
 const FECHA = '2026-12-15';
-const NOVEDADES = 'La hora y la batería del celular se leen bien';
+const NOVEDADES = 'Tus cuentas con su saldo, tarjetas con su diseño y pagos por revisar';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
@@ -45,6 +45,7 @@ const ARCHIVOS = [
   '/js/vistas/revision.js', '/js/boletas.js', '/js/vistas/negocio-boleta.js', '/js/vistas/evento-campo.js',
   '/js/vistas/eventos.js',
   '/js/tarjeta.js', '/js/vistas/tarjeta.js', '/js/vistas/pago-campo.js',
+  '/js/cuentas.js', '/js/avisos-pago.js', '/js/revisar.js', '/js/vistas/cuentas.js', '/js/vistas/vincular.js', '/js/vistas/plastico.js', '/js/vistas/por-revisar.js',
   '/js/vistas/inicio.js',
   '/js/vistas/movimientos.js',
   '/js/vistas/presupuesto.js',

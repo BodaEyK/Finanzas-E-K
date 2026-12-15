@@ -53,8 +53,8 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
   };
   // Con qué se pagó: al editar, lo que ya tenían sus gastos
   if (!b.pago) {
-    const g = original && estado.transacciones.find(t => t.boleta_id === original.id);
-    b.pago = { tarjeta_id: g?.tarjeta_id || '', usado_por: g?.usado_por || '' };
+    const g = original ? estado.transacciones.find(t => t.boleta_id === original.id) : {};
+    b.pago = { tarjeta_id: g?.tarjeta_id, usado_por: g?.usado_por, cuenta_id: g?.cuenta_id };
   }
   let campoPago;
   let guardada = false;
@@ -147,7 +147,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       <div id="vPago"></div>
       <div id="vPagoErr" class="error-campo" aria-live="polite"></div>
       ${original ? '' : '<div class="campo"><span class="etiqueta">Evento</span><div id="vEvento"></div></div>'}`);
-    campoPago = montarCampoPago(hoja.querySelector('#vPago'), { inicial: b.pago, fecha: b.fecha });
+    campoPago = montarCampoPago(hoja.querySelector('#vPago'), { inicial: b.pago, nuevo: !original, fecha: b.fecha, monto: () => original ? 0 : b.total_cent });
     hoja.querySelector('#vPago').addEventListener('click', () => { b.pago = campoPago.valor(); hoja.querySelector('#vPagoErr').textContent = ''; });
     if (!original) montarCampoEvento(hoja.querySelector('#vEvento'), b.evento || '', v => { b.evento = v; });
     conectarFoto();
@@ -297,11 +297,11 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
     const btn = hoja.querySelector('#vGuardar');
     if (campoPago.error()) {
       const err = hoja.querySelector('#vPagoErr');
-      err.textContent = 'Elige “Efectivo o cuenta” o corrige la fecha de la boleta.';
+      err.textContent = campoPago.error();
       err.scrollIntoView({ block: 'center' });
       return;
     }
-    if (campoPago.hay) b.pago = campoPago.valor();
+    if (campoPago.hay) { b.pago = campoPago.valor(); campoPago.recordar(); }
     btn.disabled = true;
     if (original) {
       // El sello del QR se mantiene solo si total y fecha siguen siendo los verificados
