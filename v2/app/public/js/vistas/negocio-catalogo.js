@@ -9,6 +9,7 @@ import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { rutaNegocio, cabecera, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, conectarSegmento, valorSegmento } from './negocio-comun.js';
 import { iconoProductoNeg } from './venta.js';
+import { abrirPaseBoleta, pendientesDeBoleta, ultimoPase, olvidarPase } from './negocio-boleta.js';
 
 const ICONOS = [
   ['snack', 'Bolsa'], ['galleta', 'Galleta'], ['chocolate', 'Chocolate'], ['dona', 'Dona'],
@@ -215,11 +216,13 @@ const filtroCom = { texto: '', opcion: '' };
 export function vistaCompras(cont, negocio) {
   const clave = 'compras:' + negocio.id;
   if (hayQueMontar(cont, clave)) {
+    olvidarPase();
     cont.innerHTML = `
       <div class="col-a fija" data-vista="${esc(clave)}">
         ${cabecera('Catálogo', rutaNegocio(negocio.id, 'catalogo'), 'Compras')}
         <div id="cResumen"></div>
         <button type="button" class="btn btn-primario btn-bloque" id="cNueva">${icono.mas(18)}Registrar compra</button>
+        <div id="cPase"></div>
         <div id="cPend"></div>
       </div>
       <div class="col-b">
@@ -231,7 +234,8 @@ export function vistaCompras(cont, negocio) {
     cont.querySelector('#cPend').addEventListener('click', e => {
       const b = e.target.closest('[data-gasto]');
       const t = b && estado.transacciones.find(x => x.id === b.dataset.gasto);
-      if (t) abrirCompra(negocio, null, '', { fecha: t.fecha, costo_cent: Number(b.dataset.falta), transaccion_id: t.id });
+      if (t && b.dataset.boleta) abrirPaseBoleta(negocio, t);
+      else if (t) abrirCompra(negocio, null, '', { fecha: t.fecha, costo_cent: Number(b.dataset.falta), transaccion_id: t.id });
     });
     cont.querySelector('#cLista').addEventListener('click', e => {
       const b = e.target.closest('[data-compra]');
@@ -258,16 +262,22 @@ function pintarCompras(cont, negocio) {
       <div class="nota">${compras.length} compra${compras.length === 1 ? '' : 's'}${q && unidades ? ` · ${unidades} unidades` : ''}</div></section>`;
   cont.querySelector('.filtros-caja').hidden = !delMes.length;
 
+  const pase = ultimoPase?.negocio === negocio.id ? ultimoPase : null;
+  cont.querySelector('#cPase').innerHTML = pase ? `
+    <section class="card pase-hecho"><span class="casilla si" aria-hidden="true">${icono.check(14)}</span>
+      <span><strong>${pase.n} producto${pase.n > 1 ? 's' : ''} agregado${pase.n > 1 ? 's' : ''}</strong>
+        <span class="meta">${pase.unidades} unidades · ${soles(pase.total)}${pase.nuevos ? ` · ${pase.nuevos} nuevo${pase.nuevos > 1 ? 's' : ''} en el catálogo` : ''}</span></span></section>` : '';
+
   // Gastos de la casa en categoría Negocio que todavía no se anotaron como compra
   const pend = gastosSinCompra(d, estado.transacciones, negocio.id);
   cont.querySelector('#cPend').innerHTML = pend.length ? `
     <section class="card gastos-pend">
       <h3>${pend.length === 1 ? '1 gasto de la casa' : `${pend.length} gastos de la casa`} sin compra anotada</h3>
       <p class="meta">Están en tus finanzas con categoría Negocio. Anota qué compraste para que sume al stock.</p>
-      ${pend.map(x => `
-        <button type="button" class="prestamo-fila" data-gasto="${esc(x.gasto.id)}" data-falta="${x.falta}">
+      ${pend.map(x => ({ ...x, productos: pendientesDeBoleta(negocio, x.gasto).length })).map(x => `
+        <button type="button" class="prestamo-fila" data-gasto="${esc(x.gasto.id)}" data-falta="${x.falta}" ${x.productos ? 'data-boleta="1"' : ''}>
           <span>${esc(x.gasto.descripcion)} · ${esc(tituloDia(x.gasto.fecha))}</span>
-          <span class="c-primario">${x.falta < x.gasto.monto_cent ? 'falta ' : ''}${soles(x.falta)} · Anotar</span>
+          <span class="c-primario">${x.falta < x.gasto.monto_cent ? 'falta ' : ''}${soles(x.falta)} · ${x.productos ? `Pasar ${x.productos}` : 'Anotar'}</span>
         </button>`).join('')}
     </section>` : '';
 
@@ -381,7 +391,9 @@ export function abrirCompra(negocio, previa, productoId = '', inicial = {}) {
           const lista = candidatos();
           // Si nadie eligió, se sugiere el gasto del mismo día y monto exacto (si hay)
           let elegido = txElegido;
-          if (!elegido) elegido = lista.find(c => c.dias === 0 && c.falta === x.costo)?.t.id || 'nuevo';
+          if (!elegido) elegido = (lista.find(c => c.dias === 0 && c.falta === x.costo)
+            // …o uno de Negocio del mismo día al que le falta anotar (varias compras de una boleta)
+            || lista.find(c => c.dias === 0 && c.t.categoria === 'Negocio' && x.costo > 0 && c.falta > x.costo))?.t.id || 'nuevo';
           caja.innerHTML = `
             <span class="etiqueta" id="mCasaEt">¿Ya está en tus finanzas?</span>
             <div class="lista gasto-opciones" role="radiogroup" aria-labelledby="mCasaEt">
@@ -605,21 +617,28 @@ export function abrirAjusteStock(negocio, producto) {
 /* ---------- Gasto de la casa en categoría Negocio → compra del negocio ---------- */
 /** Después de guardar un gasto "Negocio" en tus finanzas: ¿es mercadería? */
 export function ofrecerCompraDeGasto(tx) {
-  const negocios = estado.negocios.filter(n => !n.archivado && n.usa_stock && estado.neg_productos.some(p => p.negocio_id === n.id));
-  if (!negocios.length) return;
+  const deBoleta = n => pendientesDeBoleta(n, tx).length;
+  const negocios = estado.negocios.filter(n => !n.archivado && n.usa_stock
+    && (deBoleta(n) || estado.neg_productos.some(p => p.negocio_id === n.id)));
+  if (!negocios.length) return false;
+  const nBoleta = deBoleta(negocios[0]);
   const anotar = negocio => {
     cerrarHojaYVolver();
     setTimeout(() => {
       location.hash = rutaNegocio(negocio.id, 'compras');
-      setTimeout(() => abrirCompra(negocio, null, '', { fecha: tx.fecha, costo_cent: tx.monto_cent, transaccion_id: tx.id }), 350);
+      setTimeout(() => nBoleta ? abrirPaseBoleta(negocio, tx)
+        : abrirCompra(negocio, null, '', { fecha: tx.fecha, costo_cent: tx.monto_cent, transaccion_id: tx.id }), 350);
     }, 300);
   };
   abrirHoja({
     titulo: 'Gasto guardado',
-    cuerpo: `<p style="margin:0;line-height:1.5">¿Es mercadería para ${negocios.length === 1 ? `<strong>${esc(negocios[0].nombre)}</strong>` : 'un negocio'}?
-      Anota qué compraste y se suma al stock. Queda conectado a este gasto: no lo anotas dos veces.</p>
+    cuerpo: `${nBoleta ? `<section class="card pase-gasto"><span><strong>${esc(tx.descripcion)}</strong><strong>${soles(tx.monto_cent)}</strong></span>
+        <span class="meta">${esc(tituloDia(tx.fecha))} · ${nBoleta} producto${nBoleta > 1 ? 's' : ''} · con boleta</span></section>` : ''}
+      <p style="margin:0;line-height:1.5">¿Es mercadería para ${negocios.length === 1 ? `<strong>${esc(negocios[0].nombre)}</strong>` : 'un negocio'}?
+      ${nBoleta ? (nBoleta > 1 ? `Los ${nBoleta} productos ya están leídos: revísalos y entran juntos al stock.` : 'El producto ya está leído: revísalo y entra al stock.')
+        : 'Anota qué compraste y se suma al stock. Queda conectado a este gasto: no lo anotas dos veces.'}</p>
       <p class="ayuda" style="margin:10px 0 0">Si ahora no, aparece en Compras del negocio hasta que lo anotes.</p>`,
-    pie: `${negocios.map(n => `<button type="button" class="btn btn-primario btn-bloque" data-neg="${esc(n.id)}">${negocios.length === 1 ? 'Anotar la compra' : 'Compra para ' + esc(n.nombre)}</button>`).join('')}
+    pie: `${negocios.map(n => `<button type="button" class="btn btn-primario btn-bloque" data-neg="${esc(n.id)}">${negocios.length === 1 ? (nBoleta > 1 ? `Pasar los ${nBoleta} productos` : nBoleta ? 'Pasar el producto' : 'Anotar la compra') : 'Compra para ' + esc(n.nombre)}</button>`).join('')}
       <button type="button" class="btn btn-secundario btn-bloque" id="gAhoraNo">Ahora no</button>`,
     alMontar: hoja => {
       hoja.querySelectorAll('[data-neg]').forEach(b => b.addEventListener('click', () => anotar(negocios.find(n => n.id === b.dataset.neg))));

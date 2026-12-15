@@ -109,8 +109,9 @@ const DEF = {
       negocio_id: idRef(), fecha, producto_id: idRef(), paquetes: entero(0, 10000),
       unidades: entero(1, 100000), costo_cent: cent(0), notas: texto(200),
       pago: opcional(opcion(PAGOS_COMPRA)), transaccion_id: opcional(idRef(false)), prestamo_id: opcional(idRef(false)),
+      origen_id: opcional(idRef(false)),   // producto de la boleta del que salió
     },
-    conservar: { pago: "''", transaccion_id: "''", prestamo_id: "''" },
+    conservar: { pago: "''", transaccion_id: "''", prestamo_id: "''", origen_id: "''" },
     revisar: f => {
       if (f.pago === 'prestamo' && !f.prestamo_id) return 'falta el préstamo';
       if (f.pago !== null && f.pago !== 'prestamo' && f.prestamo_id) return 'préstamo sin pago prestado';
@@ -157,6 +158,8 @@ const DEF = {
       nombre: texto(60, true), icono: emoji, lat: coord(90), lng: coord(180), direccion: texto(120),
     },
   },
+  // No es de negocios: eventos creados a mano (pueden estar vacíos)
+  eventos: { campos: { nombre: texto(60, true) } },
   neg_ajustes: {
     campos: {
       negocio_id: idRef(), cliente_id: idRef(), fecha, tipo: opcion(TIPOS_AJUSTE),

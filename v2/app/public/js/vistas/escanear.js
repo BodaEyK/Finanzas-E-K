@@ -168,9 +168,10 @@ export function abrirEscaner() {
         try {
           const imagenes = await Promise.all(fotos.map(async f => ({ tipo: 'image/jpeg', datos: await aBase64(f.blob) })));
           const { boleta } = await postJSON('/api/escanear', { imagenes, qr: qr?.texto || '' }, { signal: control.signal });
+          const blobs = fotos.map(f => f.blob);   // para comparar al revisar (no se guardan)
           cerrarHojaYVolver();
           // Se espera a que cierre la hoja para abrir la revisión
-          setTimeout(() => abrirRevision(boleta, qr), 300);
+          setTimeout(() => abrirRevision(boleta, qr, null, { fotos: blobs }), 300);
         } catch (err) {
           if (err.name === 'AbortError') return;
           if (err instanceof SinSesion) return;

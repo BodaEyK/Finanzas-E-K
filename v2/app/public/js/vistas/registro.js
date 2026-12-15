@@ -7,13 +7,14 @@
 import { estado, guardarTransaccion, borrarTransaccion, restaurarTransaccion, nombreDe } from '../estado.js';
 import { ofrecerCompraDeGasto } from './negocio-catalogo.js';
 import { categoriasDe } from '../categorias.js';
-import { sugerenciasDescripcion, categoriasFrecuentes, agruparEventos, pareceProducto } from '../calculos.js';
+import { sugerenciasDescripcion, categoriasFrecuentes, pareceProducto } from '../calculos.js';
 import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, fechaCorta } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 import { abrirEscaner } from './escanear.js';
 import { abrirBoleta } from './boleta.js';
 import { montarCampoLugar } from './lugar-campo.js';
+import { montarCampoEvento } from './evento-campo.js';
 
 const CHIPS_VISIBLES = 6;
 
@@ -41,7 +42,6 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
   };
 
   const sugerencias = sugerenciasDescripcion(estado.transacciones);
-  const eventos = agruparEventos(estado.transacciones).map(e => e.nombre);
 
   const autor = editando && existente.creado_por
     ? `<p class="ayuda">Registrado por ${esc(nombreDe(existente.creado_por))}${existente.modificado_por && existente.modificado_por !== existente.creado_por ? ` · editado por ${esc(nombreDe(existente.modificado_por))}` : ''}</p>`
@@ -104,9 +104,8 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
         </div>
 
         <div class="campo" id="rEventoCampo" ${f.mostrarEvento ? '' : 'hidden'}>
-          <label for="rEvento">Evento <span class="ayuda">(viaje, cumpleaños, mudanza…)</span></label>
-          <input id="rEvento" class="entrada" maxlength="60" list="rEventos" value="${esc(f.evento)}" placeholder="Ej: Viaje a Cusco" />
-          <datalist id="rEventos">${eventos.map(e => `<option value="${esc(e)}"></option>`).join('')}</datalist>
+          <span class="etiqueta">Evento</span>
+          <div id="rEvento"></div>
         </div>
 
         <div class="campo" id="rNotasCampo" ${f.mostrarNotas ? '' : 'hidden'}>
@@ -212,9 +211,10 @@ function montar(hoja, f, existente, sugerencias, opciones = {}) {
     const abrir = campo.hidden;
     campo.hidden = !abrir;
     btn.setAttribute('aria-expanded', String(abrir));
-    if (abrir) input.focus();
+    if (abrir) input?.focus();
   });
-  desplegar($('#rBtnEvento'), $('#rEventoCampo'), $('#rEvento'));
+  const campoEvento = montarCampoEvento($('#rEvento'), f.evento);
+  desplegar($('#rBtnEvento'), $('#rEventoCampo'));
   desplegar($('#rBtnNotas'), $('#rNotasCampo'), $('#rNotas'));
 
   /* --- Producto vinculado (solo gastos sin boleta) --- */
@@ -311,15 +311,15 @@ function montar(hoja, f, existente, sugerencias, opciones = {}) {
       const fila = await guardarTransaccion({
         ubicacion,
         id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha,
-        evento: $('#rEventoCampo').hidden ? '' : $('#rEvento').value,
+        evento: $('#rEventoCampo').hidden ? '' : campoEvento.valor(),
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,
         ...(f.puedeProducto ? { producto_id: f.tipo === 'Gasto' ? f.producto_id : '', cantidad: f.tipo === 'Gasto' && f.producto_id ? f.cantidad : 0 } : {}),
       });
       cerrarHojaYVolver();
       const cuando = fila.fecha === hoyISO() ? '' : ` (${fechaCorta(fila.fecha)})`;
       aviso(f.id ? 'Cambios guardados' : `${fila.tipo} de ${soles(fila.monto_cent)} guardado${cuando}`);
-      // Un gasto nuevo en categoría Negocio: ofrecer anotar la compra en el negocio
-      if (!f.id && fila.tipo === 'Gasto' && fila.categoria === 'Negocio') setTimeout(() => ofrecerCompraDeGasto(fila), 350);
+      // Un gasto que entra a la categoría Negocio: ofrecer anotar la compra en el negocio
+      if ((!f.id || existente.categoria !== 'Negocio') && fila.tipo === 'Gasto' && fila.categoria === 'Negocio') setTimeout(() => ofrecerCompraDeGasto(fila), 350);
     } catch (err) {
       console.error(err);
       aviso('No se pudo guardar. Inténtalo de nuevo.');

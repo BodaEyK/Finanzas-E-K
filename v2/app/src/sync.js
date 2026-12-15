@@ -13,6 +13,7 @@
    ============================================================ */
 
 import { CATEGORIAS_GASTO, categoriaValida } from '../public/js/categorias.js';
+import { codigoValido } from '../public/js/boletas.js';
 import { TABLAS_NEGOCIO, SELECTS_NEGOCIOS } from './negocios.js';
 
 const MAX_CAMBIOS_POR_ENVIO = 200;
@@ -269,8 +270,10 @@ function limpiarItem(it) {
   if (!Number.isInteger(it.precio_cent) || it.precio_cent < 0 || it.precio_cent > MAX_CENT) return { error: 'precio' };
   if (!Number.isInteger(it.total_cent) || it.total_cent < 0 || it.total_cent > MAX_CENT) return { error: 'total' };
   if (!CATEGORIAS_GASTO.includes(it.categoria))                  return { error: 'categoría' };
+  const codigo = it.codigo || '';
+  if (codigo && !codigoValido(codigo))                           return { error: 'código de barras' };
   return { item: {
-    texto: textoBoleta, producto_id, nombre, cantidad: Math.round(it.cantidad * 1000) / 1000,
+    texto: textoBoleta, codigo, producto_id, nombre, cantidad: Math.round(it.cantidad * 1000) / 1000,
     unidad: it.unidad, precio_cent: it.precio_cent, total_cent: it.total_cent, categoria: it.categoria,
   } };
 }

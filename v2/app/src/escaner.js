@@ -9,7 +9,7 @@
 
    POST /api/escanear  { imagenes: [{ tipo, datos(base64) }], qr? }
      → { boleta: { tienda, ruc, comprobante, fecha, total_cent,
-                   items: [{ texto, nombre, producto_id, cantidad, unidad,
+                   items: [{ texto, codigo, nombre, producto_id, cantidad, unidad,
                              precio_cent, total_cent, categoria, dudoso }] },
          aviso }
 
@@ -22,6 +22,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { CATEGORIAS_GASTO } from '../public/js/categorias.js';
+import { codigoValido } from '../public/js/boletas.js';
 
 const MODELO_CLAUDE = 'claude-opus-5-5';
 const MODELO_GRATIS = '@cf/meta/llama-4-scout-17b-16e-instruct';
@@ -48,9 +49,10 @@ const ESQUEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['texto', 'nombre', 'producto_id', 'cantidad', 'unidad', 'precio_unitario', 'total', 'categoria', 'dudoso'],
+        required: ['texto', 'codigo', 'nombre', 'producto_id', 'cantidad', 'unidad', 'precio_unitario', 'total', 'categoria', 'dudoso'],
         properties: {
           texto: { type: 'string' },
+          codigo: { type: 'string' },
           nombre: { type: 'string' },
           producto_id: { type: 'string' },
           cantidad: { type: 'number' },
@@ -74,7 +76,10 @@ Devuelve exactamente lo que dice el comprobante:
 - fecha: fecha de emisión en formato AAAA-MM-DD, o "" si no se ve.
 - total: importe total pagado.
 - items: un elemento por línea de producto, en el orden de la boleta.
-  · texto: el texto tal como aparece impreso (abreviado, en mayúsculas).
+  · texto: el texto tal como aparece impreso (abreviado, en mayúsculas), sin el código de barras.
+    Cópialo letra por letra. La impresora puede estar gastada: un 6 al que le falta el trazo izquierdo parece un 5
+    (el 5 verdadero tiene el techo recto). Si dudas de un número, marca dudoso.
+  · codigo: el código de barras de 8 a 14 dígitos impreso en la línea del producto (ej. "7750885024358"), o "" si la boleta no lo trae. No lo inventes.
   · nombre: un nombre claro en español con la presentación, ej. "Leche evaporada 400 g", "Arroz extra 5 kg", "Pañales talla XG x40".
   · producto_id: si el producto es claramente uno del catálogo que te paso, su id; si no, "".
     Si es del catálogo, usa exactamente el nombre del catálogo.
@@ -116,9 +121,12 @@ export async function escanear(request, env, usuario, json) {
   const { results: catalogo } = await env.DB.prepare(
     `SELECT id, nombre, categoria, alias FROM productos WHERE borrado = 0 ORDER BY rev DESC LIMIT ?1`
   ).bind(MAX_CATALOGO).all();
-  const ids = new Set(catalogo.map(p => p.id));
+  // Lo ya conocido se reconoce por el código de barras o por el texto exacto, sin depender de la IA
+  const porCodigo = new Map(), porTexto = new Map();
+  for (const p of catalogo) for (const a of JSON.parse(p.alias)) (codigoValido(a) ? porCodigo : porTexto).set(a, p);
+  const porId = new Map(catalogo.map(p => [p.id, p]));
   const textoCatalogo = catalogo.length
-    ? catalogo.map(p => `${p.id} | ${p.nombre} | ${p.categoria} | ${JSON.parse(p.alias).join(' / ')}`).join('\n')
+    ? catalogo.map(p => `${p.id} | ${p.nombre} | ${p.categoria} | ${JSON.parse(p.alias).filter(a => !codigoValido(a)).join(' / ')}`).join('\n')
     : '(vacío: todavía no hay productos conocidos)';
 
   const pedido = `Catálogo de productos conocidos (id | nombre | categoría | como aparece en boletas):\n${textoCatalogo}\n\n` +
@@ -141,15 +149,22 @@ export async function escanear(request, env, usuario, json) {
     const cantidad = typeof it.cantidad === 'number' && it.cantidad > 0 && it.cantidad <= 10000 ? Math.round(it.cantidad * 1000) / 1000 : 1;
     const total_cent = cent(it.total);
     const precio_cent = cent(it.precio_unitario) || Math.round(total_cent / cantidad);
+    // El código puede venir en su campo o pegado al texto; solo vale si su último dígito cuadra
+    const crudo = corto(it.texto, 110);
+    const pegado = crudo.match(/^(\d{12,14})\s+(?=\S)/);
+    const codigo = [String(it.codigo || '').replace(/\D/g, ''), pegado?.[1]].find(c => codigoValido(c)) || '';
+    const texto = corto(pegado ? crudo.slice(pegado[0].length) : crudo, 80);
+    const conocido = porCodigo.get(codigo) || porTexto.get(texto) || porId.get(it.producto_id);
     return {
-      texto: corto(it.texto, 80),
-      nombre: corto(it.nombre, 80) || corto(it.texto, 80) || 'Producto',
-      producto_id: ids.has(it.producto_id) ? it.producto_id : '',
+      texto,
+      codigo,
+      nombre: conocido?.nombre || corto(it.nombre, 80) || texto || 'Producto',
+      producto_id: conocido?.id || '',
       cantidad,
       unidad: ['u', 'kg', 'l'].includes(it.unidad) ? it.unidad : 'u',
       precio_cent,
       total_cent,
-      categoria: CATEGORIAS_GASTO.includes(it.categoria) ? it.categoria : 'Alimentación',
+      categoria: conocido?.categoria || (CATEGORIAS_GASTO.includes(it.categoria) ? it.categoria : 'Alimentación'),
       dudoso: !!it.dudoso,
     };
   }).filter(it => it.total_cent > 0);

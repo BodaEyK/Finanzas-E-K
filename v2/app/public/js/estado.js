@@ -21,6 +21,7 @@ export const estado = {
   negocios: [], neg_productos: [], neg_clientes: [], neg_ventas: [], neg_compras: [], neg_ajustes: [],
   neg_inventario: [], neg_prestamos: [], neg_caja: [],
   lugares: [],              // lugares con nombre del mapa de gastos
+  eventos: [],              // eventos creados a mano (los demás salen de los movimientos)
   pendientes: new Set(),    // 'tabla:id' aún no enviados
   sync: { modo: 'ok', error: null, ultima: null },
 };
@@ -122,6 +123,54 @@ export async function guardarPresupuestos(mes, montos) {
   if (cambios.length) await aplicar(cambios);
 }
 
+/* ---------- Eventos ---------- */
+const mismoEvento = (a, b) => (a || '').toLocaleLowerCase('es') === (b || '').toLocaleLowerCase('es');
+
+/** Crea un evento (si no existe) y le agrega movimientos. Devuelve lo necesario para deshacer. */
+export async function agregarAEvento(nombre, ids = []) {
+  const ahora = ahoraIso();
+  const limpioNombre = limpio(nombre);
+  const antes = estado.transacciones.filter(t => ids.includes(t.id));
+  const cambios = antes.map(t => ({ tabla: 'transacciones', fila: { ...t, evento: limpioNombre, actualizado_en: ahora } }));
+  let creado = null;
+  if (!estado.eventos.some(e => mismoEvento(e.nombre, limpioNombre))) {
+    creado = { id: nuevoId(), nombre: limpioNombre, borrado: 0, creado_por: estado.usuario?.email, actualizado_en: ahora };
+    cambios.push({ tabla: 'eventos', fila: creado });
+  }
+  if (cambios.length) await aplicar(cambios);
+  return { antes, creado };
+}
+
+/** Deshace agregarAEvento. */
+export async function deshacerEvento({ antes, creado }) {
+  const ahora = ahoraIso();
+  await aplicar([
+    ...antes.map(a => ({ a, hoy: estado.transacciones.find(t => t.id === a.id) })).filter(x => x.hoy)
+      .map(({ a, hoy }) => ({ tabla: 'transacciones', fila: { ...hoy, evento: a.evento || '', actualizado_en: ahora } })),
+    ...(creado ? [{ tabla: 'eventos', fila: { ...creado, borrado: 1, actualizado_en: ahora } }] : []),
+  ]);
+}
+
+/** Cambia el nombre de un evento en todos sus movimientos. */
+export async function renombrarEvento(viejo, nuevo) {
+  const ahora = ahoraIso();
+  const nombre = limpio(nuevo);
+  const cambios = [
+    ...estado.transacciones.filter(t => mismoEvento(t.evento, viejo))
+      .map(t => ({ tabla: 'transacciones', fila: { ...t, evento: nombre, actualizado_en: ahora } })),
+    ...estado.eventos.filter(e => mismoEvento(e.nombre, viejo))
+      .map(e => ({ tabla: 'eventos', fila: { ...e, nombre, actualizado_en: ahora } })),
+  ];
+  if (cambios.length) await aplicar(cambios);
+}
+
+/** Quita un evento vacío. */
+export async function borrarEvento(nombre) {
+  const ahora = ahoraIso();
+  const filas = estado.eventos.filter(e => mismoEvento(e.nombre, nombre));
+  if (filas.length) await aplicar(filas.map(e => ({ tabla: 'eventos', fila: { ...e, borrado: 1, actualizado_en: ahora } })));
+}
+
 /* ---------- Negocios ---------- */
 /** Crea o edita una fila de una tabla de negocios. Devuelve la fila guardada. */
 export async function guardarNegocio(tabla, datos) {
@@ -201,7 +250,7 @@ const clave = t => limpio(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u0
 
 /**
  * Productos de una boleta: crea los nuevos y agrega a los conocidos el texto
- * con que aparecen. Devuelve los ítems finales y los productos a guardar.
+ * y el código de barras con que aparecen. Devuelve los ítems finales y los productos a guardar.
  */
 function prepararItems(items, ahora) {
   const porNombre = new Map(estado.productos.map(p => [clave(p.nombre), p]));
@@ -216,11 +265,22 @@ function prepararItems(items, ahora) {
     const alias = limpio(it.texto);
     const nuevo = { ...prod, alias: [...(prod.alias || [])], actualizado_en: ahora };
     if (alias && !nuevo.alias.includes(alias) && clave(alias) !== clave(nuevo.nombre)) nuevo.alias.push(alias);
+    const codigo = it.codigo || '';
+    if (codigo && !nuevo.alias.includes(codigo)) {
+      nuevo.alias.push(codigo);
+      // Un código es de un solo producto: si lo tenía otro (mal reconocido), se le quita
+      for (const otro of estado.productos) {
+        const p = tocados.get(otro.id) || otro;
+        if (p.id !== nuevo.id && (p.alias || []).includes(codigo)) {
+          tocados.set(p.id, { ...p, alias: p.alias.filter(a => a !== codigo), actualizado_en: ahora });
+        }
+      }
+    }
     if (nuevo.alias.length > 50) nuevo.alias = nuevo.alias.slice(-50);
     tocados.set(nuevo.id, nuevo);
     porNombre.set(clave(nuevo.nombre), nuevo);
     return {
-      texto: alias, producto_id: nuevo.id, nombre: nuevo.nombre,
+      texto: alias, codigo, producto_id: nuevo.id, nombre: nuevo.nombre,
       cantidad: it.cantidad, unidad: it.unidad, precio_cent: it.precio_cent,
       total_cent: it.total_cent, categoria: it.categoria,
     };
@@ -242,7 +302,7 @@ function repartoPorCategoria(items) {
  *  · registra un gasto por cada categoría (todo en un solo paso).
  * Devuelve { boleta, gastos }.
  */
-export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items, ubicacion = null }) {
+export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items, ubicacion = null, evento = '' }) {
   const ahora = ahoraIso();
   const { itemsFinales, productos } = prepararItems(items, ahora);
   const cambios = productos.map(p => ({ tabla: 'productos', fila: p }));
@@ -257,7 +317,7 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
   const gastos = repartoPorCategoria(itemsFinales).map(([categoria, monto_cent]) => ({
     id: nuevoId(), fecha, descripcion: boleta.tienda, categoria, tipo: 'Gasto', monto_cent,
     notas: boleta.comprobante ? `Boleta ${boleta.comprobante}` : 'Boleta escaneada',
-    evento: '', borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, actualizado_en: ahora,
+    evento: limpio(evento), borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, actualizado_en: ahora,
     // Dónde se escaneó la boleta (si se pudo saber)
     lat: ubicacion ? ubicacion.lat : '', lng: ubicacion ? ubicacion.lng : '', lugar_id: ubicacion?.lugar_id || '',
   }));

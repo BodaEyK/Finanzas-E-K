@@ -13,6 +13,9 @@ import { ubicacionAdelantada } from '../ubicacion.js';
 import { lugarEn } from '../lugares.js';
 import { crearLugar, nombreBonito } from '../lugar-acciones.js';
 import { icono } from '../iconos.js';
+import { codigoValido, conPorPaquete, noCuadra } from '../boletas.js';
+import { montarCampoEvento } from './evento-campo.js';
+import { ofrecerCompraDeGasto } from './negocio-catalogo.js';
 
 /** Dónde se escaneó: el lugar guardado de ahí, o uno nuevo con el nombre de la tienda. */
 async function ubicacionDeBoleta(tienda) {
@@ -49,6 +52,29 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
   };
   let guardada = false;
   let hoja;
+  // Las fotos solo existen mientras se revisa una boleta recién leída
+  const fotos = (opciones.fotos || []).map(f => URL.createObjectURL(f));
+  let viendoFoto = false;
+  const htmlFoto = () => fotos.length ? `
+    <div class="rev-foto">
+      ${viendoFoto ? `<div class="rev-foto-marco" tabindex="0" aria-label="Foto de la boleta">${fotos.map((u, i) => `<img src="${u}" alt="Foto ${i + 1} de la boleta" />`).join('')}</div>` : ''}
+      <button type="button" class="btn btn-secundario btn-bloque" data-foto>${icono.imagen(18)}${viendoFoto ? 'Ocultar foto' : 'Ver foto'}</button>
+    </div>` : '';
+  /** Conecta "Ver foto": repinta solo su caja, sin perder lo escrito. Tocar la foto acerca ese punto. */
+  const conectarFoto = () => {
+    const caja = hoja.querySelector('.rev-foto');
+    if (!caja) return;
+    caja.addEventListener('click', e => {
+      if (e.target.closest('[data-foto]')) { viendoFoto = !viendoFoto; caja.outerHTML = htmlFoto(); conectarFoto(); return; }
+      const marco = e.target.closest('.rev-foto-marco');
+      if (!marco || e.target.tagName !== 'IMG') return;
+      const r = e.target.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+      marco.classList.toggle('grande');
+      const g = e.target.getBoundingClientRect(), m = marco.getBoundingClientRect();
+      marco.scrollLeft += g.left + px * g.width - (m.left + m.width / 2);
+      marco.scrollTop += g.top + py * g.height - (m.top + m.height / 2);
+    });
+  };
 
   const productoPorNombre = nombre => estado.productos.find(p => normalizar(p.nombre) === normalizar(nombre));
   const esNuevo = it => !it.producto_id && !productoPorNombre(it.nombre);
@@ -58,6 +84,15 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
     const m = new Map();
     for (const it of b.items) m.set(it.categoria, (m.get(it.categoria) || 0) + it.total_cent);
     return [...m.entries()].filter(([, c]) => c > 0).sort((x, y) => y[1] - x[1]);
+  };
+
+  /** "¿5 o 6 por paquete?" cuando la letra pequeña y el nombre no coinciden */
+  const avisoPaquete = (it, i) => {
+    const x = noCuadra(it);
+    return x ? `
+      <div class="rev-cuadra"><div class="aviso warn"><strong>¿${x.texto} o ${x.nombre} por paquete?</strong><br>La boleta se leyó “${x.texto}X” y el producto dice “${x.nombre}×”.${fotos.length ? ' Mira la foto.' : ''}</div>
+        <div class="dos-botones"><button type="button" class="btn btn-primario" data-son="${i}" data-n="${x.nombre}">Son ${x.nombre}</button>
+          <button type="button" class="btn btn-secundario" data-son="${i}" data-n="${x.texto}">Son ${x.texto}</button></div></div>` : '';
   };
 
   /* ---------- Lista ---------- */
@@ -86,6 +121,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
         ${lineaQr}
       </section>
       ${b.items.length && dif !== 0 ? `<div class="aviso warn">Los productos suman <strong>${soles(suma())}</strong> y el total de la boleta es <strong>${soles(b.total_cent)}</strong>. Se registrará lo que suman los productos; corrige el que esté mal.</div>` : ''}
+      ${htmlFoto()}
       <div class="fila-info"><span>${b.items.length} producto${b.items.length === 1 ? '' : 's'}</span><span>Toca uno para corregirlo</span></div>
       <section class="lista" aria-label="Productos de la boleta">
         ${b.items.map((it, i) => `
@@ -98,9 +134,20 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
               <span class="monto">${soles(it.total_cent)}</span>
               <span class="detalle">${it.dudoso ? 'Confirmar' : `${esc(cantidadTexto(it.cantidad, it.unidad))} × ${soles(it.precio_cent)}`}</span>
             </span>
-          </button>`).join('') || '<p class="ayuda" style="padding:16px">No hay productos. Agrega al menos uno.</p>'}
+          </button>${avisoPaquete(it, i)}`).join('') || '<p class="ayuda" style="padding:16px">No hay productos. Agrega al menos uno.</p>'}
       </section>
-      <button type="button" class="btn-texto" data-agregar style="align-self:flex-start">${icono.mas(18)} Agregar un producto que falta</button>`);
+      <button type="button" class="btn-texto" data-agregar style="align-self:flex-start">${icono.mas(18)} Agregar un producto que falta</button>
+      ${original ? '' : '<div class="campo"><span class="etiqueta">Evento</span><div id="vEvento"></div></div>'}`);
+    if (!original) montarCampoEvento(hoja.querySelector('#vEvento'), b.evento || '', v => { b.evento = v; });
+    conectarFoto();
+    hoja.querySelectorAll('[data-son]').forEach(x => x.addEventListener('click', () => {
+      const it = b.items[Number(x.dataset.son)], n = Number(x.dataset.n);
+      it.texto = conPorPaquete(it.texto, n);
+      const nombre = conPorPaquete(it.nombre, n);
+      // Otra presentación es otro producto
+      if (nombre !== it.nombre) Object.assign(it, { nombre, producto_id: productoPorNombre(nombre)?.id || '' });
+      vistaLista();
+    }));
 
     pie(`
       ${reparto.length ? `<div class="ayuda" style="text-align:left">Se registrará como ${reparto.length} gasto${reparto.length > 1 ? 's' : ''}:</div>
@@ -120,7 +167,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
   function vistaItem(i) {
     const nuevo = i < 0;
     const it = nuevo
-      ? { texto: '', nombre: '', producto_id: '', cantidad: 1, unidad: 'u', precio_cent: 0, total_cent: 0, categoria: 'Alimentación', dudoso: false }
+      ? { texto: '', codigo: '', nombre: '', producto_id: '', cantidad: 1, unidad: 'u', precio_cent: 0, total_cent: 0, categoria: 'Alimentación', dudoso: false }
       : b.items[i];
     let unidad = it.unidad;
     hoja.querySelector('#hoja-titulo').textContent = nuevo ? 'Agregar producto' : 'Producto';
@@ -130,8 +177,12 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
           <label for="iNombre">Nombre</label>
           <input id="iNombre" class="entrada" maxlength="80" list="iProductos" value="${esc(it.nombre)}" placeholder="Ej: Leche evaporada 400 g" />
           <datalist id="iProductos">${estado.productos.map(p => `<option value="${esc(p.nombre)}"></option>`).join('')}</datalist>
-          ${it.texto ? `<p class="ayuda">En la boleta dice <code class="codigo">${esc(it.texto)}</code></p>` : ''}
         </div>
+        <div class="campo"><label for="iTexto">Como sale en la boleta</label>
+          <input id="iTexto" class="entrada mono" maxlength="80" autocapitalize="characters" spellcheck="false" value="${esc(it.texto)}" placeholder="Ej: CHOCM 6X33.5" /></div>
+        ${htmlFoto()}
+        <div class="campo"><label for="iCodigo">Código de barras</label>
+          <input id="iCodigo" class="entrada mono" inputmode="numeric" maxlength="20" value="${esc(it.codigo || '')}" placeholder="Solo si la boleta lo trae" /></div>
         <div class="campo">
           <label for="iCat">Categoría</label>
           <select id="iCat" class="entrada">${CATEGORIAS_GASTO.map(c => `<option ${c === it.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
@@ -159,6 +210,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       ${nuevo ? '' : `<button type="button" class="btn btn-peligro btn-bloque" id="iQuitar">${icono.basura(18)}Quitar de la boleta</button>`}
       <button type="button" class="btn-texto" id="iVolver">Volver sin cambiar</button>`);
 
+    conectarFoto();
     const pintarUni = () => hoja.querySelectorAll('#iUni button').forEach(x => x.setAttribute('aria-checked', String(x.dataset.u === unidad)));
     hoja.querySelectorAll('#iUni button').forEach(x => x.addEventListener('click', () => { unidad = x.dataset.u; pintarUni(); }));
     pintarUni();
@@ -170,10 +222,13 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       const nombre = hoja.querySelector('#iNombre').value.trim().replace(/\s+/g, ' ');
       const cantidad = Number.parseFloat(hoja.querySelector('#iCant').value.replace(',', '.'));
       const total = aCentimos(hoja.querySelector('#iTotal').value);
-      const err = hoja.querySelector('#iErr');
-      if (!nombre) { err.textContent = 'Escribe el nombre del producto'; return; }
-      if (!(cantidad > 0) || cantidad > 10000) { err.textContent = 'Escribe una cantidad válida (ej: 1, 3 o 1.25)'; return; }
-      if (!total) { err.textContent = 'Escribe el total pagado (ej: 12.60)'; return; }
+      const texto = hoja.querySelector('#iTexto').value.trim().replace(/\s+/g, ' ');
+      const codigo = hoja.querySelector('#iCodigo').value.replace(/\D/g, '');
+      const mal = t => { const err = hoja.querySelector('#iErr'); err.textContent = t; err.scrollIntoView({ block: 'center' }); };
+      if (!nombre) { mal('Escribe el nombre del producto'); return; }
+      if (!(cantidad > 0) || cantidad > 10000) { mal('Escribe una cantidad válida (ej: 1, 3 o 1.25)'); return; }
+      if (codigo && !codigoValido(codigo)) { mal('Revisa el código: el último número no coincide.'); return; }
+      if (!total) { mal('Escribe el total pagado (ej: 12.60)'); return; }
 
       // Si cambió el nombre, se vuelve a buscar en el catálogo
       const previo = it.producto_id && estado.productos.find(p => p.id === it.producto_id);
@@ -181,7 +236,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       if (!previo || normalizar(previo.nombre) !== normalizar(nombre)) producto_id = productoPorNombre(nombre)?.id || '';
 
       const listo = {
-        ...it, nombre, producto_id, unidad,
+        ...it, texto, codigo, nombre, producto_id, unidad,
         cantidad: Math.round(cantidad * 1000) / 1000,
         total_cent: total, precio_cent: Math.round(total / cantidad),
         categoria: hoja.querySelector('#iCat').value, dudoso: false,
@@ -217,10 +272,10 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       const tienda = hoja.querySelector('#cTienda').value.trim();
       const fecha = hoja.querySelector('#cFecha').value;
       const total = aCentimos(hoja.querySelector('#cTotal').value);
-      const err = hoja.querySelector('#cErr');
-      if (!tienda) { err.textContent = 'Escribe el nombre de la tienda'; return; }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { err.textContent = 'Elige la fecha'; return; }
-      if (total === null) { err.textContent = 'Escribe el total (ej: 86.40)'; return; }
+      const mal = t => { const err = hoja.querySelector('#cErr'); err.textContent = t; err.scrollIntoView({ block: 'center' }); };
+      if (!tienda) { mal('Escribe el nombre de la tienda'); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { mal('Elige la fecha'); return; }
+      if (total === null) { mal('Escribe el total (ej: 86.40)'); return; }
       Object.assign(b, { tienda, fecha, total_cent: total, comprobante: hoja.querySelector('#cComp').value.trim() });
       vistaLista();
     });
@@ -251,7 +306,11 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
     estado.mes = b.fecha.slice(0, 7);
     cerrarHojaYVolver();
     if (location.hash !== '#/productos') location.hash = '#/productos'; else avisar();
-    aviso(`Boleta guardada: ${gastos.length} gasto${gastos.length > 1 ? 's' : ''} por ${soles(total)}`);
+    const avisarGuardada = () => aviso(`Boleta guardada: ${gastos.length} gasto${gastos.length > 1 ? 's' : ''} por ${soles(total)}`);
+    // Si algo es mercadería, se ofrece pasar esos productos al negocio de una vez
+    const negocio = gastos.find(g => g.categoria === 'Negocio');
+    if (negocio) setTimeout(() => { if (ofrecerCompraDeGasto(negocio) === false) avisarGuardada(); }, 500);
+    else avisarGuardada();
   }
 
   const cuerpo = html => { const c = hoja.querySelector('.hoja-cuerpo'); c.innerHTML = html; c.scrollTop = 0; };
@@ -262,6 +321,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
     cuerpo: '',
     pie: ' ',
     alCerrar: () => {
+      fotos.forEach(u => URL.revokeObjectURL(u));
       if (guardada) return;
       aviso(original ? 'No se guardaron los cambios' : 'La boleta no se guardó', {
         accion: 'Volver a abrir', ms: 10000,

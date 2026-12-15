@@ -87,8 +87,9 @@ export function filasPresupuesto(transacciones, presupuestos, mes) {
   return { filas, totalPres, totalGasto, heredado, mesOrigen, hayPresupuesto: montos.size > 0 };
 }
 
-/** Eventos: movimientos agrupados por el campo evento (todas las fechas) */
-export function agruparEventos(transacciones) {
+/** Eventos: movimientos agrupados por el campo evento (todas las fechas).
+    creados: los que se crearon a mano; aparecen aunque no tengan movimientos. */
+export function agruparEventos(transacciones, creados = []) {
   const m = new Map();
   for (const t of transacciones) {
     if (!t.evento) continue;
@@ -104,6 +105,12 @@ export function agruparEventos(transacciones) {
       e.gastos += t.monto_cent;
       e.porCat.set(t.categoria, (e.porCat.get(t.categoria) || 0) + t.monto_cent);
     }
+  }
+  for (const c of creados) {
+    const clave = c.nombre.toLocaleLowerCase('es');
+    if (m.has(clave)) continue;
+    const dia = (c.actualizado_en || '').slice(0, 10);
+    m.set(clave, { nombre: c.nombre, gastos: 0, ingresos: 0, n: 0, desde: dia, hasta: dia, porCat: new Map(), txs: [] });
   }
   return [...m.values()].sort((a, b) => b.hasta.localeCompare(a.hasta));
 }

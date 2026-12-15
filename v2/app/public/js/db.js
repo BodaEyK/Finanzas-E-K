@@ -9,11 +9,11 @@
    ============================================================ */
 
 const NOMBRE = 'finanzas-ek';
-const VERSION = 5;
+const VERSION = 6;
 export const TABLAS_NEGOCIO = ['negocios', 'neg_productos', 'neg_clientes', 'neg_ventas', 'neg_compras', 'neg_ajustes',
   'neg_inventario', 'neg_prestamos', 'neg_caja'];
 /* Tablas que se guardan igual que las de negocios (guardarNegocio) pero no son de un negocio */
-export const TABLAS_EXTRA = ['lugares'];
+export const TABLAS_EXTRA = ['lugares', 'eventos'];
 export const TABLAS_GENERICAS = [...TABLAS_NEGOCIO, ...TABLAS_EXTRA];
 export const TABLAS = ['transacciones', 'presupuestos', 'boletas', 'productos', ...TABLAS_GENERICAS];
 
@@ -29,9 +29,9 @@ function abrir() {
       for (const t of TABLAS) if (!db.objectStoreNames.contains(t)) db.createObjectStore(t, { keyPath: 'id' });
       if (!db.objectStoreNames.contains('pendientes')) db.createObjectStore('pendientes', { keyPath: 'clave' });
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
-      // Al llegar tablas nuevas (v3 negocios, v4 caja e inventario, v5 lugares) se vuelve a
+      // Al llegar tablas nuevas (v3 negocios, v4 caja e inventario, v5 lugares, v6 eventos) se vuelve a
       // pedir todo al servidor: la versión anterior saltaba esas filas sin guardarlas.
-      if (e.oldVersion > 0 && e.oldVersion < 5) req.transaction.objectStore('meta').delete('rev');
+      if (e.oldVersion > 0 && e.oldVersion < 6) req.transaction.objectStore('meta').delete('rev');
     };
     req.onsuccess = () => {
       _db = req.result;
