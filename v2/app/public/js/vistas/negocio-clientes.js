@@ -3,14 +3,14 @@
    - Cliente: su saldo, su historial (ventas y ajustes) y anotar ajustes.
    Los ajustes son los de la hoja: abono, le debo (vuelto o adelanto) y le devolví. */
 
-import { datosNegocio, saldosClientes, historialCliente, efectoAjuste, pendientePorVenta } from '../negocio.js';
+import { datosNegocio, saldosClientes, cuentaCliente, efectoAjuste, pendientePorVenta } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado, clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente } from './negocio-comun.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
-import { abrirCobroWhatsApp, icoWhatsApp, htmlCelular, leerCelular } from './negocio-cobro.js';
+import { abrirCobroWhatsApp, abrirHistorialWhatsApp, icoWhatsApp, htmlCelular, leerCelular } from './negocio-cobro.js';
 import { celularTexto } from '../cobro.js';
 
 /* ---------- Clientes (antes "Fiados") ---------- */
@@ -65,13 +65,20 @@ function pintarFiados(cont, negocio) {
   const totalDebo = -debo.reduce((s, f) => s + f.saldo, 0);
   const conSaldos = negocio.permite_fiado || deben.length || debo.length;
 
+  // Si su última compra se llevó lo que tenía a favor, se dice: "Chifles S/ 1.50 − S/ 0.30 que tenía a favor"
+  const conFavor = id => {
+    const cuenta = cuentaCliente(d, id), x = cuenta.at(-1);
+    if (x?.tipo !== 'venta' || !x.conSaldo || x.saldo !== x.efecto - x.conSaldo) return '';
+    const que = x.fila.items.length === 1 ? x.fila.items[0].nombre : 'Compra';
+    return `${que} ${soles(x.efecto).replace(' ', '\u00a0')} − ${soles(x.conSaldo).replace(' ', '\u00a0')} que tenía a favor`;
+  };
   // Desde cuándo debe: de lo fiado más reciente hacia atrás, hasta cubrir lo que debe hoy
   const desde = id => {
     const debe = saldos.get(id)?.saldo || 0;
     const fiadas = d.ventas.filter(v => v.cliente_id === id && v.fiado_cent > 0).sort((a, b) => b.fecha.localeCompare(a.fecha));
     let suma = 0, fecha = '';
     for (const v of fiadas) { fecha = v.fecha; suma += v.fiado_cent; if (suma >= debe) break; }
-    return fecha ? `fiado desde ${fechaCorta(fecha).toLowerCase()}` : '';
+    return fecha ? `Debe desde ${cuando(fecha)}` : '';
   };
 
   cont.querySelector('#fA').innerHTML = `
@@ -106,8 +113,8 @@ function pintarFiados(cont, negocio) {
 
   const detalle = f => {
     // Con saldo, el monto ya está a la derecha: aquí va desde cuándo debe o que tiene a favor
-    if (f.saldo > 0) return desde(f.c.id) || `consumió ${soles(f.consumido)}`;
-    if (f.saldo < 0) return 'tiene saldo a favor';
+    if (f.saldo > 0) return conFavor(f.c.id) || desde(f.c.id) || `Consumió ${soles(f.consumido)}`;
+    if (f.saldo < 0) return 'Tiene saldo a favor';
     if (op === 'compras' && compras.get(f.c.id)) return `${describirSaldo(f.saldo, soles).replace(/^./, x => x.toUpperCase())} · compró ${soles(compras.get(f.c.id))}`;
     return metaCliente(f.c, f.saldo, ultima.get(f.c.id));
   };
@@ -117,7 +124,7 @@ function pintarFiados(cont, negocio) {
       <a class="fiado-cli" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
         <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
-          <span class="meta" style="display:block">${esc(detalle(f))}</span></span>
+          <span class="meta completa" style="display:block">${esc(detalle(f))}</span></span>
       </a>
       <span class="der fiado-der">
         <span class="monto ${f.saldo > 0 ? 'c-ahorro' : 'c-ingreso'}">${soles(Math.abs(f.saldo))}</span>
@@ -138,8 +145,16 @@ function pintarFiados(cont, negocio) {
   const conLetras = op === 'az' && !q && todos.length > 12;
   const letra = f => normalizar(f.c.nombre).charAt(0).toUpperCase() || '#';
   const grupos = [];
-  for (const f of todos) {
-    const g = conLetras ? letra(f) : '';
+  // En "Todos", primero los que deben y los que tienen a favor
+  if (op === 'az' && !q && (deben.length || debo.length)) {
+    const conSaldo = (g, total, color, fs) => fs.length && grupos.push({ g, total, color, filas: fs.sort((a, b) => Math.abs(b.saldo) - Math.abs(a.saldo) || az(a, b)) });
+    conSaldo('TE DEBEN', totalDeben, 'c-ahorro', [...deben]);
+    conSaldo('TIENEN A FAVOR', totalDebo, 'c-ingreso', [...debo]);
+  }
+  const resto = grupos.length ? todos.filter(f => !f.saldo) : todos;
+  if (grupos.length && resto.length && !conLetras) grupos.push({ g: 'AL DÍA', filas: [] });
+  for (const f of resto) {
+    const g = conLetras ? letra(f) : grupos.at(-1)?.g || '';
     if (!grupos.length || grupos.at(-1).g !== g) grupos.push({ g, filas: [] });
     grupos.at(-1).filas.push(f);
   }
@@ -149,12 +164,62 @@ function pintarFiados(cont, negocio) {
     ? `<div class="card vacio">${icono.cuenta(40)}<h3>Sin clientes todavía</h3><p>Se agregan al registrar una venta o con “+ Cliente”.</p></div>`
     : !todos.length
       ? `<div class="card vacio">${icono.buscar(40)}<h3>${vacio[0]}</h3><p>${vacio[1]}</p></div>`
-      : grupos.map(({ g, filas: fs }) => `
-        ${g ? `<div class="letra" aria-hidden="true">${esc(g)}</div>` : ''}
+      : grupos.map(({ g, total, color, filas: fs }) => `
+        ${total ? `<div class="sm-tit con-total"><span>${g}</span><span class="${color}">${soles(total)}</span></div>` : g ? `<div class="letra" aria-hidden="true">${esc(g)}</div>` : ''}
         <div class="lista">${fs.map(fila).join('')}</div>`).join('');
 }
 
-/* ---------- Ajustes (como la pestaña "Ajustes" de la hoja) ---------- */
+/** "hoy", "ayer" o "el 12 dic" */
+const cuando = fecha => { const t = fechaCorta(fecha); return t === 'Hoy' || t === 'Ayer' ? t.toLowerCase() : `el ${t}`; };
+/** "hoy", "ayer" o "del 12 dic" */
+const delDia = fecha => cuando(fecha).replace(/^el /, 'del ').replace(/^(hoy|ayer)$/, 'de $1');
+
+/* ---------- Ajustes: lo de hoy arriba y el historial debajo ---------- */
+const DIAS_USADO = 2;   // un saldo que se acaba de usar se sigue viendo unos días
+
+/** Cómo está hoy un ajuste: { texto, pendiente }. linea: la suya en cuentaCliente. */
+function estadoAjuste(linea) {
+  if (linea.resta) return { texto: `Aún le debes ${soles(linea.resta)}`, pendiente: true };
+  if (linea.tipo === 'le_devolvi') return { texto: 'Ya se lo diste' };
+  if (linea.tipo === 'le_debo') return { texto: 'Ya está al día' };
+  return { texto: linea.sobro ? 'Ya está usado completo' : 'Ya se descontó de su deuda' };
+}
+const pildora = ({ texto, pendiente }) => `<span class="pildora ${pendiente ? 'pendiente' : 'bien'}">${esc(texto)}</span>`;
+
+/** Quiénes tienen algo a favor hoy, y los que lo acaban de usar. */
+function htmlAFavor(d, total) {
+  const desde = new Date(); desde.setDate(desde.getDate() - DIAS_USADO);
+  const limite = `${desde.getFullYear()}-${String(desde.getMonth() + 1).padStart(2, '0')}-${String(desde.getDate()).padStart(2, '0')}`;
+  const filas = [];
+  for (const c of d.clientes) {
+    if (c.archivado) continue;
+    const pagos = cuentaCliente(d, c.id).filter(x => x.sobro);
+    const origen = x => `${x.tipo === 'abono' ? 'Abono' : /adelant/i.test(x.fila.notas || '') ? 'Adelanto' : 'Vuelto'} ${delDia(x.fila.fecha)}`;
+    const quedan = pagos.filter(x => x.resta);
+    if (quedan.length) {
+      filas.push({ c, monto: quedan.reduce((s, x) => s + x.resta, 0), que: quedan.map(origen).join(' + '), estado: { texto: 'Aún le debes', pendiente: true } });
+      continue;
+    }
+    const ultimo = pagos.at(-1), uso = ultimo?.usos.at(-1);
+    if (!uso || uso.linea.fila.fecha < limite) continue;
+    const dia = fechaCorta(uso.linea.fila.fecha).toLowerCase();
+    filas.push({ c, monto: 0,
+      que: ultimo.tipo === 'abono' ? `Sobró ${soles(uso.monto)} de su abono ${delDia(ultimo.fila.fecha)}` : `${origen(ultimo)} · ${soles(uso.monto)}`,
+      estado: { texto: uso.linea.tipo === 'venta' ? `Ya se usó en ${uso.linea.fila.items[0]?.nombre || 'su compra'} · ${dia}` : `Ya se lo diste · ${dia}` } });
+  }
+  if (!filas.length) return '';
+  filas.sort((a, b) => b.monto - a.monto || a.c.nombre.localeCompare(b.c.nombre, 'es'));
+  return `
+    <div class="sm-tit con-total"><span>SALDO A FAVOR</span><span class="c-ingreso">${soles(total)}</span></div>
+    <div class="lista">${filas.map(f => `
+      <a class="mov" href="${rutaNegocio(d.negocio.id, 'cliente', { c: f.c.id })}">
+        <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
+          <span class="meta completa" style="display:block">${esc(f.que)}</span>${pildora(f.estado)}</span>
+        <span class="der"><span class="monto ${f.monto ? 'c-ingreso' : 'c-muted'}">${soles(f.monto)}</span></span>
+      </a>`).join('')}</div>`;
+}
+
 const FILTROS_AJUSTE = [['', 'Todos'], ['abono', 'Abonos'], ['le_debo', 'Le debo'], ['le_devolvi', 'Le devolví']];
 const filtroAju = { texto: '', opcion: '' };
 
@@ -207,14 +272,24 @@ function pintarAjustes(cont, negocio) {
     .filter(a => !q || normalizar(`${nombreDe(a.cliente_id)} ${a.notas || ''}`).includes(q))
     .sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
 
-  const suma = t => delMes.filter(a => a.tipo === t).reduce((s, a) => s + a.monto_cent, 0);
+  // Lo de hoy, igual que en Clientes
+  const saldos = saldosClientes(d);
+  let teDeben = 0, debes = 0;
+  for (const c of d.clientes) {
+    const x = c.archivado ? 0 : saldos.get(c.id).saldo;
+    if (x > 0) teDeben += x; else debes -= x;
+  }
+  // Cómo está hoy cada ajuste
+  const lineas = new Map();
+  for (const id of new Set(delMes.map(a => a.cliente_id)))
+    for (const x of cuentaCliente(d, id)) if (x.tipo !== 'venta') lineas.set(x.fila.id, x);
   cont.querySelector('#jResumen').innerHTML = `
-    <div class="negocio-cifras">
-      <section class="kpi"><div class="etiqueta">Abonos</div><div class="cifra c-ingreso">${soles(suma('abono'))}</div></section>
-      <section class="kpi"><div class="etiqueta">Le debo</div><div class="cifra">${soles(suma('le_debo'))}</div></section>
-      <section class="kpi"><div class="etiqueta">Le devolví</div><div class="cifra">${soles(suma('le_devolvi'))}</div></section>
-    </div>`;
-  cont.querySelector('#jTitulo').textContent = `Ajustes de ${nombreMes(mes).toLowerCase()}`;
+    <div class="negocio-cifras dos">
+      <section class="kpi"><div class="etiqueta">Te deben hoy</div><div class="cifra c-ahorro">${soles(teDeben)}</div></section>
+      <section class="kpi"><div class="etiqueta">Debes hoy</div><div class="cifra c-ingreso">${soles(debes)}</div></section>
+    </div>
+    ${htmlAFavor(d, debes)}`;
+  cont.querySelector('#jTitulo').textContent = `Historial de ${nombreMes(mes).toLowerCase()}`;
   cont.querySelector('.filtros-caja').hidden = !delMes.length;
 
   const caja = cont.querySelector('#jLista');
@@ -229,19 +304,20 @@ function pintarAjustes(cont, negocio) {
   caja.innerHTML = [...porDia].map(([fecha, as]) => `
     <div class="dia"><span>${esc(tituloDia(fecha))}</span></div>
     <div class="lista">${as.map(a => {
-      const ef = efectoAjuste(a.tipo, a.monto_cent);
       return `
       <button type="button" class="mov" data-ajuste="${esc(a.id)}">
         <span class="avatar" aria-hidden="true">${inicial(nombreDe(a.cliente_id))}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(nombreDe(a.cliente_id))}</span>
-          <span class="meta" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.medio ? ' · ' + esc(MEDIOS[a.medio]) : ''}${a.notas ? ' · ' + esc(a.notas) : ''}</span></span>
-        <span class="der"><span class="monto ${ef < 0 ? 'c-ingreso' : 'c-balance'}">${soles(a.monto_cent)}</span>
-          <span class="pend c-muted" style="display:block">${ef < 0 ? 'debe menos' : 'debe más'}</span></span>
+          <span class="meta" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.medio && a.tipo !== 'le_debo' ? ' · ' + esc(MEDIOS[a.medio]) : ''}${a.notas ? ' · ' + esc(a.notas) : ''}</span>
+          ${pildora(estadoAjuste(lineas.get(a.id)))}</span>
+        <span class="der"><span class="monto">${soles(a.monto_cent)}</span></span>
       </button>`;
     }).join('')}</div>`).join('');
 }
 
 /* ---------- Un cliente ---------- */
+const filtroHist = { cliente: '', solo: false };
+
 export function vistaCliente(cont, negocio, clienteId) {
   const d = datosNegocio(estado, negocio.id);
   const cliente = d.clientes.find(c => c.id === clienteId);
@@ -251,35 +327,39 @@ export function vistaCliente(cont, negocio, clienteId) {
     return;
   }
   const s = saldosClientes(d).get(clienteId) || { saldo: 0, consumido: 0, pagado: 0 };
-  const hist = historialCliente(d, clienteId);
+  if (filtroHist.cliente !== clienteId) Object.assign(filtroHist, { cliente: clienteId, solo: false });
+  const cuenta = cuentaCliente(d, clienteId).reverse();   // lo más nuevo arriba
+  const movio = cuenta.filter(h => h.efecto);             // lo pagado en el momento no mueve su cuenta
+  const hist = filtroHist.solo ? movio : cuenta;
   const pendiente = pendientePorVenta(d);
   const debe = s.saldo > 0, aFavor = s.saldo < 0;
 
+  // Cada línea: fecha, qué pasó, cuánto movió y cómo quedó su saldo
   const filaHist = h => {
+    const v = h.fila;
+    let que, como, monto, dato;
     if (h.tipo === 'venta') {
-      const v = h.fila;
-      const prod = d.productos.find(p => p.id === v.items[0]?.producto_id);
-      const como = [];
-      if (v.pagado_cent) como.push(esc(MEDIOS[v.medio] || 'Pagado'));
-      if (v.saldo_cent) como.push('con su saldo');
-      if (v.fiado_cent) como.push(etiquetaFiado(v, pendiente.get(v.id), soles));
-      return `
-        <button type="button" class="mov" data-venta="${esc(v.id)}">
-          <span class="ico" aria-hidden="true">${iconoProductoNeg(prod || { nombre: v.items[0]?.nombre })}</span>
-          <span class="izq"><span class="desc" style="display:block">${esc(v.items.map(it => `${it.nombre} × ${it.cantidad}`).join(', '))}</span>
-            <span class="meta" style="display:block">${esc(tituloDia(v.fecha))} · ${como.join(' + ')}</span></span>
-          <span class="der"><span class="monto">${soles(v.total_cent)}</span></span>
-        </button>`;
+      const fiado = h.efecto - h.conSaldo, partes = [];
+      if (v.pagado_cent) partes.push(h.efecto ? `${soles(v.pagado_cent)} ${esc(MEDIOS[v.medio] || 'pagado')}` : `Pagó con ${esc(MEDIOS[v.medio] || 'otro medio')}`);
+      if (h.conSaldo) partes.push(fiado || v.pagado_cent ? `${soles(h.conSaldo)} con su saldo` : 'Con su saldo');
+      if (fiado) partes.push(v.fiado_cent && pendiente.get(v.id) === 0 ? etiquetaFiado(v, 0, soles) : partes.length ? 'fiado' : 'Fiado');
+      que = v.items.map(it => `${it.nombre} × ${it.cantidad}`).join(', ');
+      como = partes.join(' + ');
+      monto = h.efecto ? `+ ${soles(h.efecto)}` : soles(v.total_cent);
+      dato = `data-venta="${esc(v.id)}"`;
+    } else {
+      que = TIPOS_AJUSTE[h.tipo].nombre;
+      como = [h.tipo !== 'le_debo' && v.medio ? MEDIOS[v.medio] : '', v.notas].filter(Boolean).map(esc).join(' · ');
+      monto = `${h.efecto < 0 ? '−' : '+'} ${soles(v.monto_cent)}`;
+      dato = `data-ajuste="${esc(v.id)}"`;
     }
-    const a = h.fila;
-    const ef = efectoAjuste(a.tipo, a.monto_cent);
-    const ico = a.tipo === 'abono' ? icono.billetera(18) : a.tipo === 'le_debo' ? icono.izq(18) : icono.check(18);
+    const num = soles(Math.abs(h.saldo)).replace('S/ ', '');
     return `
-      <button type="button" class="mov" data-ajuste="${esc(a.id)}">
-        <span class="ico ${a.tipo === 'le_devolvi' ? 'neutro' : 'ingreso'}" aria-hidden="true">${ico}</span>
-        <span class="izq"><span class="desc" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.notas ? ' · ' + esc(a.notas) : ''}</span>
-          <span class="meta" style="display:block">${esc(tituloDia(a.fecha))}${a.medio ? ' · ' + esc(MEDIOS[a.medio]) : ''}</span></span>
-        <span class="der"><span class="monto ${ef < 0 ? 'c-ingreso' : 'c-balance'}">${ef < 0 ? '−' : '+'} ${soles(a.monto_cent)}</span></span>
+      <button type="button" class="hist" ${dato}>
+        <span class="f">${esc(fechaCorta(v.fecha))}</span>
+        <span class="q"><strong>${esc(que)}</strong>${como ? `<span>${como}</span>` : ''}</span>
+        <span class="m"><strong>${monto}</strong>
+          <span class="${h.saldo > 0 ? 'c-ahorro' : h.saldo < 0 ? 'c-ingreso' : ''}">${h.saldo > 0 ? `Debe ${num}` : h.saldo < 0 ? `A favor ${num}` : 'Al día'}</span></span>
       </button>`;
   };
 
@@ -304,10 +384,21 @@ export function vistaCliente(cont, negocio, clienteId) {
     </div>
     <div class="col-b">
       <h3 class="seccion-titulo">Historial</h3>
-      ${hist.length ? `<div class="lista">${hist.map(filaHist).join('')}</div>`
+      ${movio.length && movio.length < cuenta.length ? `
+        <div class="chips" role="radiogroup" aria-label="Qué mostrar">
+          <button type="button" class="chip" role="radio" data-solo="" aria-checked="${!filtroHist.solo}">Todo</button>
+          <button type="button" class="chip" role="radio" data-solo="1" aria-checked="${filtroHist.solo}">Fiados y abonos</button>
+        </div>` : ''}
+      ${hist.length ? `<div class="lista">${hist.map(filaHist).join('')}</div>
+        ${movio.length ? `<button type="button" class="btn btn-secundario btn-bloque" id="cEnviar">${icoWhatsApp(18)}Enviar historial</button>` : ''}`
         : `<div class="card vacio">${icono.recibo(40)}<h3>Sin movimientos</h3><p>Sus compras y pagos aparecerán aquí.</p></div>`}
     </div>`;
 
+  cont.querySelectorAll('[data-solo]').forEach(b => b.addEventListener('click', () => {
+    filtroHist.solo = !!b.dataset.solo;
+    vistaCliente(cont, negocio, clienteId);
+  }));
+  cont.querySelector('#cEnviar')?.addEventListener('click', () => abrirHistorialWhatsApp(negocio.id, clienteId));
   cont.querySelector('#cEditar').addEventListener('click', () => abrirEditarCliente(negocio.id, cliente));
   cont.querySelector('#cCobrar')?.addEventListener('click', () => abrirAjuste(negocio.id, clienteId, { tipo: 'abono' }));
   cont.querySelector('#cWhatsApp')?.addEventListener('click', () => abrirCobroWhatsApp(negocio.id, clienteId));

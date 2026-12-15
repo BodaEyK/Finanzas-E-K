@@ -7,7 +7,7 @@
    La app no envía nada: arma el texto y el enlace wa.me.
    ============================================================ */
 
-import { pendientePorVenta, saldosClientes } from './negocio.js';
+import { pendientePorVenta, saldosClientes, cuentaCliente } from './negocio.js';
 import { soles } from './formato.js';
 
 const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -60,6 +60,30 @@ export function mensajeCobro({ cliente, negocio, deuda, tono = 'amable', detalle
     return `Hola ${nombre}, tienes pendiente *${monto}* en *${negocio.nombre}*. ¡Gracias! 😊${yape}`;
   }
   return `Hola ${nombre} 👋, te escribimos de *${negocio.nombre}*.\n\nTienes pendiente *${monto}*${lista ? ':' + lista : '.'}\n\nPuedes pagar por Yape o en efectivo. ¡Gracias! 😊${yape}`;
+}
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
+const MAX_LINEAS = 30;
+
+/**
+ * Su historial en un mensaje: lo que movió su cuenta desde la última vez
+ * que estuvo al día (lo pagado en el momento no cuenta).
+ */
+export function mensajeHistorial({ cliente, negocio, d }) {
+  const cuenta = cuentaCliente(d, cliente.id).filter(x => x.efecto);
+  const saldo = cuenta.at(-1)?.saldo || 0;
+  // Si hoy está al día, se cuenta su último ciclo completo
+  const enCero = cuenta.slice(0, -1).findLastIndex(x => x.saldo === 0);
+  const lineas = cuenta.slice(enCero + 1).slice(-MAX_LINEAS).map(x => {
+    const [, m, dia] = x.fila.fecha.split('-').map(Number);
+    const que = x.tipo === 'venta'
+      ? `${x.fila.items.map(it => `${it.nombre} ×${it.cantidad}`).join(', ')} · ${soles(x.fila.total_cent)}${x.fila.pagado_cent ? ` (pagaste ${soles(x.fila.pagado_cent)})` : ''}`
+      : x.tipo === 'abono' ? `Pagaste ${soles(x.fila.monto_cent)}`
+      : x.tipo === 'le_debo' ? `Quedó a tu favor ${soles(x.fila.monto_cent)}` : `Te devolvimos ${soles(x.fila.monto_cent)}`;
+    return `${dia} ${MESES[m - 1]} · ${que}`;
+  });
+  const final = saldo > 0 ? `debes ${soles(saldo)}` : saldo < 0 ? `tienes ${soles(-saldo)} a favor` : 'estás al día';
+  return `Hola ${cliente.nombre.split(' ')[0]} 👋 Este es tu historial en *${negocio.nombre}*:\n\n${lineas.join('\n')}\n\n*Saldo: ${final}*`;
 }
 
 /** Enlace de WhatsApp: al chat del cliente (con +51) o, sin número, para elegir el chat. */

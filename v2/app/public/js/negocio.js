@@ -172,7 +172,8 @@ export function iconoSnack(nombre) {
  */
 export function cobroDeVenta(total, { pago, con = 0, deboVuelto = false, favor = 0, resto = 'yape' } = {}) {
   const r = { pagado_cent: 0, medio: '', fiado_cent: 0, saldo_cent: 0, vuelto: 0, vueltoDebido: 0 };
-  if (pago === 'fiado') r.fiado_cent = total;
+  // Al fiar, lo que tenía a favor se descuenta primero
+  if (pago === 'fiado') { r.saldo_cent = Math.min(Math.max(favor, 0), total); r.fiado_cent = total - r.saldo_cent; }
   else if (pago === 'saldo') {
     r.saldo_cent = Math.min(Math.max(favor, 0), total);
     const falta = total - r.saldo_cent;
@@ -223,17 +224,48 @@ export function valorStock(d) {
   return { costo: Math.round(costo), ganancia: Math.round(ganancia) };
 }
 
-/** Lo que pasó con un cliente, de lo más nuevo a lo más viejo: ventas y ajustes. */
-export function historialCliente(d, clienteId) {
-  const h = [
-    ...d.ventas.filter(v => v.cliente_id === clienteId).map(v => ({ tipo: 'venta', fecha: v.fecha, fila: v })),
-    ...d.ajustes.filter(a => a.cliente_id === clienteId).map(a => ({ tipo: a.tipo, fecha: a.fecha, fila: a })),
-  ];
-  return h.sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.fila.actualizado_en || '').localeCompare(a.fila.actualizado_en || ''));
-}
-
 /** Efecto de un ajuste en lo que debe el cliente (positivo = debe más). */
 export const efectoAjuste = (tipo, monto) => tipo === 'le_devolvi' ? monto : -monto;
+
+/**
+ * La cuenta de un cliente, de lo más viejo a lo más nuevo. Cada línea:
+ *   { tipo: 'venta' | tipo de ajuste, fila, efecto, conSaldo, saldo,
+ *     sobro, resta, usos: [{ linea, monto }] }
+ *   efecto:   cuánto movió lo que debe (0 = pagó en el momento)
+ *   conSaldo: parte de la venta que cubrió lo que tenía a favor
+ *   saldo:    cómo quedó después (positivo = debe)
+ *   sobro:    en un pago, lo que quedó a favor después de cubrir su deuda
+ *   resta:    cuánto de eso sigue a favor hoy · usos: en qué se fue el resto
+ */
+export function cuentaCliente(d, clienteId) {
+  const orden = (a, b) => a.fecha.localeCompare(b.fecha) || (a.actualizado_en || '').localeCompare(b.actualizado_en || '');
+  const filas = [
+    ...d.ventas.filter(v => v.cliente_id === clienteId).map(v => ({ tipo: 'venta', fila: v, efecto: v.total_cent - v.pagado_cent })),
+    ...d.ajustes.filter(a => a.cliente_id === clienteId).map(a => ({ tipo: a.tipo, fila: a, efecto: efectoAjuste(a.tipo, a.monto_cent) })),
+  ].sort((a, b) => orden(a.fila, b.fila));
+  const aFavor = [];   // pagos con algo a favor, el más antiguo primero
+  let saldo = 0;
+  return filas.map(f => {
+    const linea = { ...f, conSaldo: 0, sobro: 0, resta: 0, usos: [] };
+    if (f.efecto > 0) {
+      let falta = f.efecto;
+      while (falta > 0 && aFavor.length) {
+        const pago = aFavor[0], monto = Math.min(pago.resta, falta);
+        pago.resta -= monto;
+        pago.usos.push({ linea, monto });
+        linea.conSaldo += monto;
+        falta -= monto;
+        if (!pago.resta) aFavor.shift();
+      }
+    } else if (f.efecto < 0) {
+      linea.sobro = linea.resta = Math.max(0, -f.efecto - Math.max(0, saldo));
+      if (linea.resta) aFavor.push(linea);
+    }
+    saldo += f.efecto;
+    linea.saldo = saldo;
+    return linea;
+  });
+}
 
 /** Cuánto falta pagar de cada venta fiada (Map ventaId → céntimos; 0 = ya pagada).
     Lo pagado cubre primero lo fiado más antiguo: lo que el cliente debe hoy

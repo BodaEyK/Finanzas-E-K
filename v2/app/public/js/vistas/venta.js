@@ -167,7 +167,8 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     const r = cobro();
     let extra = '';
     if (f.pago === 'fiado') {
-      extra = f.cliente
+      extra = f.cliente && fav && tot ? htmlDescuento(r, fav)
+        : f.cliente
         ? `<p class="nota-venta c-ahorro">Se suma a lo que debe ${esc(nombreCliente(f.cliente))}.</p>`
         : '<p class="nota-venta c-gasto">Elige el cliente para anotar el fiado.</p>';
     } else if (f.pago === 'efectivo' && tot > 0) {
@@ -199,6 +200,19 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
           ${(o === 'fiado' && !f.cliente) ? 'aria-disabled="true"' : ''}>${PAGOS[o]}</button>`).join('')}
       </div>
       ${extra}`;
+  }
+
+  /** Al fiar a quien tiene algo a favor: cuánto se descuenta y cuánto queda debiendo. */
+  function htmlDescuento(r, fav) {
+    const linea = (t, m, c = '') => `<div class="${c}"><span>${t}</span><span>${m}</span></div>`;
+    const productos = [...f.cant].filter(([, c]) => c > 0);
+    const que = productos.length === 1 ? d.productos.find(p => p.id === productos[0][0])?.nombre || 'Compra' : 'Compra';
+    return `
+      <div class="descuento" role="status">
+        ${linea(esc(que), soles(total()))}
+        ${linea('Su saldo a favor', `− ${soles(r.saldo_cent)}`, 'c-ingreso')}
+        ${r.fiado_cent ? linea('Te queda debiendo', soles(r.fiado_cent), 'fin') : linea('Le quedan a favor', soles(fav - r.saldo_cent), 'fin')}
+      </div>`;
   }
 
   const nombreCliente = id => d.clientes.find(c => c.id === id)?.nombre || '';

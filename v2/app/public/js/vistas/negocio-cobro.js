@@ -6,7 +6,7 @@ import { datosNegocio } from '../negocio.js';
 import { esc } from '../formato.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { deudaCliente, mensajeCobro, enlaceWhatsApp, celularTexto } from '../cobro.js';
+import { deudaCliente, mensajeCobro, mensajeHistorial, enlaceWhatsApp, celularTexto } from '../cobro.js';
 import { htmlSegmento, conectarSegmento } from './negocio-comun.js';
 
 /** Icono de WhatsApp (globo de chat). */
@@ -78,6 +78,33 @@ export function abrirCobroWhatsApp(negocioId, clienteId) {
         if (numero && !tel) aviso(`Celular de ${cliente.nombre} guardado`);
       });
     },
+  });
+}
+
+/* ---------- Enviarle su historial ---------- */
+export function abrirHistorialWhatsApp(negocioId, clienteId) {
+  const negocio = estado.negocios.find(n => n.id === negocioId);
+  const cliente = estado.neg_clientes.find(c => c.id === clienteId);
+  if (!negocio || !cliente) return;
+  const tel = cliente.telefono || '';
+  abrirHoja({
+    titulo: 'Enviar historial',
+    cuerpo: `
+      <div class="wa-para"><span>Para <strong>${esc(cliente.nombre)}</strong></span>
+        <span class="c-muted">${tel ? '+51 ' + esc(celularTexto(tel)) : 'sin celular'}</span></div>
+      ${tel ? '' : '<p class="ayuda" style="text-align:left;margin:0 4px">Al abrir WhatsApp eliges su chat.</p>'}
+      <div class="campo"><label for="hTexto">Mensaje</label>
+        <textarea id="hTexto" class="wa-burbuja" rows="13" maxlength="4000">${esc(mensajeHistorial({ cliente, negocio, d: datosNegocio(estado, negocioId) }))}</textarea></div>
+      <p id="hErr" class="msg-error" role="alert"></p>`,
+    pie: `
+      <button type="button" class="btn btn-whatsapp btn-bloque" id="hAbrir">${icoWhatsApp(20)}Abrir WhatsApp</button>
+      <p class="ayuda" style="text-align:center;margin:4px 0 0">La app solo prepara el texto. Tú eliges el chat y lo envías, igual que al cobrar.</p>`,
+    alMontar: hoja => hoja.querySelector('#hAbrir').addEventListener('click', () => {
+      const mensaje = hoja.querySelector('#hTexto').value.trim();
+      if (!mensaje) { hoja.querySelector('#hErr').textContent = 'Escribe el mensaje.'; return; }
+      window.open(enlaceWhatsApp(tel, mensaje), '_blank', 'noopener');
+      cerrarHojaYVolver();
+    }),
   });
 }
 

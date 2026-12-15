@@ -9,10 +9,10 @@
 
 import { estado, nombreDe } from './estado.js';
 import {
-  datosNegocio, resumenNegocio, stockPorProducto, saldosClientes, movimientosCaja,
+  datosNegocio, resumenNegocio, stockPorProducto, saldosClientes, cuentaCliente, movimientosCaja,
   cajaNegocio, prestamosNegocio, aportesCasa, diferenciaConteo,
 } from './negocio.js';
-import { nombreMes, hoyISO } from './formato.js';
+import { nombreMes, hoyISO, soles } from './formato.js';
 import { crearXlsxPro, descargar } from './excel.js';
 
 const TERRACOTA = 'B85C44';
@@ -90,7 +90,7 @@ export function exportarNegocio(negocioId, mes = null) {
     hojaVentas(ventas, cliente, pie),
     hojaDetalle(ventas, cliente, costoDe, pie),
   ];
-  if (negocio.permite_fiado || d.ajustes.length) hojas.push(hojaFiados(d, pie));
+  if (negocio.permite_fiado || d.ajustes.length) hojas.push(hojaFiados(d, pie), hojaHistorial(d, mes, pie));
   hojas.push(hojaProductos(d, stock, pie));
   hojas.push(hojaCompras(d, mes, nombres, pie));
   hojas.push(hojaCaja(d, mes, nombres, pie));
@@ -110,7 +110,7 @@ export function hojasDelNegocio(negocioId) {
     ['Ventas', 'Una fila por venta, con totales'],
     ['Detalle', 'Cada producto vendido, con precio y costo'],
   ];
-  if (d.negocio?.permite_fiado || d.ajustes.length) h.push(['Fiados', 'Quién debe y quién tiene a favor']);
+  if (d.negocio?.permite_fiado || d.ajustes.length) h.push(['Fiados', 'Quién debe y quién tiene a favor'], ['Historial', 'Fiados y abonos de cada cliente, con su saldo']);
   h.push(['Productos', 'Precio, costo, margen y stock'], ['Compras', 'Qué se compró y con qué se pagó'], ['Caja', 'Movimientos de efectivo y Yape, y cierres']);
   if (d.prestamos.length) h.push(['Préstamos', 'Cuánto se prestó y cuánto falta']);
   if ((d.inventario || []).length) h.push(['Ajustes', 'Pérdidas, consumo y conteos']);
@@ -304,6 +304,29 @@ function hojaFiados(d, pie) {
     ],
     filas,
     etiquetaTotal: n => `Total · ${plural(n, 'cliente', 'clientes')}`,
+  });
+}
+
+/* ---------- Historial: lo que movió la cuenta de cada cliente ---------- */
+function hojaHistorial(d, mes, pie) {
+  const filas = [...d.clientes].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).flatMap(c =>
+    cuentaCliente(d, c.id).filter(x => x.efecto && enMes(x.fila.fecha, mes)).map(x => {
+      const m = soles(x.tipo === 'venta' ? x.fila.total_cent : x.fila.monto_cent);
+      const que = x.tipo === 'venta'
+        ? `${x.fila.items.map(it => `${it.nombre} ×${it.cantidad}`).join(', ')} · ${m}${x.fila.pagado_cent ? ` (pagó ${soles(x.fila.pagado_cent)})` : ''}`
+        : `${{ abono: 'Abono', le_debo: 'Le debo', le_devolvi: 'Le devolví' }[x.tipo]} · ${m}`;
+      return [c.nombre, x.fila.fecha, que, x.saldo];
+    }));
+  return hojaTabla({
+    nombre: 'Historial', pie,
+    columnas: [
+      { titulo: 'Cliente', ancho: 22 },
+      { titulo: 'Fecha', ancho: 13, fmt: 'fecha' },
+      { titulo: 'Qué pasó', ancho: 46 },
+      { titulo: 'Saldo', ancho: 13, fmt: 'signo', estilo: f => f[3] > 0 ? { letra: 'ambarN' } : f[3] < 0 ? { letra: 'verde' } : null },
+    ],
+    filas,
+    etiquetaTotal: n => plural(n, 'movimiento', 'movimientos'),
   });
 }
 
