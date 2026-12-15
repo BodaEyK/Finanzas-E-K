@@ -176,8 +176,10 @@ function pintarVentas(cont, negocio) {
     const cli = nombreDe(v.cliente_id) || 'Sin nombre';
     const prods = v.items.map(it => `${it.cantidad > 1 ? it.cantidad + ' ' : ''}${it.nombre}`).join(', ');
     const pagos = [];
-    if (v.pagado_cent) pagos.push(MEDIO[v.medio] || 'Pagado');
-    if (v.saldo_cent) pagos.push('con su saldo');
+    // Si se pagó de varias formas, cada parte lleva su monto
+    const mixta = [v.pagado_cent, v.saldo_cent, v.fiado_cent].filter(Boolean).length > 1;
+    if (v.pagado_cent) pagos.push(mixta ? `<span class="parte ${v.medio}">${soles(v.pagado_cent)} ${v.medio === 'yape' ? 'Yape/Plin' : 'efectivo'}</span>` : MEDIO[v.medio] || 'Pagado');
+    if (v.saldo_cent) pagos.push(mixta ? `<span class="parte saldo">${soles(v.saldo_cent)} con su saldo</span>` : 'con su saldo');
     if (v.fiado_cent) pagos.push(etiquetaFiado(v, pendiente.get(v.id), soles));
     const vuelto = estado.neg_ajustes.find(a => a.id === `${v.id}-vuelto`);
     if (vuelto) pagos.push(`<span class="c-ingreso">le debes ${soles(vuelto.monto_cent)}</span>`);
@@ -186,20 +188,27 @@ function pintarVentas(cont, negocio) {
       <button type="button" class="mov" data-venta="${esc(v.id)}">
         <span class="ico" aria-hidden="true">${iconoProductoNeg(prod || { nombre: v.items[0]?.nombre })}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(cli)}</span>
-          <span class="meta" style="display:block">${esc(prods)} · ${pagos.join(' · ')}</span></span>
+          <span class="meta${mixta ? ' completa' : ''}" style="display:block">${esc(prods)} · ${pagos.join(' · ')}</span></span>
         <span class="der"><span class="monto">${soles(v.total_cent)}</span>
           ${estado.pendientes.has(`neg_ventas:${v.id}`) ? '<span class="pend" style="display:block">Por enviar</span>' : ''}</span>
       </button>`;
   };
   const hoy = hoyISO();
   const resumenPagos = vs => {
-    let yape = 0, efectivo = 0, fiado = 0, saldo = 0;
+    let yape = 0, efectivo = 0, fiado = 0, saldo = 0, deben = 0;
     for (const v of vs) {
       if (v.medio === 'yape') yape += v.pagado_cent; else efectivo += v.pagado_cent;
       fiado += v.fiado_cent; saldo += v.saldo_cent;
+      if (v.fiado_cent) deben += Math.min(v.fiado_cent, pendiente.get(v.id) ?? v.fiado_cent);
     }
-    return [['yape', 'Yape', yape], ['efectivo', 'Efectivo', efectivo], ['fiado', 'Fiado', fiado], ['saldo', 'Con saldo', saldo]]
+    const chips = [['yape', 'Yape', yape], ['efectivo', 'Efectivo', efectivo], ['fiado', 'Fiado', fiado], ['saldo', 'Con saldo', saldo]]
       .filter(([, , m]) => m > 0).map(([c, n, m]) => `<span class="pago-dia ${c}">${n} ${soles(m)}</span>`).join('');
+    const linea = (n, m) => m ? `<span><span>${n}</span><strong>${soles(m)}</strong></span>` : '';
+    return `
+        <span class="dia-cifras"><span>Vendiste<strong>${soles(vs.reduce((s, v) => s + v.total_cent, 0))}</strong></span>
+          <span>Te pagaron<strong class="c-ingreso">${soles(yape + efectivo)}</strong></span></span>
+        <span class="dia-pagos">${chips}</span>
+        ${fiado || saldo ? `<span class="dia-resto">${linea('Fiado, te lo deben', deben)}${linea('Fiado, ya te lo pagaron', fiado - deben)}${linea('Con saldo, ya te lo habían pagado', saldo)}</span>` : ''}`;
   };
   lista.innerHTML = [...porDia].map(([fecha, vs]) => {
     const clave = claveDia(negocio.id, fecha, filtrando);
@@ -210,8 +219,7 @@ function pintarVentas(cont, negocio) {
       <button type="button" class="dia-cab" data-dia="${esc(clave)}" aria-expanded="${abierto}" aria-controls="${id}">
         <span class="chev" aria-hidden="true">${icono.der(16)}</span>
         <span class="dia-txt"><strong>${esc(tituloDia(fecha))}</strong><span>${vs.length} venta${vs.length > 1 ? 's' : ''}</span></span>
-        <span class="dia-total">${soles(vs.reduce((s, v) => s + v.total_cent, 0))}</span>
-        <span class="dia-pagos">${resumenPagos(vs)}</span>
+        ${resumenPagos(vs)}
       </button>
       <div class="lista" id="${id}">${vs.map(filaVenta).join('')}</div>
     </section>`;

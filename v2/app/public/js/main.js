@@ -15,6 +15,7 @@ import { vistaMovimientos } from './vistas/movimientos.js';
 import { vistaPresupuesto } from './vistas/presupuesto.js';
 import { vistaEventos } from './vistas/eventos.js';
 import { vistaProductos } from './vistas/productos.js';
+import { vistaTarjeta } from './vistas/tarjeta.js';
 import { vistaMapa } from './vistas/mapa.js';
 import { vistaNegocios, negocioAbierto } from './vistas/negocios.js';
 import { abrirVenta } from './vistas/venta.js';
@@ -30,6 +31,7 @@ const RUTAS = {
   movimientos: { titulo: 'Movimientos', icono: icono.lista,       vista: vistaMovimientos, mes: true },
   negocios:    { titulo: 'Negocios',    icono: icono.tienda,      vista: vistaNegocios,    mes: true },
   presupuesto: { titulo: 'Presupuesto', icono: icono.presupuesto, vista: vistaPresupuesto, mes: true },
+  tarjeta:     { titulo: 'Tarjeta de crédito', icono: icono.tarjeta, vista: vistaTarjeta, mes: false, mas: 'Cuánto debes, pagos y recurrentes' },
   mapa:        { titulo: 'Dónde gastas', icono: icono.pin,         vista: vistaMapa,        mes: true, mas: 'Mapa de tus gastos por lugar' },
   productos:   { titulo: 'Productos',   icono: icono.bolsa,       vista: vistaProductos,   mes: true, mas: 'Precios y boletas del súper' },
   eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false, mas: 'Viajes, cumpleaños y gastos agrupados' },

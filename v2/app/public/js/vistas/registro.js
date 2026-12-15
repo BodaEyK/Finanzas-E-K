@@ -15,6 +15,9 @@ import { abrirEscaner } from './escanear.js';
 import { abrirBoleta } from './boleta.js';
 import { montarCampoLugar } from './lugar-campo.js';
 import { montarCampoEvento } from './evento-campo.js';
+import { montarCampoPago, tarjetasActivas } from './pago-campo.js';
+import { abrirPagar } from './tarjeta.js';
+import { ultimoCambio, leerCambio, aSoles, recurrenteDe, parecePagoTarjeta, cicloDe } from '../tarjeta.js';
 
 const CHIPS_VISIBLES = 6;
 
@@ -27,7 +30,9 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
     id: existente?.id || null,
     tipo: base?.tipo || 'Gasto',
     descripcion: base?.descripcion || '',
-    monto: base?.monto_cent ? centimosATexto(base.monto_cent) : '',
+    // Una compra en dólares se escribe en dólares; los soles salen del tipo de cambio
+    usd: !!base?.usd_cent,
+    monto: base?.usd_cent ? centimosATexto(base.usd_cent) : base?.monto_cent ? centimosATexto(base.monto_cent) : '',
     categoria: base?.categoria || null,
     fecha: base?.fecha || hoyISO(),
     evento: base?.evento || '',
@@ -64,16 +69,31 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
           <input id="rDesc" class="entrada" maxlength="120" enterkeyhint="next" placeholder="Ej: Supermercado, Sueldo, Pasaje" value="${esc(f.descripcion)}" aria-describedby="eDesc" />
           <div id="rSug" class="sugerencias" hidden></div>
           <button type="button" class="aviso info" id="rProdSug" hidden style="text-align:left;display:flex;align-items:center;gap:8px;margin-top:8px;width:100%"></button>
+          <button type="button" class="aviso info" id="rEsPago" hidden style="text-align:left;margin-top:8px;width:100%"><strong>¿Es el pago de tu tarjeta?</strong> Toca para registrarlo ahí: así no se cuenta dos veces.</button>
           <div id="eDesc" class="error-campo" aria-live="polite"></div>
         </div>
 
         <div class="campo">
+          <div class="segmento" id="rMoneda" role="radiogroup" aria-label="Moneda" hidden>
+            <button type="button" role="radio" data-moneda="pen">Soles</button>
+            <button type="button" role="radio" data-moneda="usd">Dólares</button>
+          </div>
           <label for="rMonto">Monto</label>
           <div class="monto-grande">
-            <span aria-hidden="true">S/</span>
+            <span aria-hidden="true" id="rSimbolo">S/</span>
             <input id="rMonto" inputmode="decimal" enterkeyhint="done" placeholder="0.00" value="${esc(f.monto)}" aria-describedby="eMonto" />
           </div>
           <div id="eMonto" class="error-campo" aria-live="polite"></div>
+          <div id="rCambioCampo" hidden>
+            <div class="dos-col">
+              <div class="campo"><label for="rCambio">Tipo de cambio</label>
+                <input id="rCambio" class="entrada" inputmode="decimal" aria-describedby="rCambioA" /></div>
+              <div class="campo"><label for="rSoles">En soles, aprox.</label>
+                <output id="rSoles" class="entrada salida" for="rMonto rCambio"></output></div>
+            </div>
+            <p class="ayuda" id="rCambioA" style="text-align:left;margin:8px 0">El tipo de cambio lo puedes corregir. La app recuerda el último que usaste.</p>
+            <div class="aviso warn">El monto exacto lo pone el banco al pagar. Si cambia, se ajusta ese día.</div>
+          </div>
         </div>
 
         <div class="campo" id="rLugarCampo">
@@ -86,6 +106,9 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
           <div id="rCats" class="chips" role="radiogroup" aria-describedby="eCat"></div>
           <div id="eCat" class="error-campo" aria-live="polite"></div>
         </fieldset>
+
+        <div id="rPago"></div>
+        <div id="ePago" class="error-campo" aria-live="polite" tabindex="-1"></div>
 
         <div class="chips">
           <label class="chip" style="position:relative;cursor:pointer">
@@ -119,11 +142,11 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
       ${editando
         ? `<button type="button" class="btn btn-peligro btn-bloque" id="rBorrar">${icono.basura(18)}Eliminar movimiento</button>`
         : '<p class="ayuda">Se guarda en el teléfono al instante y se sincroniza solo.</p>'}`,
-    alMontar: hoja => montar(hoja, f, existente, sugerencias, opciones),
+    alMontar: hoja => montar(hoja, f, existente, sugerencias, opciones, base),
   });
 }
 
-function montar(hoja, f, existente, sugerencias, opciones = {}) {
+function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   const $ = sel => hoja.querySelector(sel);
   $('#rEscanear')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirEscaner, 300); });
   $('#rVerBoleta')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(() => abrirBoleta(existente.boleta_id), 300); });
@@ -134,11 +157,61 @@ function montar(hoja, f, existente, sugerencias, opciones = {}) {
   /* --- Lugar (solo gastos) --- */
   const campoLugar = montarCampoLugar($('#rLugar'), { existente, abierto: !!opciones.lugarAbierto });
 
+  /* --- Con qué se pagó (solo gastos) y moneda --- */
+  const inCambio = $('#rCambio');
+  const puedeDolares = !existente?.boleta_id;
+  // El cambio con el que se guardó: si no se toca, los soles quedan exactos
+  const cambioPrevio = base?.usd_cent ? base.monto_cent / base.usd_cent : null;
+  let cambioTocado = false;
+  const enDolares = () => f.usd && f.tipo === 'Gasto' && !!campoPago.tarjeta();
+  const solesDe = usdCent => {
+    const c = cambioPrevio && !cambioTocado ? cambioPrevio : leerCambio(inCambio.value);
+    return c && usdCent ? aSoles(usdCent, c) : null;
+  };
+  const pintarMoneda = () => {
+    const usd = enDolares();
+    $('#rMoneda').hidden = !(puedeDolares && f.tipo === 'Gasto' && campoPago.tarjeta());
+    hoja.querySelectorAll('[data-moneda]').forEach(b => b.setAttribute('aria-checked', String((b.dataset.moneda === 'usd') === usd)));
+    $('#rSimbolo').textContent = usd ? '$' : 'S/';
+    $('#rCambioCampo').hidden = !usd;
+    $('#rPago').classList.toggle('en-dolares', usd);
+    if (usd) $('#rSoles').textContent = soles(solesDe(aCentimos(inMonto.value)) || 0);
+  };
+  const ponerMoneda = usd => { f.usd = usd; inMonto.placeholder = '0.00'; pintarMoneda(); inMonto.focus(); };
+  const campoPago = montarCampoPago($('#rPago'), {
+    inicial: base || {}, fecha: f.fecha,
+    alCambiar: () => { $('#ePago').textContent = ''; pintarMoneda(); },
+    alDolares: puedeDolares ? () => { ponerMoneda(true); $('#rMoneda').scrollIntoView({ block: 'center' }); } : null,
+  });
+  inCambio.value = cambioPrevio ? String(Math.round(cambioPrevio * 1000) / 1000) : String(ultimoCambio(estado.transacciones, estado.tarjeta_pagos));
+  inCambio.addEventListener('input', () => { cambioTocado = true; $('#eMonto').textContent = ''; pintarMoneda(); });
+  inMonto.addEventListener('input', pintarMoneda);
+  $('#rMoneda').addEventListener('click', e => { const b = e.target.closest('[data-moneda]'); if (b) ponerMoneda(b.dataset.moneda === 'usd'); });
+
+  /* El pago mensual anotado a la antigua se contaría dos veces */
+  const esPago = $('#rEsPago');
+  const pintarEsPago = () => {
+    const t = !existente && f.tipo === 'Gasto' && parecePagoTarjeta(inDesc.value)
+      ? tarjetasActivas().find(x => f.fecha.slice(0, 7) >= cicloDe(x, x.desde)) : null;
+    esPago.hidden = !t;
+    esPago.dataset.tj = t?.id || '';
+  };
+  inDesc.addEventListener('input', pintarEsPago);
+  esPago.addEventListener('click', () => {
+    const t = estado.tarjetas.find(x => x.id === esPago.dataset.tj);
+    cerrarHojaYVolver();
+    if (t) setTimeout(() => abrirPagar(t), 300);
+  });
+
   /* --- Tipo --- */
   const pintarTipo = () => {
     hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.valor === f.tipo)));
     $('#rLugarCampo').hidden = f.tipo !== 'Gasto';
     campoLugar.mostrar(f.tipo === 'Gasto');
+    $('#rPago').hidden = f.tipo !== 'Gasto';
+    $('#ePago').textContent = '';
+    pintarMoneda();
+    pintarEsPago();
   };
   hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.addEventListener('click', () => {
     if (f.tipo === b.dataset.valor) return;
@@ -193,7 +266,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}) {
     f.tipo = s.tipo; f.categoria = s.categoria;
     pintarTipo(); pintarCats();
     cajaSug.hidden = true;
-    if (!inMonto.value) inMonto.placeholder = centimosATexto(s.ultimo);
+    if (!inMonto.value && !enDolares()) inMonto.placeholder = centimosATexto(s.ultimo);
     inMonto.focus();
   });
   inDesc.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inMonto.focus(); } });
@@ -203,7 +276,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}) {
 
   /* --- Fecha --- */
   inFecha.addEventListener('change', () => {
-    if (inFecha.value) { f.fecha = inFecha.value; $('#rFechaTxt').textContent = fechaBoton(f.fecha); }
+    if (inFecha.value) { f.fecha = inFecha.value; $('#rFechaTxt').textContent = fechaBoton(f.fecha); campoPago.ponerFecha(f.fecha); $('#ePago').textContent = ''; pintarEsPago(); }
   });
 
   /* --- Evento y notas (se despliegan) --- */
@@ -293,6 +366,9 @@ function montar(hoja, f, existente, sugerencias, opciones = {}) {
     let monto = aCentimos(inMonto.value);
     if (monto === null && !inMonto.value.trim() && inMonto.placeholder !== '0.00') monto = aCentimos(inMonto.placeholder);
 
+    const usd_cent = enDolares() ? monto || 0 : 0;
+    if (usd_cent) monto = solesDe(usd_cent);
+
     let primerError = null;
     const marcar = (input, caja, msg) => {
       caja.textContent = msg;
@@ -300,16 +376,22 @@ function montar(hoja, f, existente, sugerencias, opciones = {}) {
       primerError = primerError || input || caja;
     };
     if (!descripcion) marcar(inDesc, $('#eDesc'), 'Escribe una descripción');
-    if (monto === null || monto <= 0) marcar(inMonto, $('#eMonto'), 'Escribe un monto mayor a 0 (ej: 12.50)');
+    if (usd_cent && !monto) marcar(inCambio, $('#eMonto'), 'Revisa el tipo de cambio (ej: 3.56)');
+    else if (monto === null || monto <= 0) marcar(inMonto, $('#eMonto'), 'Escribe un monto mayor a 0 (ej: 12.50)');
     if (!f.categoria) marcar(null, $('#eCat'), 'Elige una categoría');
+    const malPago = f.tipo === 'Gasto' ? campoPago.error() : '';
+    if (malPago) marcar(null, $('#ePago'), 'Elige “Efectivo o cuenta” o cambia la fecha.');
     if (primerError) { (primerError.focus ? primerError : cajaCats).scrollIntoView({ block: 'center', behavior: 'smooth' }); primerError.focus?.(); return; }
 
     const btn = $('#rGuardar');
     btn.disabled = true;
     try {
       const ubicacion = f.tipo === 'Gasto' ? await campoLugar.valor(f.categoria) : null;
+      const pago = campoPago.hay && f.tipo === 'Gasto' ? campoPago.valor() : {};
+      // Un cobro que se repite queda unido a su pago recurrente, aunque se anote a mano
+      const recurrente_id = base?.recurrente_id || (pago.tarjeta_id && recurrenteDe(descripcion, estado.recurrentes, pago.tarjeta_id)?.id) || '';
       const fila = await guardarTransaccion({
-        ubicacion,
+        ubicacion, ...pago, usd_cent, recurrente_id,
         id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha,
         evento: $('#rEventoCampo').hidden ? '' : campoEvento.valor(),
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,

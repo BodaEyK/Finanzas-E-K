@@ -36,6 +36,8 @@ export const icono = {
   tienda:      (t) => svg('<path d="M4 10v10h16V10"/><path d="M3 4h18l-1 5a3 3 0 0 1-5.3 1.5A3 3 0 0 1 12 11a3 3 0 0 1-2.7-1.5A3 3 0 0 1 4 9z"/><path d="M10 20v-5h4v5"/>', t),
   masOpciones: (t) => svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', t),
   cuenta:      (t) => svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', t),
+  tarjeta:     (t) => svg('<rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4"/>', t),
+  repetir:     (t) => svg('<path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>', t),
   logo:        (t) => svg('<path d="M4 20V11M10 20V6M16 20v-8M21 20H3"/>', t, 'stroke-width="2.5"'),
 };
 

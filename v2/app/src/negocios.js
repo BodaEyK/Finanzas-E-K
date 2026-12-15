@@ -7,6 +7,8 @@
    y que las cuentas de cada venta cuadren.
    ============================================================ */
 
+import { CATEGORIAS_GASTO } from '../public/js/categorias.js';
+
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const FECHA_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const ICONO_RE = /^[a-z]{0,20}$/;
@@ -32,6 +34,9 @@ const idRef = (obligatorio = true) => v => {
   if ((v === undefined || v === null || v === '') && !obligatorio) return '';
   return typeof v === 'string' && ID_RE.test(v) ? v : FALLA;
 };
+const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const mes = v => typeof v === 'string' && MES_RE.test(v) ? v : FALLA;
+const categoriaGasto = v => CATEGORIAS_GASTO.includes(v) ? v : FALLA;
 const bool = v => (v === 0 || v === 1 || v === true || v === false) ? (v ? 1 : 0) : FALLA;
 const entero = (min, max) => v => Number.isInteger(v) && v >= min && v <= max ? v : FALLA;
 const cent = (min = 0) => entero(min, MAX_CENT);
@@ -160,6 +165,32 @@ const DEF = {
   },
   // No es de negocios: eventos creados a mano (pueden estar vacíos)
   eventos: { campos: { nombre: texto(60, true) } },
+  // No es de negocios: tarjeta de crédito (la compra es el gasto; el pago solo baja la deuda)
+  tarjetas: {
+    campos: {
+      nombre: texto(40, true), linea_cent: cent(0), dia_cierre: entero(1, 31), dia_pago: entero(1, 31),
+      desde: fecha, notas: texto(200), archivado: bool,
+      color: opcion(['verde', 'terracota', 'noche', 'grafito']),
+    },
+    revisar: f => f.dia_cierre === f.dia_pago ? 'el cierre y el pago no pueden ser el mismo día' : null,
+  },
+  tarjeta_pagos: {
+    campos: {
+      tarjeta_id: idRef(), ciclo: mes, fecha, soles_cent: cent(0), dolares_cent: cent(0), usd_cent: cent(0),
+      ajuste_cent: entero(-MAX_CENT, MAX_CENT), ajuste_id: idRef(false),
+    },
+    revisar: f => {
+      if (f.soles_cent + f.dolares_cent <= 0) return 'pago en cero';
+      if (f.soles_cent + f.dolares_cent - f.ajuste_cent < 0) return 'ajuste inválido';
+      return null;
+    },
+  },
+  recurrentes: {
+    campos: {
+      tarjeta_id: idRef(), nombre: texto(60, true), categoria: categoriaGasto, dia: entero(1, 31),
+      monto_cent: cent(0), usd_cent: cent(0), varia: bool, desde: fecha, archivado: bool,
+    },
+  },
   neg_ajustes: {
     campos: {
       negocio_id: idRef(), cliente_id: idRef(), fecha, tipo: opcion(TIPOS_AJUSTE),

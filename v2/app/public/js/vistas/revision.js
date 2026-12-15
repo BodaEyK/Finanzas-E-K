@@ -15,6 +15,7 @@ import { crearLugar, nombreBonito } from '../lugar-acciones.js';
 import { icono } from '../iconos.js';
 import { codigoValido, conPorPaquete, noCuadra } from '../boletas.js';
 import { montarCampoEvento } from './evento-campo.js';
+import { montarCampoPago } from './pago-campo.js';
 import { ofrecerCompraDeGasto } from './negocio-catalogo.js';
 
 /** Dónde se escaneó: el lugar guardado de ahí, o uno nuevo con el nombre de la tienda. */
@@ -50,6 +51,12 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
     total_cent: leida.total_cent || qr?.total_cent || 0,
     items: leida.items.map(it => ({ ...it })),
   };
+  // Con qué se pagó: al editar, lo que ya tenían sus gastos
+  if (!b.pago) {
+    const g = original && estado.transacciones.find(t => t.boleta_id === original.id);
+    b.pago = { tarjeta_id: g?.tarjeta_id || '', usado_por: g?.usado_por || '' };
+  }
+  let campoPago;
   let guardada = false;
   let hoja;
   // Las fotos solo existen mientras se revisa una boleta recién leída
@@ -137,7 +144,11 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
           </button>${avisoPaquete(it, i)}`).join('') || '<p class="ayuda" style="padding:16px">No hay productos. Agrega al menos uno.</p>'}
       </section>
       <button type="button" class="btn-texto" data-agregar style="align-self:flex-start">${icono.mas(18)} Agregar un producto que falta</button>
+      <div id="vPago"></div>
+      <div id="vPagoErr" class="error-campo" aria-live="polite"></div>
       ${original ? '' : '<div class="campo"><span class="etiqueta">Evento</span><div id="vEvento"></div></div>'}`);
+    campoPago = montarCampoPago(hoja.querySelector('#vPago'), { inicial: b.pago, fecha: b.fecha });
+    hoja.querySelector('#vPago').addEventListener('click', () => { b.pago = campoPago.valor(); hoja.querySelector('#vPagoErr').textContent = ''; });
     if (!original) montarCampoEvento(hoja.querySelector('#vEvento'), b.evento || '', v => { b.evento = v; });
     conectarFoto();
     hoja.querySelectorAll('[data-son]').forEach(x => x.addEventListener('click', () => {
@@ -284,6 +295,13 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
   /* ---------- Guardar ---------- */
   async function guardar() {
     const btn = hoja.querySelector('#vGuardar');
+    if (campoPago.error()) {
+      const err = hoja.querySelector('#vPagoErr');
+      err.textContent = 'Elige “Efectivo o cuenta” o corrige la fecha de la boleta.';
+      err.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (campoPago.hay) b.pago = campoPago.valor();
     btn.disabled = true;
     if (original) {
       // El sello del QR se mantiene solo si total y fecha siguen siendo los verificados

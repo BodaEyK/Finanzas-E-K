@@ -7,6 +7,7 @@ import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { icono, iconoCategoria, iconoMovimiento, chipIcono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
+import { htmlTarjetaInicio } from './tarjeta.js';
 
 const MAX_BARRAS = 5;
 const MESES = 6;
@@ -71,6 +72,7 @@ export function vistaInicio(cont) {
     </section>
 
     ${avisoMensual()}
+    ${htmlTarjetaInicio()}
 
     <div class="kpis">
       <section class="kpi"><div class="etiqueta">Balance del mes</div><div class="cifra c-balance">${soles(r.balance)}</div></section>
@@ -227,7 +229,7 @@ function abrirOtras(resto) {
 
 export function filaMovimiento(t, { fecha = true } = {}) {
   const quien = estado.miembros.length > 1 && t.creado_por ? ` · ${esc(nombreDe(t.creado_por))}` : '';
-  const evento = t.evento ? ` · ${esc(t.evento)}` : '';
+  const evento = (t.evento ? ` · ${esc(t.evento)}` : '') + (t.tarjeta_id ? ' · Tarjeta' : '');
   return `
     <button type="button" class="mov" data-id="${esc(t.id)}">
       ${chipIcono(iconoMovimiento(t), t.tipo === 'Ingreso' ? 'ingreso' : '')}

@@ -14,8 +14,11 @@ const COL_MOV = [
   { titulo: 'Evento', ancho: 20 },
   { titulo: 'Notas', ancho: 34 },
   { titulo: 'Registró', ancho: 12 },
+  { titulo: 'Pagado con', ancho: 14 },
+  { titulo: 'Dólares', ancho: 10, tipo: 'numero' },
 ];
-const filaMov = t => [t.fecha, t.tipo, t.categoria, t.descripcion, t.monto_cent, t.evento, t.notas, nombreDe(t.creado_por)];
+const filaMov = t => [t.fecha, t.tipo, t.categoria, t.descripcion, t.monto_cent, t.evento, t.notas, nombreDe(t.creado_por),
+  t.tipo !== 'Gasto' ? '' : t.tarjeta_id ? 'Tarjeta' : 'Efectivo o cuenta', t.usd_cent ? t.usd_cent / 100 : null];
 const ordenar = txs => [...txs].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.actualizado_en || '').localeCompare(b.actualizado_en || ''));
 
 const COL_PROD = [

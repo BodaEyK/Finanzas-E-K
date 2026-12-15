@@ -22,6 +22,7 @@ export const estado = {
   neg_inventario: [], neg_prestamos: [], neg_caja: [],
   lugares: [],              // lugares con nombre del mapa de gastos
   eventos: [],              // eventos creados a mano (los demás salen de los movimientos)
+  tarjetas: [], tarjeta_pagos: [], recurrentes: [],   // tarjeta de crédito: ver tarjeta.js
   pendientes: new Set(),    // 'tabla:id' aún no enviados
   sync: { modo: 'ok', error: null, ultima: null },
 };
@@ -88,11 +89,24 @@ export async function guardarTransaccion(datos) {
     medio: datos.medio ?? previa?.medio ?? '',
     // Dónde se hizo (solo gastos). ubicacion: undefined = no cambia · null = sin lugar · { lat, lng, lugar_id }
     ...ubicacionDeFila(datos, previa),
+    ...tarjetaDeFila(datos, previa),
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
   await aplicar([{ tabla: 'transacciones', fila }]);
   return fila;
+}
+
+/** Con qué se pagó (solo gastos). Lo que no viene en `datos` se conserva. */
+function tarjetaDeFila(datos, previa) {
+  const tarjeta_id = datos.tipo === 'Gasto' ? (datos.tarjeta_id ?? previa?.tarjeta_id ?? '') : '';
+  if (!tarjeta_id) return { tarjeta_id: '', usd_cent: 0, usado_por: '', recurrente_id: '' };
+  return {
+    tarjeta_id,
+    usd_cent: datos.usd_cent ?? previa?.usd_cent ?? 0,
+    usado_por: datos.usado_por ?? previa?.usado_por ?? '',
+    recurrente_id: datos.recurrente_id ?? previa?.recurrente_id ?? '',
+  };
 }
 
 function ubicacionDeFila(datos, previa) {
@@ -302,7 +316,7 @@ function repartoPorCategoria(items) {
  *  · registra un gasto por cada categoría (todo en un solo paso).
  * Devuelve { boleta, gastos }.
  */
-export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items, ubicacion = null, evento = '' }) {
+export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cent, qr_ok, items, ubicacion = null, evento = '', pago = null }) {
   const ahora = ahoraIso();
   const { itemsFinales, productos } = prepararItems(items, ahora);
   const cambios = productos.map(p => ({ tabla: 'productos', fila: p }));
@@ -320,6 +334,7 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
     evento: limpio(evento), borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, actualizado_en: ahora,
     // Dónde se escaneó la boleta (si se pudo saber)
     lat: ubicacion ? ubicacion.lat : '', lng: ubicacion ? ubicacion.lng : '', lugar_id: ubicacion?.lugar_id || '',
+    tarjeta_id: pago?.tarjeta_id || '', usado_por: pago?.usado_por || '', usd_cent: 0, recurrente_id: '',
   }));
   for (const g of gastos) cambios.push({ tabla: 'transacciones', fila: g });
 
@@ -333,7 +348,7 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
  * las que ya no están se borran y las nuevas se crean.
  * Devuelve lo necesario para deshacer.
  */
-export async function actualizarBoleta(id, { tienda, comprobante, fecha, total_cent, qr_ok, items }) {
+export async function actualizarBoleta(id, { tienda, comprobante, fecha, total_cent, qr_ok, items, pago }) {
   const antes = estado.boletas.find(x => x.id === id);
   if (!antes) throw new Error('Esa boleta ya no existe');
   const gastosAntes = estado.transacciones.filter(t => t.boleta_id === id);
@@ -347,15 +362,17 @@ export async function actualizarBoleta(id, { tienda, comprobante, fecha, total_c
   };
   cambios.push({ tabla: 'boletas', fila: boleta });
 
+  // Con qué se pagó: lo elegido ahora o, si no se tocó, lo que ya tenía
+  const con = { tarjeta_id: (pago || gastosAntes[0])?.tarjeta_id || '', usado_por: (pago || gastosAntes[0])?.usado_por || '' };
   const libres = new Map(gastosAntes.map(g => [g.categoria, g]));
   const gastos = repartoPorCategoria(itemsFinales).map(([categoria, monto_cent]) => {
     const previo = libres.get(categoria);
     libres.delete(categoria);
     return previo
-      ? { ...previo, fecha, descripcion: boleta.tienda, monto_cent, borrado: 0, actualizado_en: ahora }
+      ? { ...previo, ...con, fecha, descripcion: boleta.tienda, monto_cent, borrado: 0, actualizado_en: ahora }
       : { id: nuevoId(), fecha, descripcion: boleta.tienda, categoria, tipo: 'Gasto', monto_cent,
           notas: boleta.comprobante ? `Boleta ${boleta.comprobante}` : 'Boleta escaneada',
-          evento: gastosAntes[0]?.evento || '', borrado: 0, boleta_id: id,
+          evento: gastosAntes[0]?.evento || '', borrado: 0, boleta_id: id, ...con, usd_cent: 0, recurrente_id: '',
           creado_por: estado.usuario?.email, actualizado_en: ahora };
   });
   for (const g of gastos) cambios.push({ tabla: 'transacciones', fila: g });

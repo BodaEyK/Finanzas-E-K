@@ -9,6 +9,9 @@ export function soles(cent) {
   return moneda.format((cent || 0) / 100).replace(/ /g, ' ');
 }
 
+/** 2360 → "$23.60" */
+export const dolares = cent => '$' + ((cent || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 /** Con signo para movimientos: "+ S/ 10.00" / "− S/ 10.00" */
 export function solesConSigno(cent, tipo) {
   return (tipo === 'Ingreso' ? '+ ' : '− ') + soles(Math.abs(cent));
@@ -55,6 +58,9 @@ export function nombreMes(mes) {
   const [a, m] = mes.split('-').map(Number);
   return `${MESES[m - 1]} ${a}`;
 }
+
+/** '2027-02' → 'febrero' */
+export const mesSolo = mes => nombreMes(mes).split(' ')[0];
 
 /** '2026-12' ± n meses */
 export function sumarMeses(mes, n) {
