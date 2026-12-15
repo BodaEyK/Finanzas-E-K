@@ -8,7 +8,7 @@
    Datos   (sync.js): /api/cambios   (requiere sesión)
    Escáner (escaner.js): /api/escanear (requiere sesión)
    Avisos  (avisos.js): /api/avisos   (requiere sesión; app Android)
-   Mapa    (direccion.js): /api/direccion (requiere sesión)
+   Mapa    (direccion.js): /api/direccion, /api/buscar-lugar (requieren sesión)
    Respaldo semanal (respaldo.js): tarea programada (cron)
    ============================================================ */
 
@@ -17,7 +17,7 @@ import { leerCambios, recibirCambios } from './sync.js';
 import { escanear } from './escaner.js';
 import { respaldar } from './respaldo.js';
 import { recibirAvisos, leerAvisos } from './avisos.js';
-import { direccion } from './direccion.js';
+import { direccion, buscarLugar } from './direccion.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -58,11 +58,11 @@ export default {
         return res;
       }
 
-      if (url.pathname === '/api/direccion') {
+      if (url.pathname === '/api/direccion' || url.pathname === '/api/buscar-lugar') {
         if (request.method !== 'GET') return json({ error: 'Método no permitido' }, 405);
         const usuario = await usuarioDeSesion(request, env);
         if (!usuario) return json({ error: 'Sin sesión' }, 401);
-        const res = await direccion(url, json, ctx);
+        const res = await (url.pathname === '/api/direccion' ? direccion : buscarLugar)(url, json, ctx);
         if (usuario.setCookie) res.headers.append('Set-Cookie', usuario.setCookie);
         return res;
       }

@@ -8,11 +8,11 @@
 import { estado, avisar, guardarJuntos } from '../estado.js';
 import {
   puntosDelMes, resumenUbicacion, categoriasConLugar, emojiDePunto, conclusionLugares,
-  EMOJI_CATEGORIA, ICONOS_LUGAR, tieneUbicacion,
+  EMOJI_CATEGORIA, ICONOS_LUGAR, tieneUbicacion, ultimoPunto,
 } from '../lugares.js';
 import { crearLugar, editarLugar } from '../lugar-acciones.js';
-import { crearMapa, enlaceComoLlegar, CENTRO_INICIAL } from '../mapa-base.js';
-import { buscarDireccion, permisoUbicacion, ubicacionActual } from '../ubicacion.js';
+import { crearMapa, enlaceComoLlegar, marcarAqui } from '../mapa-base.js';
+import { buscarDireccion, puedeUbicar, ubicacionActual } from '../ubicacion.js';
 import { soles, esc, mesActual, sumarMeses } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { abrirRegistro } from './registro.js';
@@ -44,6 +44,8 @@ export async function vistaMapa(cont) {
         </div>
         <div class="mg-chips" id="mgChips" role="radiogroup" aria-label="Categoría"></div>
         <div class="mg-mapa" id="mgMapa" role="application" aria-label="Mapa de tus gastos"></div>
+        <div class="sm-noesta mg-pedir" id="mgPedir" hidden><b>Aún no sabemos dónde estás</b><span>Permite la ubicación para abrir el mapa ahí.</span>
+          <button type="button" class="btn btn-secundario" data-ubicar>Permitir ubicación</button></div>
         <div id="mgCard"></div>
       </div>
       <div class="col-b" id="mgLado"></div>`;
@@ -84,6 +86,8 @@ function pintar(cont) {
   cont.querySelector('#mgCard').innerHTML = ver.sel ? htmlLugar(puntos.find(p => p.clave === ver.sel)) : htmlResumen();
   cont.querySelector('#mgLado').innerHTML = htmlRanking();
   pintarPines();
+  // Llegó el primer gasto con lugar mientras se pedía la ubicación: se va hacia él
+  if (puntos.length && !cont.querySelector('#mgPedir')?.hidden) ui.encuadrado = false;
   encuadrar();
 }
 
@@ -203,10 +207,38 @@ async function encuadrar() {
   const { L, mapa } = ui;
   if (puntos.length === 1) mapa.setView([puntos[0].lat, puntos[0].lng], 16);
   else if (puntos.length) mapa.fitBounds(L.latLngBounds(puntos.map(p => [p.lat, p.lng])), { padding: [36, 36], maxZoom: 16 });
-  else if (await permisoUbicacion() === 'granted') {
-    // Sin gastos con lugar: el mapa empieza donde estás (sin volver a pedir permiso)
-    ubicacionActual({ timeout: 6000, maximumAge: 300000 }).then(u => mapa.setView([u.lat, u.lng], 15)).catch(() => {});
-  } else mapa.setView([CENTRO_INICIAL.lat, CENTRO_INICIAL.lng], 12);
+  else {
+    // Sin gastos con lugar: abre en el último lugar y, si hay permiso, donde estás
+    const ultimo = ultimoPunto(estado.transacciones, estado.lugares);
+    if (ultimo) mapa.setView([ultimo.lat, ultimo.lng], 15);
+    if (await puedeUbicar()) irAMiUbicacion();
+    else if (!ultimo) mostrarPedirUbicacion(true);
+    return;
+  }
+  mostrarPedirUbicacion(false);
+}
+
+let puntoAqui = null;
+async function irAMiUbicacion(pedida = false) {
+  const { L, mapa, root } = ui;
+  try {
+    const u = await ubicacionActual({ timeout: 10000, maximumAge: 300000 });
+    if (!root.isConnected) return;
+    puntoAqui?.remove();
+    puntoAqui = marcarAqui(L, mapa, u);
+    mostrarPedirUbicacion(false);
+    if (!puntos.length || pedida) mapa.setView([u.lat, u.lng], 15);
+  } catch (e) {
+    if (!root.isConnected) return;
+    if (pedida) aviso(e.message === 'sin-permiso' ? 'Falta el permiso de ubicación del celular' : 'No se pudo saber dónde estás');
+    if (!puntos.length && !ultimoPunto(estado.transacciones, estado.lugares)) mostrarPedirUbicacion(true);
+  }
+}
+
+/** Tapa el mapa con el pedido de ubicación cuando no se sabe dónde abrirlo. */
+function mostrarPedirUbicacion(si) {
+  const caja = ui.root.querySelector('#mgPedir');
+  if (caja) caja.hidden = !si;
 }
 
 function seleccionar(clave) {
@@ -234,6 +266,7 @@ function conectar(cont) {
     }
     if (b.dataset.tx) { const t = estado.transacciones.find(x => x.id === b.dataset.tx); if (t) abrirRegistro(t); return; }
     if (b.hasAttribute('data-todos')) { ver.todos = !ver.todos; pintar(cont); return; }
+    if (b.hasAttribute('data-ubicar')) { irAMiUbicacion(true); return; }
     if (b.hasAttribute('data-sinlugar')) { abrirSinLugar(); return; }
     if (b.hasAttribute('data-nombrar')) { const p = puntos.find(x => x.clave === ver.sel); if (p) abrirNombrar(p); return; }
     if (b.hasAttribute('data-editar')) { const p = puntos.find(x => x.clave === ver.sel); if (p?.lugar) abrirNombrar(p); }

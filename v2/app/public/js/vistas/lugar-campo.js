@@ -10,10 +10,8 @@ import { estado } from '../estado.js';
 import { lugarEn, lugaresCercanos, distancia, tieneUbicacion, EMOJI_CATEGORIA } from '../lugares.js';
 import { crearLugar } from '../lugar-acciones.js';
 import { ubicacionActual, buscarDireccion } from '../ubicacion.js';
-import { crearMapa, CENTRO_INICIAL } from '../mapa-base.js';
-import { esc } from '../formato.js';
-
-const metros = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+import { crearSelectorMapa, metros } from './lugar-mapa.js';
+import { esc, normalizar } from '../formato.js';
 
 /**
  * caja: elemento donde se dibuja. existente: movimiento que se edita (o null).
@@ -33,7 +31,7 @@ export function montarCampoLugar(caja, { existente = null, abierto = false } = {
     elegirMapa: false,
     error: '',
   };
-  let miniMapa = null;
+  let selector = null;   // buscador + mapa (se crea la primera vez que se abre)
 
   if (existente && tieneUbicacion(existente)) {
     u.modo = 'listo';
@@ -87,12 +85,12 @@ export function montarCampoLugar(caja, { existente = null, abierto = false } = {
         </div>
         ${existente ? '' : `<div class="lc-chips"><button type="button" class="lc-chip" data-lc="panel">Elegir lugar</button></div>`}
         ${u.panel ? htmlPanel() : ''}`;
-      montarMiniMapa();
+      colocarSelector();
       return;
     }
     const otros = u.punto ? lugaresCercanos(estado.lugares, u.punto).filter(x => x.lugar.id !== u.lugar?.id) : [];
     const titulo = u.lugar ? u.lugar.nombre : (u.nombre || 'Lugar nuevo');
-    const donde = u.aqui ? 'Estás aquí' : 'Guardado aquí';
+    const donde = u.aqui ? 'Estás aquí' : existente && !u.tocado ? 'Guardado aquí' : 'Elegido en el mapa';
     caja.innerHTML = `
       <div class="lc-caja"><span class="lc-pin" aria-hidden="true">📍</span>
         <div class="lc-medio"><div class="lc-tit">${esc(titulo)}</div><div class="lc-sub">${donde}${u.direccion ? ' · ' + esc(u.direccion) : ''}</div></div>
@@ -103,7 +101,7 @@ export function montarCampoLugar(caja, { existente = null, abierto = false } = {
         <button type="button" class="lc-chip" data-lc="sin">Sin lugar</button>
       </div>
       ${u.panel ? htmlPanel() : ''}`;
-    montarMiniMapa();
+    colocarSelector();
   }
 
   function htmlPanel() {
@@ -120,21 +118,35 @@ export function montarCampoLugar(caja, { existente = null, abierto = false } = {
             <span class="nom">${esc(x.lugar.nombre)}</span>
             ${x.m !== null ? `<span class="dist">${metros(x.m)}</span>` : ''}
           </button>`).join('')}</div>` : ''}
-        ${u.modo === 'listo' && !u.lugar ? `
+        ${u.modo === 'listo' && !u.lugar && !u.elegirMapa ? `
           <label class="lc-etq" for="lcNombre">Nombre de este lugar <span class="ayuda">(para que la app lo reconozca)</span></label>
           <input id="lcNombre" class="entrada" maxlength="60" placeholder="Ej: Plaza Vea, Mercado Central" value="${esc(u.nombre)}" />` : ''}
         <button type="button" class="lc-chip ancho" data-lc="mapa" aria-expanded="${u.elegirMapa}">🗺️ Elegir en el mapa</button>
-        ${u.elegirMapa ? `<div class="lc-mapa"><div id="lcMapa" class="lc-mapa-div"></div><span class="lc-mira" aria-hidden="true">📍</span></div>
-          <button type="button" class="btn btn-secundario btn-bloque" data-lc="usarmapa">Usar este punto</button>` : ''}
+        ${u.elegirMapa ? '<div id="lcSelector"></div>' : ''}
       </div>`;
   }
 
-  async function montarMiniMapa() {
-    const div = caja.querySelector('#lcMapa');
-    if (!div) { miniMapa = null; return; }
-    const centro = u.punto || CENTRO_INICIAL;
-    const { mapa } = await crearMapa(div, { centro, zoom: u.punto ? 17 : 12 });
-    miniMapa = mapa;
+  /** Coloca el selector (siempre el mismo) en el sitio que dejó el redibujado. */
+  function colocarSelector() {
+    const sitio = caja.querySelector('#lcSelector');
+    if (!sitio) return;
+    const nuevo = !selector;
+    selector ||= crearSelectorMapa({ punto: () => u.punto, estaAqui: () => u.aqui, alElegir: elegirDelMapa });
+    sitio.replaceWith(selector.el);
+    if (nuevo) selector.abrir(); else selector.recolocado();
+  }
+
+  function cerrarSelector() { u.elegirMapa = false; selector?.cerrar(); selector = null; }
+
+  function elegirDelMapa({ lat, lng, nombre, direccion }) {
+    cerrarSelector();
+    if (!nombre) { u.panel = true; ponerPunto({ lat, lng }, false); return; }
+    // Con nombre (encontrado o escrito): se usa el guardado si es el mismo; si no, se guarda uno nuevo
+    const punto = { lat, lng };
+    const igual = lugaresCercanos(estado.lugares, punto, 150).find(x => normalizar(x.lugar.nombre) === normalizar(nombre));
+    Object.assign(u, { punto, lugar: igual?.lugar || null, nombre, direccion: igual?.lugar.direccion || direccion, aqui: false, modo: 'listo', tocado: true, panel: false, error: '' });
+    pintar();
+    if (!u.direccion) buscarDireccion(lat, lng).then(d => { if (u.punto === punto) { u.direccion = d.direccion; pintar(); } });
   }
 
   caja.addEventListener('input', e => { if (e.target.id === 'lcNombre') u.nombre = e.target.value; });
@@ -145,19 +157,14 @@ export function montarCampoLugar(caja, { existente = null, abierto = false } = {
       const l = estado.lugares.find(x => x.id === b.dataset.lugar);
       if (!l) return;
       u.lugar = l; u.punto = { lat: l.lat, lng: l.lng }; u.aqui = false; u.direccion = l.direccion;
-      u.modo = 'listo'; u.tocado = true; u.panel = false; u.elegirMapa = false;
+      u.modo = 'listo'; u.tocado = true; u.panel = false; cerrarSelector();
       pintar(); return;
     }
     const accion = b.dataset.lc;
-    if (accion === 'panel') { u.panel = !u.panel; pintar(); }
-    else if (accion === 'sin') { u.modo = 'sin'; u.punto = null; u.lugar = null; u.error = ''; u.tocado = true; u.panel = false; pintar(); }
+    if (accion === 'panel') { u.panel = !u.panel; if (!u.panel) cerrarSelector(); pintar(); }
+    else if (accion === 'sin') { u.modo = 'sin'; u.punto = null; u.lugar = null; u.error = ''; u.tocado = true; u.panel = false; cerrarSelector(); pintar(); }
     else if (accion === 'aqui') usarMiUbicacion();
-    else if (accion === 'mapa') { u.elegirMapa = !u.elegirMapa; pintar(); }
-    else if (accion === 'usarmapa' && miniMapa) {
-      const c = miniMapa.getCenter();
-      u.panel = false; u.elegirMapa = false;
-      ponerPunto({ lat: Math.round(c.lat * 1e6) / 1e6, lng: Math.round(c.lng * 1e6) / 1e6 }, false);
-    }
+    else if (accion === 'mapa') { if (u.elegirMapa) cerrarSelector(); else u.elegirMapa = true; pintar(); }
   });
 
   pintar();

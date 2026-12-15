@@ -9,8 +9,8 @@ export function ubicacionActual({ timeout = 10000, maximumAge = 60000 } = {}) {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) { reject(new Error('Este teléfono no da su ubicación')); return; }
     navigator.geolocation.getCurrentPosition(
-      p => resolve({ lat: round6(p.coords.latitude), lng: round6(p.coords.longitude), precision: Math.round(p.coords.accuracy) }),
-      e => reject(new Error(e.code === 1 ? 'sin-permiso' : 'No se pudo saber dónde estás')),
+      p => { recordar(true); resolve({ lat: round6(p.coords.latitude), lng: round6(p.coords.longitude), precision: Math.round(p.coords.accuracy) }); },
+      e => { if (e.code === 1) recordar(false); reject(new Error(e.code === 1 ? 'sin-permiso' : 'No se pudo saber dónde estás')); },
       { enableHighAccuracy: true, timeout, maximumAge });
   });
 }
@@ -20,6 +20,25 @@ const round6 = n => Math.round(n * 1e6) / 1e6;
 export async function permisoUbicacion() {
   try { return (await navigator.permissions.query({ name: 'geolocation' })).state; }
   catch { return 'desconocido'; }
+}
+
+/* Dentro de la app Android, permissions.query no es confiable: se recuerda
+   si la última vez sí se pudo ubicar el teléfono. */
+const CLAVE = 'ek-ubicacion';
+function recordar(ok) {
+  try { if (ok) localStorage.setItem(CLAVE, '1'); else localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento */ }
+}
+/** ¿Se puede pedir la ubicación sin que salga la pregunta de permiso? */
+export async function puedeUbicar() {
+  if (await permisoUbicacion() === 'granted') return true;
+  try { return localStorage.getItem(CLAVE) === '1'; } catch { return false; }
+}
+
+/** Busca lugares por nombre o dirección: [{ nombre, direccion, lat, lng }]. Lanza si falla. */
+export async function buscarLugares(q, cerca = null) {
+  const p = new URLSearchParams({ q });
+  if (cerca) { p.set('lat', cerca.lat.toFixed(2)); p.set('lng', cerca.lng.toFixed(2)); }
+  return (await api(`/api/buscar-lugar?${p}`)).resultados || [];
 }
 
 /* Nombre y dirección de un punto (los pide el servidor a OpenStreetMap) */

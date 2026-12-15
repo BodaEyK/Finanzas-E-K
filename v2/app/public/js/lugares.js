@@ -45,6 +45,15 @@ export function lugarEn(lugares, punto) {
   return c ? c.lugar : null;
 }
 
+/** Último sitio conocido: el gasto con lugar más reciente o el último lugar guardado (o null). */
+export function ultimoPunto(transacciones, lugares) {
+  let u = null;
+  for (const x of [...transacciones.filter(tieneUbicacion), ...lugares]) {
+    if (!u || (x.actualizado_en || '') > (u.actualizado_en || '')) u = x;
+  }
+  return u ? { lat: u.lat, lng: u.lng } : null;
+}
+
 const esGastoReal = t => t.tipo === 'Gasto' && t.categoria !== CATEGORIA_AHORRO;
 
 /**

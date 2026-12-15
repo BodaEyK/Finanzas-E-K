@@ -26,16 +26,36 @@ public class AvisosListener extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        leer(sbn, true);
+    }
+
+    /** Al (re)conectarse: recupera los avisos de pago que siguen en pantalla. */
+    @Override
+    public void onListenerConnected() {
+        try {
+            StatusBarNotification[] activos = getActiveNotifications();
+            if (activos == null) return;
+            for (StatusBarNotification sbn : activos) leer(sbn, false);
+        } catch (RuntimeException ignorada) {
+            // Si Android no los entrega, se sigue con los avisos nuevos
+        }
+    }
+
+    private void leer(StatusBarNotification sbn, boolean contar) {
         try {
             String app = sbn.getPackageName();
             if (app == null || app.equals(getPackageName())) return;
             Notification n = sbn.getNotification();
             if (n == null) return;
-            if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;   // el resumen del grupo repite los avisos
-            if ((n.flags & Notification.FLAG_ONGOING_EVENT) != 0) return;   // "sincronizando", música, etc.
 
-            AvisosAlmacen.anotarVista(this, app, sbn.getPostTime());
-            if (!AvisosAlmacen.elegidas(this).contains(app)) return;
+            // En las apps de pago no se descarta ningún tipo de aviso: algunos bancos
+            // marcan los suyos como "resumen de grupo". Los repetidos los quita la huella.
+            boolean elegida = AvisosAlmacen.elegidas(this).contains(app);
+            int ruido = Notification.FLAG_GROUP_SUMMARY | Notification.FLAG_ONGOING_EVENT;
+            if (!elegida && (n.flags & ruido) != 0) return;
+
+            if (contar) AvisosAlmacen.anotarVista(this, app, sbn.getPostTime());
+            if (!elegida) return;
 
             Bundle e = n.extras;
             String titulo = texto(e, Notification.EXTRA_TITLE);

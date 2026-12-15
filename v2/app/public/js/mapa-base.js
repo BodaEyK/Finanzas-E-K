@@ -17,11 +17,12 @@ export async function cargarLeaflet() {
   return _leaflet;
 }
 
-/** Lima, si todavía no hay nada que mostrar */
-export const CENTRO_INICIAL = { lat: -12.0464, lng: -77.0428 };
+/** El país entero, si todavía no se sabe dónde abrir (nunca una ciudad cualquiera) */
+export const CENTRO_INICIAL = { lat: -9.3, lng: -75 };
+export const ZOOM_INICIAL = 5;
 
 /** Crea un mapa en `div`. opciones: { centro, zoom, interactivo } */
-export async function crearMapa(div, { centro = CENTRO_INICIAL, zoom = 13, interactivo = true } = {}) {
+export async function crearMapa(div, { centro = CENTRO_INICIAL, zoom = ZOOM_INICIAL, interactivo = true } = {}) {
   const L = await cargarLeaflet();
   const mapa = L.map(div, {
     zoomControl: false,
@@ -40,6 +41,14 @@ export async function crearMapa(div, { centro = CENTRO_INICIAL, zoom = 13, inter
   // Dentro de hojas animadas el tamaño final llega después
   setTimeout(() => mapa.invalidateSize(), 350);
   return { L, mapa };
+}
+
+/** Punto azul: dónde está el teléfono */
+export function marcarAqui(L, mapa, p) {
+  return L.marker([p.lat, p.lng], {
+    icon: L.divIcon({ className: 'mg-pin-caja', html: '<span class="aqui-punto"></span>', iconSize: null }),
+    interactive: false, keyboard: false, zIndexOffset: -100,
+  }).addTo(mapa);
 }
 
 /** Enlace para abrir la ruta hasta un punto en Google Maps */
