@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '61b8ba3a76';
+const VERSION = '9be59891e3';
 const FECHA = '2026-12-15';
-const NOVEDADES = 'Comparte una constancia de pago y se llena sola, y pagos que avisan pero no llegan';
+const NOVEDADES = 'Las constancias leen mejor a quién pagaste, también el detalle de movimiento de Interbank';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',

@@ -34,12 +34,12 @@ const ESQUEMA = {
 const INSTRUCCIONES = `Lees capturas de apps de pago y bancos del Perú (Yape, Plin, Sip, Interbank, BCP, BBVA, Scotiabank) para una app de finanzas familiares.
 
 Devuelve:
-- texto: todo el texto de la imagen, línea por línea, copiado tal cual (montos con su "S/", fecha, hora, destino y número de operación completos). Si una etiqueta y su valor están en la misma fila, ponlos en la misma línea. No copies la barra de estado del celular (hora, batería).
-- tipo: "pago" si es la constancia de un pago, envío o cobro; "saldo" si es la pantalla donde se ve cuánto hay en una cuenta; "otro" si no es ninguna de las dos.
+- texto: todo el texto de la imagen, línea por línea, copiado tal cual (montos con su "S/", fecha, hora, destino y número de operación completos). Si una etiqueta y su valor están en la misma fila, ponlos en la misma línea. Copia también el signo del monto si lo tiene ("S/ -12.00"). No copies la barra de estado del celular (hora, batería).
+- tipo: "pago" si es la constancia de un pago, envío o cobro, o el detalle de un movimiento; "saldo" si es la pantalla donde se ve cuánto hay en una cuenta; "otro" si no es ninguna de las dos.
 - app: la app o banco que muestra la pantalla ("Yapeaste" es yape, "Sipeaste" es sip, "Plineo exitoso" con el logo de Interbank es interbank), o "" si no se sabe.
-- monto: el monto pagado, o el saldo disponible. Solo el número, ej. 12.5. No uses la línea de crédito ni lo consumido de una tarjeta como saldo.
+- monto: el monto pagado, o el saldo disponible. Solo el número, sin signo, ej. 12.5. No uses la línea de crédito ni lo consumido de una tarjeta como saldo.
 - moneda: "PEN" para soles (S/), "USD" para dólares.
-- quien: el nombre completo de la persona o negocio que aparece en el pago, sin su celular, o "".
+- quien: el nombre completo de la persona o negocio que aparece en el pago, sin su celular. En un envío es quien lo recibe: está junto a "Enviado a" o debajo del monto, a veces en dos líneas. Cópialo siempre que se vea; solo si no aparece ningún nombre, "".
 - destino: la app o banco a donde llegó el dinero, si lo dice, o "".
 - fecha: la fecha del pago en formato AAAA-MM-DD, o "" si no se ve.
 

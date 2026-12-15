@@ -9,7 +9,10 @@
                  Fecha y hora 15 diciembre 2026 - 03:38 pm · Número de operación …"
      Yape       "¡Yapeaste! · S/ 1.62 · <nombre> · 15 dic. 2026 | 03:38 p. m. ·
                  Destino Sip · Nro. de operación …"
-   Ninguna dice quién envió: si va a nombre de quien la comparte, se pregunta.
+     Interbank  "Detalle de movimiento · S/ -12.00 · 14 Dic 2026 | 6:15 PM ·
+                 Tipo de operación Yape-Ana": el signo dice si salió o entró, el
+                 nombre va cortado tras la otra app y no hay número de operación.
+   Las de pago no dicen quién envió: si va a nombre de quien la comparte, se pregunta.
 
    La IA transcribe la imagen y propone los datos. Cada dato se comprueba
    contra la transcripción: lo que no coincide queda como dudoso.
@@ -19,7 +22,7 @@ import { mismoNombre } from './avisos-pago.js';
 
 export const APPS_PAGO = ['yape', 'sip', 'plin', 'interbank', 'bcp', 'bbva', 'scotiabank'];
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'];
-const RE_MONTO = /(S\/\.?|US\$|USD|\$)\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi;
+const RE_MONTO = /(S\/\.?|US\$|USD|\$)\s*[-−–+]?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi;
 const dos = n => String(n).padStart(2, '0');
 const plano = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const centimos = t => Math.round(Number(t.replace(/,/g, '')) * 100);
@@ -34,6 +37,38 @@ const fechaValida = (a, m, d) => {
   const f = new Date(a, m - 1, d);
   return f.getFullYear() === a && f.getMonth() === m - 1 && f.getDate() === d ? `${a}-${dos(m)}-${dos(d)}` : '';
 };
+
+/** A quién fue el pago según el texto: lo que sigue a "Enviado a", o (Yape) la línea después del monto. '' si no se ve. */
+export function quienEnTexto(texto) {
+  const lineas = String(texto || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  // Un nombre: letras, sin dos puntos ni palabras propias de la constancia
+  const nombre = x => {
+    const n = limpiarNombre(x);
+    return /^[a-zà-ÿ][a-zà-ÿ'&,-]*( [a-zà-ÿ'&,-]+)*$/i.test(n) && n.length > 2
+      && !/\b(operacion|codigo|numero|nro|fecha|hora|destino|comision|gratis|mensaje|motivo|celular|datos|transaccion|monto|compartir|exitos[oa]|enviado|seguridad|plin|yape|sip|soles)\b/.test(plano(n)) ? n : '';
+  };
+  for (let i = 0; i < lineas.length; i++) {
+    const r = /^(?:enviado a|yapeaste a|plineaste a|pagaste a|para|a nombre de|destinatario)\b\s*:?\s*(.*)$/i.exec(lineas[i]);
+    if (r) { const n = nombre(r[1]) || (!r[1] && nombre(lineas[i + 1])); if (n) return n; }
+  }
+  const m = lineas.findIndex(x => /^S\/\.?\s*\d/i.test(x));
+  return m >= 0 && /yapeaste/i.test(texto) ? nombre(lineas[m + 1]) : '';
+}
+
+const OTRA_APP = { yape: 'yape', plin: 'plin', sip: 'sip', agora: 'sip' };   // Interbank llama "Agora" a Sip
+/** "Detalle de movimiento" del banco: { entro, otra, quien }, o null si es otra cosa. */
+function leerMovimiento(t) {
+  if (!/detalle de(?:l)? movimiento/.test(plano(t))) return null;
+  const tipo = (/tipo de operaci[oó]n[ \t]*:?\s*([^\n]+)/i.exec(t)?.[1] || '').trim();
+  const r = /^(yape|plin|sip|agora)\s*[-–]\s*(.+)$/i.exec(tipo);
+  // Sin otra app es un comercio, o un código del banco que no dice nada
+  const codigo = /^(itf|i-?banc|transf|tran\b|abono|cargo|retiro|deposito|comision|fecha)/.test(plano(tipo));
+  return {
+    entro: !/[-−–]\s*S\/|S\/\.?\s*[-−–]/i.test(t),
+    otra: r ? OTRA_APP[r[1].toLowerCase()] : '',
+    quien: tipo ? limpiarNombre(r ? r[2] : codigo ? '' : tipo) : null,
+  };
+}
 
 /** Lo que se puede sacar del texto con seguridad ('' o null si no está). */
 export function leerTexto(texto) {
@@ -54,9 +89,10 @@ export function leerTexto(texto) {
   r = /(?:numero|nro\.?|n[.°º]+|cod(?:igo|\.)?)\s*(?:de\s+)?(?:la\s+)?operacion\D{0,15}(\d{5,20})/.exec(p);
   const operacion = r ? r[1] : '';
   const app = /\bsipeaste\b/.test(p) ? 'sip' : /\byapeaste\b/.test(p) ? 'yape' : /\bplineaste\b|\bplineo\b/.test(p) ? (/interbank/.test(p) ? 'interbank' : 'plin') : '';
+  const mov = leerMovimiento(t);
   r = /\bdestino\b\s*:?\s*(yape|sip|plin)\b/.exec(p) || /\d{3}\s*[-–]\s*(yape|sip|plin)\b/.exec(p);
-  const sentido = /\b(recibiste|te (?:yapeo|plineo|sipeo|pago|envio|transfirio))\b/.test(p) ? 'entro' : 'salio';
-  return { montos, fecha, hora, operacion, app, destino: r ? r[1] : '', sentido };
+  const sentido = mov ? (mov.entro ? 'entro' : 'salio') : /\b(recibiste|te (?:yapeo|plineo|sipeo|pago|envio|transfirio))\b/.test(p) ? 'entro' : 'salio';
+  return { montos, fecha, hora, operacion, app, destino: mov ? mov.otra : r ? r[1] : '', sentido, parte: mov ? mov.quien : null };
 }
 
 /**
@@ -68,7 +104,7 @@ export function leerTexto(texto) {
 export function armarLectura(ia, hoy) {
   const t = leerTexto(ia.texto), dudosos = [];
   const deLista = v => APPS_PAGO.includes(plano(v).trim()) ? plano(v).trim() : '';
-  const cent = typeof ia.monto === 'number' && Number.isFinite(ia.monto) && ia.monto > 0 ? Math.round(ia.monto * 100) : 0;
+  const cent = typeof ia.monto === 'number' && Number.isFinite(ia.monto) ? Math.round(Math.abs(ia.monto) * 100) : 0;
   const app = t.app || deLista(ia.app);
 
   if (ia.tipo === 'saldo') {
@@ -89,7 +125,7 @@ export function armarLectura(ia, hoy) {
   if (!t.fecha || fecha > hoy || fecha < vieja) dudosos.push('fecha');
   if (!fecha || fecha > hoy) fecha = hoy;
 
-  const quien = limpiarNombre(ia.quien), enTexto = plano(ia.texto);
+  const quien = t.parte ?? (limpiarNombre(ia.quien) || quienEnTexto(ia.texto)), enTexto = plano(ia.texto);
   if (quien && !plano(quien).split(' ').every(x => enTexto.includes(x))) dudosos.push('quien');
   return {
     tipo: 'pago', app, sentido: t.sentido, cent: monto ? monto.cent : cent, usd: monto ? monto.usd : ia.moneda === 'USD',
@@ -106,8 +142,13 @@ export function lecturaDeTexto(texto, hoy) {
 /** ¿El nombre de la constancia es el de esta persona? El de la app puede ser solo el primero. */
 export function esMiNombre(quien, mio) {
   const q = plano(quien).split(/\s+/).filter(Boolean), m = plano(mio).split(/\s+/).filter(Boolean);
-  return !!q.length && !!m.length && (mismoNombre(quien, mio) || m.every(x => q.includes(x)));
+  return !!q.length && !!m.length && (mismoNombre(quien, mio) || m.every(x => q.includes(x))
+    || (q.length === 1 && q[0].length > 4 && m[0].startsWith(q[0])));   // el banco lo corta: "Edgard"
 }
+
+/** Un ingreso a nombre propio viene de otra cuenta suya: se mira desde donde salió, igual que las demás. */
+export const desdeElOrigen = (l, mio) => l.tipo === 'pago' && l.sentido === 'entro' && l.destino && l.app && l.destino !== l.app && esMiNombre(l.quien, mio)
+  ? { ...l, sentido: 'salio', app: l.destino, destino: l.app } : l;
 
 /** Cómo queda escrito el número de operación en la nota, y cómo se busca. */
 export const notaOperacion = op => op ? `Op. ${op}` : '';

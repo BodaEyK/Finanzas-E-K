@@ -8,7 +8,7 @@ import { estado, guardarJuntos, guardarTransaccion } from '../estado.js';
 import { nuevoId } from '../db.js';
 import { entender, categoriaHabitual, decidir, deshacer, misCuentas } from '../revisar.js';
 import { agregarConstancia, quitarConstancia } from '../compartir.js';
-import { notaOperacion } from '../constancia.js';
+import { notaOperacion, desdeElOrigen } from '../constancia.js';
 import { nombreCorto, cuentaDeApp, BANCOS } from '../cuentas.js';
 import { categoriasDe } from '../categorias.js';
 import { categoriasFrecuentes } from '../calculos.js';
@@ -73,6 +73,7 @@ function abrirNoSeLeyo(texto) {
 /* ---------- Qué mostrar ---------- */
 export function abrirConstancia(l) {
   if (l.tipo === 'saldo') return abrirSaldo(l);
+  l = desdeElOrigen(l, estado.usuario?.nombre);
   const e = entender(l);
   if (e.guardado) return abrirGuardada(l, e);
   if (e.propio) return e.movRepetido ? abrirMismo(l, e, `De ${corta(e.cuenta)} a ${corta(e.entra)}`, 'cuenta_movs', e.movRepetido) : abrirQuien(l, e);
