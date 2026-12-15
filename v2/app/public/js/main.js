@@ -15,6 +15,7 @@ import { vistaMovimientos } from './vistas/movimientos.js';
 import { vistaPresupuesto } from './vistas/presupuesto.js';
 import { vistaEventos } from './vistas/eventos.js';
 import { vistaProductos } from './vistas/productos.js';
+import { iniciarVersion, pintarVersion, buscarVersion, actualizar, versionNueva, versionActual, fechaVersion } from './version.js';
 import { vistaTarjeta } from './vistas/tarjeta.js';
 import { vistaMapa } from './vistas/mapa.js';
 import { vistaNegocios, negocioAbierto } from './vistas/negocios.js';
@@ -79,6 +80,7 @@ function montarMarco() {
   document.getElementById('estadoSync').addEventListener('click', () => sincronizar());
   document.getElementById('btnCuenta').addEventListener('click', abrirCuenta);
   document.getElementById('navMas').addEventListener('click', abrirMas);
+  pintarVersion();
   document.getElementById('titulo').addEventListener('click', e => {
     const b = e.target.closest('[data-mes]');
     if (!b) return;
@@ -176,11 +178,14 @@ function abrirMas() {
           <span class="izq"><span class="desc" style="display:block">Pagos automáticos</span><span class="meta" style="display:block">Avisos de Yape, BCP, Interbank y Sip</span></span>
           <span class="der c-muted">${icono.der(18)}</span>
         </button>` : ''}
-        <button type="button" class="mov" id="masCuenta">
-          ${chipIcono(icono.cuenta(20), 'neutro')}
-          <span class="izq"><span class="desc" style="display:block">Mi cuenta</span><span class="meta" style="display:block">Apariencia, Excel, contraseña y sesión</span></span>
-          <span class="der c-muted">${icono.der(18)}</span>
-        </button>
+        <div class="mov-doble">
+          <button type="button" class="mov" id="masCuenta">
+            ${chipIcono(icono.cuenta(20), 'neutro')}
+            <span class="izq"><span class="desc" style="display:block">Mi cuenta</span><span class="meta" style="display:block">${versionNueva() ? '<span class="punto" aria-hidden="true"></span>Hay una versión nueva' : 'Apariencia, Excel, contraseña y sesión'}</span></span>
+            ${versionNueva() ? '' : `<span class="der c-muted">${icono.der(18)}</span>`}
+          </button>
+          ${versionNueva() ? '<button type="button" class="btn-texto" data-actualizar>Actualizar</button>' : ''}
+        </div>
       </div>`,
     alMontar: hoja => {
       // Cierra la hoja (vuelve atrás en el historial) y luego navega
@@ -189,6 +194,7 @@ function abrirMas() {
         window.addEventListener('popstate', () => { location.hash = '#/' + a.dataset.ir; }, { once: true });
         cerrarHojaYVolver();
       }));
+      hoja.querySelector('[data-actualizar]')?.addEventListener('click', actualizar);
       hoja.querySelector('#masCuenta').addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirCuenta, 300); });
       hoja.querySelector('#masAvisos')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirPagosAutomaticos, 300); });
     },
@@ -208,6 +214,7 @@ function abrirCuenta() {
       </div>
       <div class="lista">
         <div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Última sincronización</span><span class="meta" style="display:block">${esc(ultima)}</span></span></div>
+        <div class="mov" style="cursor:default" id="cVersion" aria-live="polite"></div>
         <div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Cambios por enviar</span><span class="meta" style="display:block">${estado.pendientes.size || 'Ninguno'}</span></span></div>
         ${estado.miembros.length ? `<div class="mov" style="cursor:default"><span class="izq"><span class="desc" style="display:block">Familia</span><span class="meta" style="display:block">${estado.miembros.map(m => esc(m.nombre)).join(' y ')}</span></span></div>` : ''}
         <button type="button" class="mov" id="cClave"><span class="izq"><span class="desc" style="display:block">Cambiar contraseña</span><span class="meta" style="display:block">Cierra la sesión en tus otros equipos</span></span><span class="der c-muted">${icono.der(18)}</span></button>
@@ -238,6 +245,24 @@ function abrirCuenta() {
         window.temaApp?.elegir(b.dataset.tema);
         hoja.querySelectorAll('[data-tema]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
       }));
+      const caja = hoja.querySelector('#cVersion');
+      const linea = (titulo, meta, boton = '') => {
+        caja.innerHTML = `<span class="izq"><span class="desc" style="display:block">${titulo}</span><span class="meta" style="display:block">${meta}</span></span>${boton}`;
+      };
+      const b = (attr, t) => `<button type="button" class="btn-texto" ${attr}>${t}</button>`;
+      const pintarVer = modo => {
+        const n = versionNueva(), a = versionActual();
+        if (modo === 'buscando') linea('Buscando…', 'Necesita internet');
+        else if (n) linea('Hay una versión nueva', esc(n.novedades || 'Tarda unos segundos'), b('data-actualizar', 'Actualizar'));
+        else if (modo === 'error') linea('No se pudo comprobar', 'Revisa tu internet e inténtalo otra vez', b('data-buscar', 'Reintentar'));
+        else if (modo === 'aldia') linea('Estás al día', 'Comprobado hace un momento', b('data-buscar', 'Buscar'));
+        else linea('Versión de la app', a ? `${esc(fechaVersion(a))} · ${esc(a.version)}<br><span class="pildora bien">Estás al día</span>` : 'Sin datos todavía', b('data-buscar', 'Buscar'));
+      };
+      pintarVer();
+      caja.addEventListener('click', async e => {
+        if (e.target.closest('[data-actualizar]')) actualizar();
+        else if (e.target.closest('[data-buscar]')) { pintarVer('buscando'); pintarVer(await buscarVersion()); }
+      });
       hoja.querySelector('#cClave').addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirCambioClave, 300); });
       hoja.querySelector('#cXlsMes').addEventListener('click', () => exportarMes());
       hoja.querySelector('#cXlsTodo').addEventListener('click', () => exportarHistorial());
@@ -378,33 +403,9 @@ window.addEventListener('hashchange', () => { if (estado.usuario) pintarVista();
 window.addEventListener('online', pintarSync);
 window.addEventListener('offline', pintarSync);
 
-/* ---------- Actualizaciones de la app ---------- */
-function registrarSW() {
-  if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('/sw.js').then(reg => {
-    const ofrecer = w => aviso('Hay una versión nueva de la app', {
-      accion: 'Actualizar', ms: 15000, alAccion: () => w.postMessage('activar'),
-    });
-    if (reg.waiting && navigator.serviceWorker.controller) ofrecer(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      w && w.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker.controller) ofrecer(w);
-      });
-    });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
-  }).catch(err => console.warn('SW:', err));
-  let recargando = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (recargando) return;
-    recargando = true;
-    location.reload();
-  });
-}
-
 /* ---------- Arranque ---------- */
 (async () => {
-  registrarSW();
+  iniciarVersion();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   // Se abre con lo que hay en el teléfono (funciona sin señal);
   // el servidor confirma la sesión en la primera sincronización.

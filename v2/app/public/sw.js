@@ -3,11 +3,15 @@
    - Los archivos de la app se guardan al instalar (lista ARCHIVOS).
    - Se sirven desde la caché (rápido) y la versión nueva se instala
      en segundo plano; la app avisa "Hay una versión nueva".
+   - La app le pregunta su versión con el mensaje 'version'.
    - /api/* nunca se guarda: los datos viven en IndexedDB.
-   VERSION la actualiza scripts/version.mjs antes de cada publicación.
+   VERSION y FECHA las actualiza scripts/version.mjs antes de cada publicación.
+   NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '698d1df991';
+const VERSION = 'bfe2ea8bbd';
+const FECHA = '2026-12-15';
+const NOVEDADES = 'Aviso de versión nueva que no se pierde';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
@@ -26,7 +30,7 @@ const ARCHIVOS = [
   '/js/iconos.js',
   '/js/tema.js',
   '/js/sync.js',
-  '/js/ui.js',
+  '/js/ui.js', '/js/version.js',
   '/js/excel.js',
   '/js/exportar.js',
   '/js/vistas/boleta.js',
@@ -53,6 +57,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('message', e => {
   if (e.data === 'activar') self.skipWaiting();
+  if (e.data === 'version') e.ports[0]?.postMessage({ version: VERSION, fecha: FECHA, novedades: NOVEDADES });
 });
 
 self.addEventListener('activate', e => {

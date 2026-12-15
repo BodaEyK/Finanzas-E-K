@@ -4,12 +4,14 @@ import { icono } from './iconos.js';
 import { esc } from './formato.js';
 
 /* ---------- Avisos ---------- */
-export function aviso(texto, { accion, alAccion, ms = 4500 } = {}) {
+/** icono: HTML de confianza (de iconos.js) */
+export function aviso(texto, { accion, alAccion, ms = 4500, icono: ico = '' } = {}) {
   const zona = document.getElementById('toasts');
   const el = document.createElement('div');
   el.className = 'toast';
   el.setAttribute('role', 'status');
-  el.innerHTML = `<span>${esc(texto)}</span>${accion ? `<button type="button">${esc(accion)}</button>` : ''}`;
+  if (ico) el.classList.add('con-icono');
+  el.innerHTML = `${ico}<span>${esc(texto)}</span>${accion ? `<button type="button">${esc(accion)}</button>` : ''}`;
   const quitar = () => el.remove();
   if (accion) el.querySelector('button').addEventListener('click', () => { quitar(); alAccion && alAccion(); });
   zona.replaceChildren(el);

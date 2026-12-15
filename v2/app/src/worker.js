@@ -9,7 +9,7 @@
    Escáner (escaner.js): /api/escanear (requiere sesión)
    Avisos  (avisos.js): /api/avisos   (requiere sesión; app Android)
    Mapa    (direccion.js): /api/direccion, /api/buscar-lugar (requieren sesión)
-   Respaldo semanal (respaldo.js): tarea programada (cron)
+   Respaldo diario (respaldo.js): tarea programada (cron)
    ============================================================ */
 
 import { manejarAuth, usuarioDeSesion } from './auth.js';

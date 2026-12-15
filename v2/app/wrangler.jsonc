@@ -23,11 +23,11 @@
       "migrations_dir": "migraciones"
     }
   ],
-  // Respaldo semanal: domingo 08:00 UTC (03:00 en Lima)
+  // Respaldo diario: 08:00 UTC (03:00 en Lima)
   "kv_namespaces": [
     { "binding": "RESPALDOS", "id": "43495a66dfa64dd7962c5c036ab3b63f" }
   ],
-  "triggers": { "crons": ["0 8 * * SUN"] },
+  "triggers": { "crons": ["0 8 * * *"] },
   // Workers AI: lee las boletas (gratis dentro del cupo diario)
   "ai": { "binding": "AI" },
   "observability": { "enabled": true }

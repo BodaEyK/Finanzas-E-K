@@ -8,9 +8,9 @@ Regla: antes de programar cada punto se muestra una maqueta y se espera el visto
 - [x] **1. Ajuste de inventario.** Registrar mermas (vencido, roto), consumo propio y conteos físicos, para que el stock y la ganancia no se desvíen.
 - [x] **2. Caja del negocio.** Cuánta plata debería haber en efectivo y en Yape, y cierre del día para comparar con lo que hay de verdad.
 - [x] **3. Plata de la casa al negocio.** Registrar lo que la casa pone para comprar mercadería, para saber si el negocio ya recuperó lo invertido. (Incluye préstamos y la categoría Negocio conectada a las compras.)
-- [ ] **4. Respaldos probados.** Ensayar la restauración del respaldo semanal y agregar los negocios a la exportación a Excel.
+- [x] **4. Respaldos probados.** Ensayar la restauración del respaldo y agregar los negocios a la exportación a Excel.
   - [x] Negocios en Excel (resumen y 8 hojas de detalle).
-  - [ ] Ensayar la restauración del respaldo semanal.
+  - [x] Restauración ensayada sin diferencias (`app/scripts/restaurar.mjs`) y copia diaria.
 
 ## Prioridad media — más útil en el día a día
 
@@ -31,4 +31,4 @@ Regla: antes de programar cada punto se muestra una maqueta y se espera el visto
 - Saldos calculados desde movimientos: dos celulares no se pisan.
 - Funciona sin internet y sincroniza después.
 - El servidor valida todo; el inicio de sesión bloquea intentos repetidos.
-- Respaldo semanal automático (8 semanas); sin contraseñas en el repositorio.
+- Respaldo diario automático (30 copias); sin contraseñas en el repositorio.

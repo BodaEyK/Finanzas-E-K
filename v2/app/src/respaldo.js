@@ -1,16 +1,17 @@
 /* ============================================================
-   FINANZAS E&K v2 — Respaldo semanal automático
+   FINANZAS E&K v2 — Respaldo diario automático
 
-   Cada domingo (cron en wrangler.jsonc) guarda una copia completa de
+   Cada madrugada (cron en wrangler.jsonc) guarda una copia completa de
    todas las tablas en Workers KV (`respaldo-AAAA-MM-DD`). Se conservan
-   las últimas 8 semanas. No incluye contraseñas ni sesiones.
+   las últimas 30 copias. No incluye contraseñas, sesiones ni avisos de pago.
 
    Para recuperar una copia:
      npx wrangler kv key list --binding RESPALDOS --remote
      npx wrangler kv key get respaldo-AAAA-MM-DD --binding RESPALDOS --remote > respaldo.json
+     node scripts/restaurar.mjs respaldo.json restaurar.sql   (ahí están los pasos)
    ============================================================ */
 
-const SEMANAS = 8;
+const COPIAS = 30;
 import { NOMBRES_TABLAS_NEGOCIO } from './negocios.js';
 
 const TABLAS = ['transacciones', 'presupuestos', 'boletas', 'productos', ...NOMBRES_TABLAS_NEGOCIO];
@@ -26,9 +27,9 @@ export async function respaldar(env) {
     metadata: Object.fromEntries(TABLAS.map(t => [t, datos.tablas[t].length])),
   });
 
-  // Conserva solo las últimas semanas
+  // Conserva solo las últimas copias
   const { keys } = await env.RESPALDOS.list({ prefix: 'respaldo-' });
-  const viejas = keys.map(k => k.name).sort().slice(0, -SEMANAS);
+  const viejas = keys.map(k => k.name).sort().slice(0, -COPIAS);
   for (const k of viejas) await env.RESPALDOS.delete(k);
 
   console.log(`Respaldo ${clave}:`, Object.entries(datos.tablas).map(([t, f]) => `${t}=${f.length}`).join(' '));

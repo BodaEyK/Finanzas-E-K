@@ -71,6 +71,7 @@
   --toast-bg: #F6EEE7;
   --toast-text: #2B211C;
   --toast-accion: #B85C44;
+  --toast-ok: #1F6B5C;
   --sobre-foto: rgba(23, 18, 15, .82);
 
   /* Forma */
@@ -151,6 +152,7 @@
     --toast-bg: #2B211C;
     --toast-text: #FBF7F2;
     --toast-accion: #F2B9A6;
+    --toast-ok: #5CC8B8;
     --sobre-foto: rgba(43, 33, 28, .78);
     --shadow-lg: 0 24px 48px rgba(43, 33, 28, .22);
   }
@@ -215,6 +217,7 @@
     --toast-bg: #2B211C;
     --toast-text: #FBF7F2;
     --toast-accion: #F2B9A6;
+    --toast-ok: #5CC8B8;
     --sobre-foto: rgba(43, 33, 28, .78);
     --shadow-lg: 0 24px 48px rgba(43, 33, 28, .22);
 }
@@ -469,7 +472,7 @@ textarea.entrada { height: auto; min-height: 80px; padding: 12px 14px; resize: v
 .aviso.warn { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); }
 .aviso.info { background: var(--primary-soft); border: 1px solid var(--border); color: var(--primary-text); }
 
-.toast-zona { position: fixed; z-index: 60; left: 16px; right: 16px; bottom: calc(var(--nav-h) + var(--safe-bottom) + 88px); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.toast-zona { position: fixed; z-index: 60; left: 16px; right: 16px; bottom: calc(var(--nav-h) + var(--safe-bottom) + 88px + var(--alto-version, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .toast {
   pointer-events: auto; max-width: 480px; width: 100%;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -478,6 +481,27 @@ textarea.entrada { height: auto; min-height: 80px; padding: 12px 14px; resize: v
   animation: entra .22s ease;
 }
 .toast button { border: none; background: none; color: var(--toast-accion); font-weight: 700; height: 40px; padding: 0 10px; border-radius: 8px; }
+.toast.con-icono { justify-content: flex-start; padding-right: 16px; }
+.toast.con-icono svg { color: var(--toast-ok); flex: none; }
+/* Versión nueva: se queda hasta que se elige. Con una hoja abierta espera escondido. */
+.aviso-version { position: fixed; z-index: 35; left: 16px; right: 16px; bottom: calc(var(--nav-h) + var(--safe-bottom) + 88px); max-width: 480px; margin: 0 auto; padding: 14px 14px 12px; border-radius: 16px; background: var(--toast-bg); color: var(--toast-text); box-shadow: var(--shadow-lg); animation: entra .22s ease; }
+body:has(.hoja) .aviso-version { display: none; }
+.av-txt { display: flex; gap: 10px; align-items: flex-start; }
+.av-txt svg { flex: none; color: var(--toast-accion); }
+.av-txt strong { font-size: 14px; }
+.av-txt p { font-size: 12.5px; line-height: 1.45; margin-top: 3px; opacity: .85; }
+.av-botones { display: flex; gap: 8px; margin-top: 12px; }
+.av-botones button { min-height: 44px; border: 0; border-radius: 12px; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.av-botones .si { flex: 1; background: var(--toast-accion); color: var(--toast-bg); }
+.av-botones .no { padding: 0 14px; background: none; color: inherit; opacity: .85; font-weight: 600; }
+#btnCuenta { position: relative; }
+#btnCuenta.con-punto::after { content: ''; position: absolute; top: 4px; right: 4px; width: 11px; height: 11px; border-radius: 99px; background: var(--link); border: 2px solid var(--bg); box-sizing: content-box; }
+.punto { display: inline-block; width: 9px; height: 9px; border-radius: 99px; background: var(--link); margin-right: 6px; }
+.mov-doble { display: flex; align-items: center; }
+.mov-doble .mov { flex: 1; min-width: 0; }
+.mov-doble > .btn-texto, #cVersion .btn-texto { flex: none; } .mov-doble > .btn-texto { margin-right: 8px; }
+#cVersion .izq { flex: 1; }
+#cVersion .meta { white-space: normal; }
 @keyframes entra { from { opacity: 0; transform: translateY(8px); } }
 
 /* ---------- Vacíos ---------- */
@@ -818,7 +842,8 @@ a.enlace:hover { text-decoration: underline; }
     border-radius: 18px; font-weight: 700; font-size: 15px;
   }
   .fab-texto { display: inline; }
-  .toast-zona { left: calc(var(--lateral) + 16px); bottom: 104px; }
+  .toast-zona { left: calc(var(--lateral) + 16px); bottom: calc(104px + var(--alto-version, 0px)); }
+  .aviso-version { left: calc(var(--lateral) + 16px); bottom: 104px; }
 
   /* Las hojas se vuelven ventanas centradas */
   .hoja {

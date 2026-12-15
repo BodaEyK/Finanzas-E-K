@@ -34,5 +34,10 @@ if (faltan.length) {
 const h = createHash('sha256');
 for (const p of archivos) if (!p.endsWith('sw.js')) { h.update(web(p)); h.update(readFileSync(p)); }
 const version = h.digest('hex').slice(0, 10);
-writeFileSync(SW, sw.replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`));
+const cambio = !sw.includes(`const VERSION = '${version}';`);
+const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
+let nuevo = sw.replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`);
+if (cambio) nuevo = nuevo.replace(/const FECHA = '[^']*';/, `const FECHA = '${hoy}';`);
+writeFileSync(SW, nuevo);
+console.log('Novedades:', nuevo.match(/const NOVEDADES = '([^']*)'/)?.[1] || '(vacías)');
 console.log('VERSION', version, '·', archivos.length, 'archivos');
