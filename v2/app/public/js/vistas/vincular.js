@@ -7,6 +7,7 @@ import { estado, guardarNegocio } from '../estado.js';
 import { cicloDe, inicioSugerido, sumarDias, comprasDe, cuentaTarjeta } from '../tarjeta.js';
 import { BANCOS } from '../cuentas.js';
 import { misCuentas } from '../revisar.js';
+import { puedeCompartir } from '../compartir.js';
 import { aCentimos, centimosATexto, hoyISO, fechaCorta, mesSolo, sumarMeses, soles, esc } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
@@ -37,7 +38,7 @@ export function abrirAgregar() {
         ${filaOpcion('data-tarjeta', logoIcono(icono.tarjeta(19)), 'Tarjeta de débito o crédito', 'De Interbank, BCP, BBVA u otro banco')}
         ${filaOpcion('data-banco', logoIcono(icono.billetera(19)), 'Otra cuenta', 'De un banco u otra app, sin tarjeta')}
       </div>
-      <p class="ayuda">Los bancos no dejan leer tu saldo desde otra app. Lo escribes una vez y desde ahí se suma y resta con cada pago.</p>`,
+      <p class="ayuda">Los bancos no dejan leer tu saldo desde otra app. Lo escribes una vez y desde ahí se suma y resta con cada pago.${puedeCompartir() ? ' O toma una captura donde se vea tu saldo y compártela con Finanzas E&amp;K.' : ''}</p>`,
     alMontar: hoja => {
       hoja.querySelectorAll('[data-cuenta]').forEach(b => b.addEventListener('click', () => luego(() => abrirCuentaNueva(b.dataset.cuenta))));
       hoja.querySelector('[data-tarjeta]').addEventListener('click', () => luego(() => abrirVincular()));
@@ -59,8 +60,15 @@ const campoSaldo = (etiqueta, id) => `
 /** Saldo escrito: céntimos, o null si está vacío o mal. */
 const leerSaldo = input => input.value.trim() ? aCentimos(input.value) : null;
 
-function abrirCuentaNueva(tipo) {
+/** Crea Yape, Sip, efectivo o la cuenta de un banco, con el saldo de ahora. */
+export function crearCuenta(tipo, saldo_cent) {
   const c = CUENTAS[tipo];
+  return guardarNegocio('cuentas', nuevaCuenta({ nombre: c?.nombre || BANCOS[tipo], clase: c?.clase || 'banco', banco: tipo === 'efectivo' ? '' : tipo, saldo_cent }));
+}
+
+/** saldo: el que se leyó de una captura, para corregirlo */
+export function abrirCuentaNueva(tipo, saldo = null) {
+  const c = CUENTAS[tipo] || (BANCOS[tipo] ? { nombre: BANCOS[tipo] } : null);
   abrirHoja({
     titulo: c ? c.nombre : 'Otra cuenta',
     cuerpo: `
@@ -73,13 +81,15 @@ function abrirCuentaNueva(tipo) {
     pie: '<button type="submit" form="fCta" class="btn btn-primario btn-bloque">Guardar</button>',
     alMontar: hoja => {
       const $ = s => hoja.querySelector(s);
+      if (saldo !== null) $('#cSaldo').value = centimosATexto(saldo);
       setTimeout(() => ($('#cNombre') || $('#cSaldo')).focus(), 280);
       $('#fCta').addEventListener('submit', async e => {
         e.preventDefault();
         const nombre = c ? c.nombre : limpio($('#cNombre').value), saldo_cent = leerSaldo($('#cSaldo'));
         if (!nombre) { $('#cErr').textContent = 'Escribe un nombre'; $('#cNombre').focus(); return; }
         if (saldo_cent === null) { $('#cErr').textContent = 'Escribe cuánto hay (0 si está vacía)'; $('#cSaldo').focus(); return; }
-        await guardarNegocio('cuentas', nuevaCuenta({ nombre, clase: c?.clase || 'banco', banco: !c ? 'otro' : tipo === 'efectivo' ? '' : tipo, saldo_cent }));
+        if (c) await crearCuenta(tipo, saldo_cent);
+        else await guardarNegocio('cuentas', nuevaCuenta({ nombre, clase: 'banco', banco: 'otro', saldo_cent }));
         cerrarHojaYVolver();
         aviso(`${nombre}: empieza con ${soles(saldo_cent)}`);
       });

@@ -25,6 +25,7 @@ export const estado = {
   tarjetas: [], tarjeta_pagos: [], recurrentes: [],   // tarjeta de crédito: ver tarjeta.js
   cuentas: [], cuenta_movs: [], avisos_vistos: [],    // cuentas de cada persona: ver cuentas.js
   avisos: [],               // avisos de pago de esta persona (los trae avisos.js; no se sincronizan)
+  constancias: [],          // constancias leídas sin señal que esperan en Por revisar (compartir.js; solo este teléfono)
   pendientes: new Set(),    // 'tabla:id' aún no enviados
   sync: { modo: 'ok', error: null, ultima: null },
 };

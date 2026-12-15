@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AvisosPlugin.class);   // antes de super.onCreate
+        registerPlugin(CompartirPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Atrás: primero dentro de la app (cierra la hoja abierta o vuelve a la sección

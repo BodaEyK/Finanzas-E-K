@@ -10,7 +10,7 @@ import { hoyISO } from './formato.js';
 import { diasEntre } from './tarjeta.js';
 
 export const BANCOS = { interbank: 'Interbank', bcp: 'BCP', bbva: 'BBVA', scotiabank: 'Scotiabank', otro: 'Otro' };
-const CON_PLIN = ['interbank', 'bbva', 'scotiabank'];
+export const CON_PLIN = ['interbank', 'bbva', 'scotiabank'];
 const DIAS_VIGENTE = 7;   // después de esto conviene volver a comprobar el saldo
 
 const orden = (a, b) => a.fecha.localeCompare(b.fecha) || a.cuando.localeCompare(b.cuando);

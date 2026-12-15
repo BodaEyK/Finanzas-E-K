@@ -26,6 +26,8 @@ import { abrirVenta } from './vistas/venta.js';
 import { exportarMes, exportarHistorial } from './exportar.js';
 import { abrirExcelNegocio } from './vistas/negocio-excel.js';
 import { abrirRegistro } from './vistas/registro.js';
+import { iniciarCompartir, vaciarCompartidos } from './compartir.js';
+import { pantallaCompartir } from './vistas/constancia.js';
 import { esAppAndroid, iniciarAvisos, abrirPagosAutomaticos } from './android.js';
 
 // `mas`: en el celular no van en la barra de abajo sino en el menú "Más"
@@ -351,6 +353,7 @@ async function salirLocal() {
   estado.boletas = [];
   estado.productos = [];
   for (const t of TABLAS_GENERICAS) estado[t] = [];
+  await vaciarCompartidos();
   estado.avisos = [];
   estado.pendientes = new Set();
   rutaActual = null;
@@ -382,6 +385,7 @@ async function iniciarApp(u) {
     pintarVista();
   }
   iniciarSincronizacion();
+  iniciarCompartir(pantallaCompartir);   // constancias compartidas desde otra app (Android)
   iniciarAvisos();   // trae los avisos por revisar; en la app Android, antes los sube
   // Datos frescos del usuario y la familia (sin bloquear el arranque)
   if (navigator.onLine) api('/api/yo').then(async yo => {

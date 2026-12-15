@@ -9,7 +9,8 @@
 import { api } from './api.js';
 import { estado, avisar, guardarJuntos } from './estado.js';
 import { APPS, leerAviso, emparejar } from './avisos-pago.js';
-import { cuentaDeApp, fechaDeAviso } from './cuentas.js';
+import { cuentaDeApp, fechaDeAviso, CON_PLIN } from './cuentas.js';
+import { esMiNombre, operacionDe } from './constancia.js';
 import { normalizar } from './formato.js';
 import { diasEntre } from './tarjeta.js';
 
@@ -34,21 +35,34 @@ export async function traerAvisos() {
   }
 }
 
+/** Lo que dice un aviso y qué cuenta o tarjeta movió (null si no es un pago). */
+function interpretar(aviso, mias) {
+  const pago = leerAviso(aviso);
+  if (!pago) return null;
+  const app = APPS[aviso.app] || '';
+  const tarjeta = pago.credito && pago.sentido === 'salio'
+    ? estado.tarjetas.find(t => !t.archivado && t.banco === app) || estado.tarjetas.find(t => !t.archivado) || null : null;
+  return { aviso, pago, app, tarjeta, cuenta: tarjeta ? null : cuentaDeApp(app, mias), fecha: fechaDeAviso(aviso.recibido_en) };
+}
+const desdeCuando = mias => mias.reduce((m, c) => c.abierta_en < m ? c.abierta_en : m, mias[0].abierta_en);
+
+/** Pagos avisados que todavía no se ven en la cuenta ("Todavía no la veo"). */
+export function enEspera() {
+  const espera = new Set(estado.avisos_vistos.filter(v => v.resultado === 'espera').map(v => v.id)), mias = misCuentas();
+  return estado.avisos.filter(a => espera.has(a.id)).map(a => interpretar(a, mias)).filter(Boolean).map(x => ({ ...x, tipo: 'pago', espera: true }));
+}
+
 export function porRevisar() {
   const mias = misCuentas();
   if (!mias.length || !estado.avisos.length) return [];
-  const desde = mias.reduce((m, c) => c.abierta_en < m ? c.abierta_en : m, mias[0].abierta_en);
+  const desde = desdeCuando(mias);
   const vistos = new Set(estado.avisos_vistos.map(v => v.id)), aparte = separados();
+  const deConstancias = new Set(estado.constancias.flatMap(l => entender(l).juntos.map(a => a.id)));   // ya están en su constancia
   const lista = [], sueltos = [];
   for (const aviso of estado.avisos) {
-    if (aviso.recibido_en < desde || vistos.has(aviso.id)) continue;
-    const pago = leerAviso(aviso);
-    if (!pago) continue;
-    const app = APPS[aviso.app] || '';
-    const tarjeta = pago.credito && pago.sentido === 'salio'
-      ? estado.tarjetas.find(t => !t.archivado && t.banco === app) || estado.tarjetas.find(t => !t.archivado) || null : null;
-    const x = { aviso, pago, app, tarjeta, cuenta: tarjeta ? null : cuentaDeApp(app, mias), fecha: fechaDeAviso(aviso.recibido_en) };
-    (aparte.has(aviso.id) ? sueltos : lista).push(x);
+    if (aviso.recibido_en < desde || vistos.has(aviso.id) || deConstancias.has(aviso.id)) continue;
+    const x = interpretar(aviso, mias);
+    if (x) (aparte.has(aviso.id) ? sueltos : lista).push(x);
   }
   const todos = [...emparejar(lista), ...sueltos.map(x => ({ tipo: 'pago', ...x }))];
   const cuando = x => (x.tipo === 'traspaso' ? x.de : x).aviso.recibido_en;
@@ -58,9 +72,10 @@ export function porRevisar() {
 }
 
 /** Movimientos que podrían ser este mismo pago: igual monto y tipo, cerca de la fecha. */
-export function yaAnotados(x, dias = 0) {
+export function yaAnotados(x, dias = 0, conUsados = false) {
   const tipo = x.pago.sentido === 'salio' ? 'Gasto' : 'Ingreso';
-  const usados = new Set(estado.avisos_vistos.map(v => v.ref_id).filter(Boolean));
+  // conUsados: también los que ya se unieron a un aviso (una constancia del mismo pago)
+  const usados = new Set(conUsados ? [] : estado.avisos_vistos.map(v => v.ref_id).filter(Boolean));
   return estado.transacciones.filter(t => t.tipo === tipo && !usados.has(t.id) && t.creado_por === estado.usuario?.email
     && (x.pago.usd ? t.usd_cent === x.pago.cent : t.monto_cent === x.pago.cent)
     && Math.abs(diasEntre(t.fecha, x.fecha)) <= dias
@@ -89,3 +104,49 @@ export const deshacer = (avisos, creados = []) => guardarJuntos([
   ...creados.filter(c => estado[c.tabla].some(x => x.id === c.id)).map(c => ({ tabla: c.tabla, datos: { id: c.id }, borrar: true })),
   ...avisos.filter(a => estado.avisos_vistos.some(v => v.id === a.id)).map(a => ({ tabla: 'avisos_vistos', datos: { id: a.id }, borrar: true })),
 ]);
+
+/* ---------- Constancias compartidas ---------- */
+const CERCA = 3 * 60_000;   // entre la hora de la constancia (sin segundos) y la del aviso
+
+/**
+ * Qué es una constancia para esta persona (l: lo que devuelve constancia.js).
+ * { propio, cuenta, entra, quienPago, juntos, guardado, repetido, movRepetido }
+ * propio: el dinero va a su nombre · cuenta / entra: cuentas propias de donde salió y a donde llegó
+ * quienPago: nombre de quien pagó, si otro aviso lo aclara ('' = no se sabe; null = fue entre sus cuentas)
+ * juntos: avisos de este mismo pago, que quedan decididos con él
+ * guardado: { tabla, fila } que ya tiene ese número de operación
+ */
+export function entender(l) {
+  const mias = misCuentas(), vistos = new Set(estado.avisos_vistos.map(v => v.id));
+  const cuentaEn = app => app === 'plin' ? mias.find(c => CON_PLIN.includes(c.banco) || (c.tarjeta && CON_PLIN.includes(c.tarjeta_banco))) || null : app ? cuentaDeApp(app, mias) : null;
+  const propio = l.tipo === 'pago' && l.sentido === 'salio' && esMiNombre(l.quien, estado.usuario?.nombre);
+  const minuto = l.hora ? new Date(`${l.fecha}T${l.hora}:00`).getTime() : NaN;
+  const cerca = (cuenta, sentido) => {
+    if (!cuenta || Number.isNaN(minuto)) return null;
+    let mejor = null;
+    for (const a of estado.avisos) {
+      const t = Date.parse(a.recibido_en), lejos = Math.max(0, minuto - t, t - minuto - 60_000);
+      if (lejos > CERCA || vistos.has(a.id) || (mejor && mejor.lejos <= lejos)) continue;
+      const x = interpretar(a, mias);
+      if (x && x.cuenta?.id === cuenta.id && x.pago.sentido === sentido && x.pago.cent === l.cent && x.pago.usd === l.usd) mejor = { ...x, lejos };
+    }
+    return mejor;
+  };
+  const cuenta = l.sentido === 'entro' ? null : cuentaEn(l.app);
+  const entra = l.sentido === 'entro' ? cuentaEn(l.app) : propio ? cuentaEn(l.destino) : null;
+  const salio = cerca(cuenta, 'salio'), entro = cerca(entra, 'entro');
+  const ajeno = propio && !!entro?.pago.quien && !esMiNombre(entro.pago.quien, estado.usuario?.nombre);
+  const quienPago = !propio ? '' : ajeno ? entro.pago.quien : salio || entro?.pago.quien ? null : '';
+  const juntos = (ajeno ? [entro] : [salio, entro]).filter(Boolean).map(x => x.aviso);
+
+  const conOperacion = (tabla, es) => l.operacion ? estado[tabla].find(f => es(f) && operacionDe(f.notas) === l.operacion) : null;
+  const tx = conOperacion('transacciones', t => (l.usd ? t.usd_cent === l.cent : t.monto_cent === l.cent));
+  const mov = tx ? null : conOperacion('cuenta_movs', m => m.monto_cent === l.cent);
+  // Lo mismo ya anotado sin número de operación: se pregunta
+  const pago = { sentido: l.sentido, cent: l.cent, usd: l.usd };
+  const repetido = propio || l.tipo !== 'pago' ? null : yaAnotados({ pago, cuenta: cuenta || entra, fecha: l.fecha }, 0, !juntos.length).find(t => !operacionDe(t.notas)) || null;
+  const movRepetido = propio && !juntos.length && cuenta && entra
+    ? estado.cuenta_movs.find(m => m.tipo === 'traspaso' && m.monto_cent === l.cent && m.fecha === l.fecha && m.de_id === cuenta.id && m.a_id === entra.id && !operacionDe(m.notas)) || null : null;
+  return { propio, cuenta, entra, quienPago, juntos, repetido, movRepetido,
+    guardado: tx ? { tabla: 'transacciones', fila: tx } : mov ? { tabla: 'cuenta_movs', fila: mov } : null };
+}

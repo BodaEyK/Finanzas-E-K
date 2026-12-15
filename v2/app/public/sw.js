@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = 'c19ef360a3';
+const VERSION = '61b8ba3a76';
 const FECHA = '2026-12-15';
-const NOVEDADES = 'Tus cuentas con su saldo, tarjetas con su diseño y pagos por revisar';
+const NOVEDADES = 'Comparte una constancia de pago y se llena sola, y pagos que avisan pero no llegan';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
@@ -20,6 +20,9 @@ const ARCHIVOS = [
   '/img/icon-192.png',
   '/img/icon-512.png',
   '/js/main.js',
+  '/js/constancia.js',
+  '/js/compartir.js',
+  '/js/vistas/constancia.js',
   '/js/api.js',
   '/js/calculos.js',
   '/js/negocio.js',

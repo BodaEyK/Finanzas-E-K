@@ -5,8 +5,10 @@
 
 import { estado, guardarJuntos } from '../estado.js';
 import { nuevoId } from '../db.js';
-import { porRevisar, categoriaHabitual, yaAnotados, decidir, deshacer, separar, misCuentas } from '../revisar.js';
+import { porRevisar, enEspera, categoriaHabitual, yaAnotados, decidir, deshacer, separar, misCuentas } from '../revisar.js';
 import { nombreCorto } from '../cuentas.js';
+import { esMiNombre } from '../constancia.js';
+import { quitarConstancia, agregarConstancia } from '../compartir.js';
 import { sumarDias } from '../tarjeta.js';
 import { soles, dolares, fechaCorta, esc } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
@@ -16,6 +18,7 @@ import { logoApp } from './plastico.js';
 import { abrirRegistro } from './registro.js';
 import { abrirTraspaso } from './cuentas.js';
 import { abrirAjuste } from './negocio-clientes.js';
+import { abrirConstancia, resumenConstancia } from './constancia.js';
 
 const APP = { yape: 'Yape', sip: 'Sip', interbank: 'Interbank', bcp: 'BCP' };
 const corta = c => nombreCorto(c, misCuentas(), false);
@@ -24,23 +27,27 @@ const monto = p => p.usd ? dolares(p.cent) : soles(p.cent);
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 const MINUTOS_AQUI = 10;   // pasado este tiempo, quizá ya no estás donde pagaste
 const DESHACER = { accion: 'Deshacer', ms: 8000 };
-const avisosDe = x => x.tipo === 'traspaso' ? [x.de.aviso, x.a.aviso] : [x.aviso];
+const avisosDe = x => x.avisos || (x.tipo === 'traspaso' ? [x.de.aviso, x.a.aviso] : [x.aviso]);
+/** Deshacer: vuelve a quedar por revisar, o en espera si ahí estaba. */
+const volver = async (x, creados = []) => { await deshacer(avisosDe(x), creados); if (x.espera) await decidir(avisosDe(x), 'espera'); };
 
 /* ---------- Inicio ---------- */
 export function htmlRevisarInicio() {
-  const xs = porRevisar(), yape = misCuentas().some(c => c.banco === 'yape');
+  const xs = porRevisar(), hojas = estado.constancias.length, espera = enEspera().length, total = xs.length + hojas, yape = misCuentas().some(c => c.banco === 'yape');
   const salidas = xs.filter(x => x.tipo === 'pago' && x.pago.sentido === 'salio').length, entradas = xs.filter(x => x.tipo === 'pago' && x.pago.sentido === 'entro').length;
   const entre = xs.length - salidas - entradas;
   const partes = [
     salidas && `${salidas} salida${salidas > 1 ? 's' : ''}`,
     entradas && `${entradas} entrada${entradas > 1 ? 's' : ''}`,
     entre && `${entre} entre tus cuentas`,
+    hojas && `${hojas} constancia${hojas > 1 ? 's' : ''}`,
+    total && espera && `${espera} en espera`,
   ].filter(Boolean);
   const detalle = partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes.at(-1)}` : partes[0];
   return `
-    ${xs.length ? `
+    ${total || espera ? `
       <a class="card cta-fila" href="#/revisar"><span class="rv-campana" aria-hidden="true">${icono.campana(20)}</span>
-        <span class="izq"><span class="t">${xs.length === 1 ? '1 pago por revisar' : `${xs.length} pagos por revisar`}</span><span class="d">${detalle}</span></span>
+        <span class="izq"><span class="t">${total === 1 ? '1 pago por revisar' : total ? `${total} pagos por revisar` : espera === 1 ? '1 pago en espera' : `${espera} pagos en espera`}</span><span class="d">${total ? detalle : 'Avisó, pero todavía no lo ves'}</span></span>
         <span class="enlace">Revisar</span></a>` : ''}
     ${yape ? `
       <button type="button" class="card cta-fila" data-yapear>${logoApp('yape')}
@@ -56,13 +63,24 @@ export function conectarRevisarInicio(cont) {
 
 /* ---------- Pantalla ---------- */
 export function vistaRevisar(cont) {
-  const xs = porRevisar();
-  cont.innerHTML = xs.length
-    ? xs.map((x, i) => `<section class="card rv" data-i="${i}">${x.tipo === 'traspaso' ? htmlTraspaso(x) : htmlPago(x)}</section>`).join('')
-      + '<p class="ayuda tj-nota">Propone la categoría que usaste la última vez con ese nombre.</p>'
+  const normales = porRevisar(), espera = enEspera(), xs = [...normales, ...espera], hojas = estado.constancias;
+  const seccion = (x, i) => `<section class="card rv" data-i="${i}">${x.espera ? htmlEspera(x) : x.tipo === 'traspaso' ? htmlTraspaso(x) : htmlPago(x)}</section>`;
+  cont.innerHTML = xs.length || hojas.length
+    ? hojas.map((l, i) => { const r = resumenConstancia(l); return `<section class="card rv">${cabecera(r.logo, r.titulo, r.meta, r.cifra)}
+        <div class="rv-botones"><button type="button" class="btn btn-primario" data-abrir="${i}">Revisar</button><button type="button" class="btn btn-borde" data-quitar="${i}">Descartar</button></div></section>`; }).join('')
+      + normales.map(seccion).join('')
+      + (normales.length ? '<p class="ayuda tj-nota">Propone la categoría que usaste la última vez con ese nombre.</p>' : '')
+      + (espera.length ? `<h2 class="sm-tit con-total"><span>EN ESPERA</span><span>${soles(espera.reduce((s, x) => s + (x.pago.usd ? 0 : x.pago.cent), 0))}</span></h2>${espera.map((x, i) => seccion(x, normales.length + i)).join('')}
+        <p class="ayuda tj-nota">“Ya llegó” lo anota. “No llegó” lo descarta, y se puede deshacer.</p>` : '')
     : `<div class="card vacio">${icono.check(44)}<h3>Nada por revisar</h3>
         <p>${misCuentas().length ? 'Cuando pagues o te paguen y tu celular reciba el aviso, aparecerá aquí.' : 'Primero agrega tus cuentas. Desde ese momento, los avisos de tus pagos aparecerán aquí.'}</p>
         ${misCuentas().length ? '' : '<a class="btn btn-primario" href="#/cuentas">Agregar mis cuentas</a>'}</div>`;
+  cont.querySelectorAll('[data-abrir]').forEach(b => b.addEventListener('click', () => abrirConstancia(hojas[Number(b.dataset.abrir)])));
+  cont.querySelectorAll('[data-quitar]').forEach(b => b.addEventListener('click', async () => {
+    const l = hojas[Number(b.dataset.quitar)];
+    await quitarConstancia(l.id);
+    aviso('Constancia descartada: no cambia ningún saldo', { ...DESHACER, alAccion: () => agregarConstancia(l) });
+  }));
   cont.querySelectorAll('[data-hacer]').forEach(b => b.addEventListener('click', () => {
     const x = xs[Number(b.closest('[data-i]').dataset.i)];
     b.disabled = true;                // un doble toque no debe anotarlo dos veces
@@ -96,6 +114,12 @@ function htmlPago(x) {
     : cab + botones('Elegir categoría', 'cambiar', 'No es gasto', 'otra');
 }
 
+function htmlEspera(x) {
+  const cuando = `${fechaCorta(x.fecha)}, ${hora(x.aviso.recibido_en)}`;
+  return cabecera(`<span class="rv-campana" aria-hidden="true">${icono.reloj(19)}</span>`, `${APP[x.app] || 'Tu app'}: ${x.pago.quien ? `te pagó ${x.pago.quien}` : 'te pagaron'}`,
+    `Esperando desde ${/^(Hoy|Ayer)/.test(cuando) ? cuando.charAt(0).toLowerCase() + cuando.slice(1) : cuando}`, monto(x.pago)) + botones('Ya llegó', 'llego', 'No llegó', 'nollego');
+}
+
 function htmlTraspaso({ de, a, nombre }) {
   return cabecera(`<span class="logo-l azul" aria-hidden="true">${icono.cambio(19)}</span>`, `De ${corta(de.cuenta)} a ${corta(a.cuenta)}`,
     `Llegaron dos avisos del mismo monto${nombre ? ', con tu nombre' : ''}`, monto(de.pago)) + botones('Sí, entre mis cuentas', 'traspaso', 'No', 'separar');
@@ -115,10 +139,10 @@ function movimientoDe(x) {
 }
 async function guardarDirecto(x, categoria) {
   const id = nuevoId(), m = movimientoDe(x);
-  await decidir([x.aviso], m.tipo === 'Gasto' ? 'gasto' : 'ingreso', id, [{ tabla: 'transacciones', datos: {
+  await decidir(avisosDe(x), m.tipo === 'Gasto' ? 'gasto' : 'ingreso', id, [{ tabla: 'transacciones', datos: {
     ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', recurrente_id: '',
   } }]);
-  aviso(`${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => deshacer([x.aviso], [{ tabla: 'transacciones', id }]) });
+  aviso(`${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }]) });
 }
 const abrirLleno = x => {
   const m = movimientoDe(x);
@@ -129,12 +153,12 @@ const abrirLleno = x => {
 };
 async function marcar(x, resultado, texto) {
   await decidir(avisosDe(x), resultado);
-  aviso(texto, { ...DESHACER, alAccion: () => deshacer(avisosDe(x)) });
+  aviso(texto, { ...DESHACER, alAccion: () => volver(x) });
 }
 async function guardarTraspaso(x, datos) {
   const id = nuevoId();
   await decidir(avisosDe(x), 'traspaso', id, [{ tabla: 'cuenta_movs', datos: { ...datos, id } }]);
-  aviso(`${soles(datos.monto_cent)} cambiaron de lugar: no es gasto ni ingreso`, { ...DESHACER, alAccion: () => deshacer(avisosDe(x), [{ tabla: 'cuenta_movs', id }]) });
+  aviso(`${soles(datos.monto_cent)} cambiaron de lugar: no es gasto ni ingreso`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'cuenta_movs', id }]) });
 }
 /** Une el aviso a un movimiento que ya estaba; si no decía de qué cuenta salió, ahora sí. */
 async function unir(x, t) {
@@ -153,6 +177,10 @@ const ACCIONES = {
   cambiar: abrirLleno,
   // En otra moneda hay que escribir el monto en soles
   ingreso: x => x.pago.usd ? abrirLleno(x) : guardarDirecto(x, categoriaHabitual(x.pago.quien, 'Ingreso') || 'Otros Ingresos'),
+  // Si lo mandaste tú, no es un ingreso: solo falta decir de qué cuenta salió
+  llego: x => esMiNombre(x.pago.quien, estado.usuario?.nombre) && x.cuenta && !x.pago.usd
+    ? abrirTraspaso({ a: x.cuenta.id, monto_cent: x.pago.cent, fecha: x.fecha, alGuardar: datos => guardarTraspaso(x, datos) }) : ACCIONES.ingreso(x),
+  nollego: x => marcar(x, 'ignorado', 'Descartado: no llegó y no cambia ningún saldo'),
   otra: abrirOtraCosa,
   separar: x => separar(avisosDe(x).map(a => a.id)),
   repetido: x => unir(x, x.repetido),
@@ -173,11 +201,13 @@ function abrirOtraCosa(x) {
         ${entra && !x.pago.usd && negocios.length ? fila('cliente', icono.bolsa(19), '', 'Pago de un cliente', `Lo relaciona con ${negocios.length === 1 ? negocios[0].nombre : 'tu negocio'}`) : ''}
         ${x.pago.usd || !x.cuenta ? '' : fila('pase', icono.cambio(19), 'azul', 'Pasé plata entre mis cuentas', `No cuenta como ${entra ? 'ingreso' : 'gasto'}`)}
         ${fila('ya', icono.check(19), 'bien', 'Ya lo había anotado', 'Elige cuál y no se repite')}
+        ${entra ? fila('espera', icono.reloj(19), 'apagado', 'Todavía no la veo', 'Queda en espera y no suma a tu saldo') : ''}
         ${fila('ignorar', icono.campana(19), 'apagado', 'Ignorar', 'No cambia ningún saldo')}
       </div>`,
     alMontar: hoja => hoja.querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', () => luego(() => {
       if (b.dataset.op === 'cliente') abrirCliente(x, negocios);
       else if (b.dataset.op === 'ya') abrirYaAnotado(x);
+      else if (b.dataset.op === 'espera') marcar(x, 'espera', 'En espera: no suma a tu saldo hasta que llegue');
       else if (b.dataset.op === 'ignorar') marcar(x, 'ignorado', 'Aviso ignorado: no cambia ningún saldo');
       else abrirTraspaso({ [entra ? 'a' : 'de']: x.cuenta.id, monto_cent: x.pago.cent, fecha: x.fecha, alGuardar: datos => guardarTraspaso(x, datos) });
     }))),
@@ -201,17 +231,21 @@ function abrirYaAnotado(x) {
   });
 }
 
-/** La plata es del negocio: entra a la cuenta sin ser ingreso de la casa. */
-function abrirCliente(x, negocios) {
+/** La plata es del negocio: entra a la cuenta sin ser ingreso de la casa.
+    Desde una constancia: x.avisos, x.nota (su n.º de operación) y x.alDecidir() → deshacer. */
+export function abrirCliente(x, negocios) {
   const deudas = negocios.flatMap(n => {
     const d = datosNegocio(estado, n.id), saldos = saldosClientes(d);
     return d.clientes.map(c => ({ n, c, saldo: saldos.get(c.id)?.saldo || 0 })).filter(y => y.saldo > 0);
   }).sort((a, b) => Math.abs(a.saldo - x.pago.cent) - Math.abs(b.saldo - x.pago.cent) || b.saldo - a.saldo);
-  const sumar = (nombre, creados) => {
-    const id = nuevoId();
-    return decidir([x.aviso], 'negocio', id, x.cuenta ? [{ tabla: 'cuenta_movs', datos: { id, tipo: 'negocio', fecha: x.fecha, monto_cent: x.pago.cent, de_id: '', a_id: x.cuenta.id, notas: nombre } }] : [])
+  let devolver = null;
+  const sumar = async (nombre, creados) => {
+    const id = nuevoId(), notas = [nombre, x.nota].filter(Boolean).join(' · ');
+    devolver = await x.alDecidir?.();
+    return decidir(avisosDe(x), 'negocio', id, x.cuenta ? [{ tabla: 'cuenta_movs', datos: { id, tipo: 'negocio', fecha: x.fecha, monto_cent: x.pago.cent, de_id: '', a_id: x.cuenta.id, notas } }] : [])
       .then(() => [...creados, { tabla: 'cuenta_movs', id }]);
   };
+  const atras = async creados => { await deshacer(avisosDe(x), creados); await devolver?.(); };
   abrirHoja({
     titulo: 'Pago de un cliente',
     cuerpo: `
@@ -225,12 +259,12 @@ function abrirCliente(x, negocios) {
       hoja.querySelectorAll('[data-cli]').forEach(b => b.addEventListener('click', () => {
         const { n, c } = deudas[Number(b.dataset.cli)];
         luego(() => abrirAjuste(n.id, c.id, { tipo: 'abono', monto: x.pago.cent, medio: 'yape', fecha: x.fecha,
-          alGuardar: fila => sumar(`Pago de ${c.nombre}`, [{ tabla: 'neg_ajustes', id: fila.id }]).then(creados => () => deshacer([x.aviso], creados)) }));
+          alGuardar: fila => sumar(`Pago de ${c.nombre}`, [{ tabla: 'neg_ajustes', id: fila.id }]).then(creados => () => atras(creados)) }));
       }));
       hoja.querySelector('[data-suelto]').addEventListener('click', async () => {
         cerrarHojaYVolver();
         const creados = await sumar(x.pago.quien ? `Pago de ${x.pago.quien}` : 'Pago de un cliente', []);
-        aviso('Sumado a tu cuenta: no es ingreso de la casa', { ...DESHACER, alAccion: () => deshacer([x.aviso], creados) });
+        aviso('Sumado a tu cuenta: no es ingreso de la casa', { ...DESHACER, alAccion: () => atras(creados) });
       });
     },
   });

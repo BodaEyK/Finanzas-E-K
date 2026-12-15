@@ -224,7 +224,7 @@ const DEF = {
   },
   avisos_vistos: {
     soloDueno: true,
-    campos: { resultado: opcion(['gasto', 'ingreso', 'traspaso', 'negocio', 'repetido', 'ignorado']), ref_id: idRef(false) },
+    campos: { resultado: opcion(['gasto', 'ingreso', 'traspaso', 'negocio', 'repetido', 'ignorado', 'espera']), ref_id: idRef(false) },
   },
   neg_ajustes: {
     campos: {

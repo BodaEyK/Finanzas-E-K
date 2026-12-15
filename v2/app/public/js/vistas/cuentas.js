@@ -7,6 +7,7 @@
 import { estado, guardarNegocio, guardarJuntos, nombreDe } from '../estado.js';
 import { movimientosCuenta, saldoCuenta, mesDeCuenta, comprobacion, nombreCorto } from '../cuentas.js';
 import { misCuentas } from '../revisar.js';
+import { puedeCompartir } from '../compartir.js';
 import { soles, aCentimos, centimosATexto, hoyISO, mesActual, mesSolo, fechaCorta, esc } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
@@ -254,18 +255,21 @@ export function abrirTraspaso({ de = '', a = '', monto_cent = 0, fecha = hoyISO(
 }
 
 /* ---------- Comprobar el saldo ---------- */
-function abrirComprobar(c) {
+/** real: el saldo leído de una captura · captura: ya se confirmó, solo falta decidir */
+export function abrirComprobar(c, { real: leido = null, captura = false } = {}) {
   const segunApp = saldoCuenta(c, estado), nombre = corta(c), efectivo = c.clase === 'efectivo';
   const comprobado = (cuando = new Date().toISOString()) => ({ tabla: 'cuentas', datos: { id: c.id, comprobado_en: cuando } });
   abrirHoja({
     titulo: 'Comprobar saldo',
     cuerpo: `
       <form id="fComp" novalidate autocomplete="off">
-        <div class="campo"><label for="cpReal">${efectivo ? '¿Cuánto tienes en la mano ahora?' : `¿Cuánto dice ${esc(nombre)} ahora?`}</label>
-          <div class="monto-grande"><span aria-hidden="true">S/</span><input id="cpReal" inputmode="decimal" placeholder="0.00" /></div></div>
+        <div class="campo"${captura ? ' hidden' : ''}><label for="cpReal">${efectivo ? '¿Cuánto tienes en la mano ahora?' : `¿Cuánto dice ${esc(nombre)} ahora?`}</label>
+          <div class="monto-grande"><span aria-hidden="true">S/</span><input id="cpReal" inputmode="decimal" placeholder="0.00" value="${leido === null ? '' : centimosATexto(leido)}" /></div></div>
         <div class="cuenta-bloque" id="cpCuenta" aria-live="polite"></div>
         <div id="cpBotones" class="cp-botones"></div>
-        ${c.banco === 'yape' ? '<div class="aviso warn"><strong>Yape no avisa cuando tú pagas.</strong> Si no lo anotas, su saldo se irá alejando del real. Aquí lo emparejas en segundos.</div>' : ''}
+        ${captura ? '<div class="aviso bien"><strong>La captura se descarta.</strong> Solo queda el saldo. No se guardan números de cuenta ni otros datos.</div>'
+          : efectivo || !puedeCompartir() ? '' : '<p class="ayuda" style="text-align:left">También puedes compartir una captura de tu saldo con Finanzas E&amp;K. Si tu banco no permite capturas, escribe el monto.</p>'}
+        ${!captura && c.banco === 'yape' ? '<div class="aviso warn"><strong>Yape no avisa cuando tú pagas.</strong> Si no lo anotas, su saldo se irá alejando del real. Aquí lo emparejas en segundos.</div>' : ''}
       </form>`,
     alMontar: hoja => {
       const $ = s => hoja.querySelector(s);
@@ -274,7 +278,7 @@ function abrirComprobar(c) {
         const real = leer(), dif = real === null ? null : segunApp - real;
         $('#cpCuenta').innerHTML = `
           <div><span>Según la app</span><span>${conSigno(segunApp)}</span></div>
-          ${dif === null ? '' : `<div><span>${efectivo ? 'En la mano' : `Según ${esc(nombre)}`}</span><span>${soles(real)}</span></div>
+          ${dif === null ? '' : `<div><span>${captura ? 'Según tu captura' : efectivo ? 'En la mano' : `Según ${esc(nombre)}`}</span><span>${soles(real)}</span></div>
           <div class="fin ${dif ? 'c-ahorro' : 'c-ingreso'}"><span>${dif > 0 ? 'Faltan anotar' : dif < 0 ? 'Entró sin anotar' : 'Coincide'}</span><span>${dif ? soles(Math.abs(dif)) : icono.check(18)}</span></div>`}`;
         $('#cpBotones').innerHTML = dif === null ? '' : dif === 0 ? '<button type="button" class="btn btn-primario btn-bloque" data-listo>Listo</button>' : `
           <button type="button" class="btn btn-primario btn-bloque" data-anotar>Anotar un ${dif > 0 ? 'gasto' : 'ingreso'} de ${soles(Math.abs(dif))}</button>
@@ -306,7 +310,7 @@ function abrirComprobar(c) {
         }
       });
       pintar();
-      setTimeout(() => $('#cpReal').focus(), 280);
+      if (!captura) setTimeout(() => $('#cpReal').focus(), 280);
     },
   });
 }
