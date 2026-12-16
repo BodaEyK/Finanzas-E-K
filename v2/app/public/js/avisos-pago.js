@@ -5,6 +5,7 @@
      Sip        "Has enviado el monto de S/ 1.62"            (no dice a quién)
      Sip        "<nombre> te pagó S/1.62"
      Interbank  "TRAN S/ 1.62 A: <nombre> (15/12/2026 …)"    (Plin)
+     Interbank  "<nombre> te plineó S/1.62"                  (al recibir)
      Yape       "<nombre> te envió un pago por S/ 1.62."     (solo al recibir)
    El resto (compras con tarjeta, BCP…) se reconoce por sus verbos, hasta
    ver cómo los escribe cada banco.
@@ -42,7 +43,7 @@ export function leerAviso({ titulo = '', texto = '' }) {
   const base = { cent: centimos(m[2]), usd: !/^S/i.test(m[1]), quien: '', canal: '', credito: /cr[eé]dito/i.test(todo) };
   if (!(base.cent > 0)) return null;
 
-  let r = /^\s*(.+?)\s+te\s+(?:pag[oó]|yape[oó]|envi[oó]|transfiri[oó]|deposit[oó])(?=\s|$)/im.exec(texto);
+  let r = /^\s*(.+?)\s+te\s+(?:pag[oó]|yape[oó]|pline[oó]|sipe[oó]|envi[oó]|transfiri[oó]|deposit[oó])(?=\s|$)/im.exec(texto);
   if (r) return { ...base, sentido: 'entro', quien: limpioNombre(r[1]) };
   r = /\bTRAN\b[^\n]*(?:\n\s*)?\bA:\s*([^\n(]+)/i.exec(texto);
   if (r) return { ...base, sentido: 'salio', quien: limpioNombre(r[1]), canal: 'Plin' };
