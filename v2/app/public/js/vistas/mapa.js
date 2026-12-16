@@ -5,16 +5,16 @@
    Cálculos en lugares.js; mapa en mapa-base.js.
    ============================================================ */
 
-import { estado, avisar, guardarJuntos } from '../estado.js';
+import { estado, avisar } from '../estado.js';
 import {
   enRango, puntosDe, resumenUbicacion, categoriasConLugar, emojiDePunto, conclusionLugares,
-  EMOJI_CATEGORIA, ICONOS_LUGAR, ultimoPunto,
+  EMOJI_CATEGORIA, ultimoPunto,
 } from '../lugares.js';
-import { crearLugar, editarLugar } from '../lugar-acciones.js';
+import { abrirLugar } from './lugar-editar.js';
 import { crearMapa, enlaceComoLlegar, marcarAqui } from '../mapa-base.js';
-import { buscarDireccion, puedeUbicar, ubicacionActual } from '../ubicacion.js';
+import { puedeUbicar, ubicacionActual } from '../ubicacion.js';
 import { soles, esc, mesActual } from '../formato.js';
-import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { aviso } from '../ui.js';
 import { abrirMovimiento } from './gasto.js';
 import { abrirLugaresDeAntes } from './lugares-antes.js';
 import { resumenViajes } from '../rutas.js';
@@ -155,9 +155,9 @@ function htmlLugar(p) {
     : `${veces(p)} ${cuando()} · <button type="button" class="mg-link" data-nombrar>Ponerle nombre</button>`;
   return `<section class="card mg-lugar">
     <div class="mg-lugar-cab">
-      ${p.lugar ? `<button type="button" class="mg-ico" data-editar aria-label="Cambiar nombre o ícono">${emojiDePunto(p)}</button>` : `<span class="mg-ico" aria-hidden="true">${emojiDePunto(p)}</span>`}
+      ${p.lugar ? `<button type="button" class="mg-ico" data-editar aria-label="Editar lugar">${emojiDePunto(p)}</button>` : `<span class="mg-ico" aria-hidden="true">${emojiDePunto(p)}</span>`}
       <div class="medio"><strong>${esc(nombre)}</strong><div class="sub">${sub}</div></div>
-      <strong class="total">${soles(p.total)}</strong>
+      <div class="der"><strong class="total">${soles(p.total)}</strong>${p.lugar ? '<button type="button" class="mg-link" data-editar>Editar</button>' : ''}</div>
     </div>
     ${(ver.todosMovs ? p.movs : p.movs.slice(0, MOVS_VISIBLES)).map(t => `
       <button type="button" class="mg-mov" data-tx="${esc(t.id)}">
@@ -334,55 +334,11 @@ function conectar(cont) {
   };
 }
 
-/* ---------- Ponerle nombre a un punto (o cambiar el de un lugar) ---------- */
-async function abrirNombrar(p) {
-  const existente = p.lugar;
-  let icono = existente?.icono || emojiDePunto(p);
-  const sugerido = existente ? { nombre: existente.nombre, direccion: existente.direccion } : await buscarDireccion(p.lat, p.lng);
-  abrirHoja({
-    titulo: existente ? 'Editar lugar' : 'Ponerle nombre',
-    cuerpo: `
-      <div class="campo">
-        <label for="lgNombre">Nombre del lugar</label>
-        <input id="lgNombre" class="entrada" maxlength="60" placeholder="Ej: Plaza Vea, Mercado Central" value="${esc(sugerido.nombre || '')}" />
-        <div id="eLg" class="error-campo" aria-live="polite"></div>
-      </div>
-      <div class="campo">
-        <label for="lgRef">Referencia <span class="ayuda">(opcional)</span></label>
-        <input id="lgRef" class="entrada" maxlength="120" placeholder="Ej: al costado de la botica" value="${esc(existente?.referencia || '')}" />
-      </div>
-      <div class="campo">
-        <span class="etiqueta">Ícono</span>
-        <div class="lg-iconos" role="radiogroup" aria-label="Ícono">${ICONOS_LUGAR.map(i => `<button type="button" role="radio" data-ico="${i}" aria-checked="${i === icono}">${i}</button>`).join('')}</div>
-      </div>
-      ${sugerido.direccion ? `<p class="ayuda">📍 ${esc(sugerido.direccion)}</p>` : ''}
-      ${existente ? '' : `<p class="ayuda">La próxima vez que gastes cerca de aquí, la app lo reconocerá sola.</p>`}`,
-    pie: `<button type="button" class="btn btn-primario btn-bloque" id="lgGuardar">Guardar lugar</button>`,
-    alMontar: hoja => {
-      hoja.querySelector('.lg-iconos').addEventListener('click', e => {
-        const b = e.target.closest('[data-ico]');
-        if (!b) return;
-        icono = b.dataset.ico;
-        hoja.querySelectorAll('[data-ico]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-      });
-      hoja.querySelector('#lgGuardar').addEventListener('click', async () => {
-        const nombre = hoja.querySelector('#lgNombre').value.trim(), referencia = hoja.querySelector('#lgRef').value.trim();
-        if (!nombre) { hoja.querySelector('#eLg').textContent = 'Escribe un nombre'; return; }
-        try {
-          if (existente) await editarLugar(existente, { nombre, icono, referencia });
-          else {
-            const lugar = await crearLugar({ nombre, icono, lat: p.lat, lng: p.lng, direccion: sugerido.direccion || '', referencia });
-            const sueltos = p.movs.filter(t => t.lugar_id !== lugar.id);
-            if (sueltos.length) await guardarJuntos(sueltos.map(t => ({ tabla: 'transacciones', datos: { id: t.id, lugar_id: lugar.id } })));
-            ver.sel = lugar.id;
-          }
-          cerrarHojaYVolver();
-          aviso('Lugar guardado');
-        } catch (e) {
-          console.error(e);
-          aviso('No se pudo guardar el lugar');
-        }
-      });
-    },
-  });
-}
+/* ---------- Ponerle nombre a un punto (o editar un lugar) ---------- */
+const abrirNombrar = p => abrirLugar({
+  lugar: p.lugar, punto: { lat: p.lat, lng: p.lng, icono: emojiDePunto(p), movs: p.movs },
+  alGuardar: (lugar, movido) => {
+    if (!p.lugar) { ver.sel = lugar.id; avisar(); }
+    else if (movido) { if (ui) ui.encuadrado = false; avisar(); }
+  },
+});

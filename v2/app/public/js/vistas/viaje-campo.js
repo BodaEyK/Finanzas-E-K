@@ -15,7 +15,7 @@ import { icono } from '../iconos.js';
 import { crearSelectorMapa } from './lugar-mapa.js';
 
 const lugarDe = id => estado.lugares.find(l => l.id === id) || null;
-const VISIBLES = 8;
+const VISIBLES = 8, RUTAS_VISIBLES = 3;
 
 /** Fila de una ruta, igual en todas las pantallas. der: texto de la derecha. */
 export const filaRuta = (r, { attr = '', meta, der, sel = false } = {}) => `
@@ -28,7 +28,7 @@ export const chipsMedio = medio => Object.entries(MEDIOS).map(([id, m]) =>
   `<button type="button" class="chip" role="radio" data-medio="${id}" aria-checked="${id === medio}">${m.emoji} ${m.nombre}</button>`).join('');
 
 /** Los lugares más usados en viajes primero. */
-function lugaresOrdenados() {
+export function lugaresOrdenados() {
   const n = new Map();
   for (const r of resumenViajes(estado.transacciones, () => true).rutas) for (const p of r.puntos) n.set(p, (n.get(p) || 0) + r.veces);
   for (const r of estado.rutas) for (const p of r.puntos) n.set(p, (n.get(p) || 0) + 1);
@@ -159,7 +159,7 @@ export async function mapaRecorrido(div, puntos) {
 export function montarCampoViaje(caja, { inicial = null, abierto = false, monto, alCambiar = () => {} }) {
   const nuevo = () => ({ medio: 'taxi', puntos: ['', ''], tramos: [0], aMano: false });
   let v = inicial ? { medio: inicial.medio, puntos: [...inicial.puntos], tramos: [...inicial.tramos], aMano: true } : abierto ? nuevo() : null;
-  let puntos = null, mapa = null, dibujado = '', rutas = [], turno = 0;
+  let puntos = null, mapa = null, dibujado = '', rutas = [], todas = false, turno = 0;
   const suma = () => v.tramos.reduce((s, x) => s + x, 0);
   // Los tramos puestos a mano se respetan mientras la cantidad de tramos no cambie
   const cuadrar = () => {
@@ -191,8 +191,10 @@ export function montarCampoViaje(caja, { inicial = null, abierto = false, monto,
   function pintar() {
     mapa?.remove(); mapa = null; dibujado = ''; puntos = null; turno++;
     if (!v) {
-      rutas = ordenarRutas(estado.rutas, estado.transacciones, hoyISO()).slice(0, 3);
-      caja.innerHTML = `${rutas.map((r, i) => filaRuta(r, { attr: `data-ruta="${i}"` })).join('')}
+      rutas = ordenarRutas(estado.rutas, estado.transacciones, hoyISO());
+      const xs = todas ? rutas : rutas.slice(0, RUTAS_VISIBLES);
+      caja.innerHTML = `${xs.map((r, i) => filaRuta(r, { attr: `data-ruta="${i}"` })).join('')}
+        ${rutas.length > xs.length ? `<button type="button" class="lc-chip ancho" data-todas>Ver todas (${rutas.length})</button>` : ''}
         <button type="button" class="lc-chip ancho" data-otro>${rutas.length ? 'Otro recorrido' : '🛺 Poner de dónde a dónde'}</button>`;
       return;
     }
@@ -217,6 +219,10 @@ export function montarCampoViaje(caja, { inicial = null, abierto = false, monto,
       const r = rutas[Number(b.dataset.ruta)];
       v = { medio: r.medio, puntos: [...r.puntos], tramos: [], aMano: false };
       alCambiar(r); pintar();
+    } else if (b.hasAttribute('data-todas')) {
+      const n = caja.querySelectorAll('[data-ruta]').length;
+      todas = true; pintar();
+      caja.querySelector(`[data-ruta="${n}"]`)?.focus({ preventScroll: true });
     } else if (b.hasAttribute('data-otro')) { v = nuevo(); pintar(); alCambiar(null); }
     else if (b.hasAttribute('data-sin')) { v = null; pintar(); alCambiar(null); }
     else if (b.dataset.medio) { v.medio = b.dataset.medio; caja.querySelectorAll('[data-medio]').forEach(x => x.setAttribute('aria-checked', String(x === b))); }

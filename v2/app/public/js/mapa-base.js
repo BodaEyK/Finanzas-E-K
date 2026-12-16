@@ -44,6 +44,9 @@ export async function crearMapa(div, { centro = CENTRO_INICIAL, zoom = ZOOM_INIC
   return { L, mapa };
 }
 
+/** El pin de la app */
+export const GOTA = `<span class="mg-gota"><svg width="34" height="40" viewBox="0 0 24 28" aria-hidden="true"><path d="M12 27S3 17.6 3 11a9 9 0 0 1 18 0c0 6.6-9 16-9 16z" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="11" r="3.3" fill="#fff"/></svg></span>`;
+
 /** Punto azul: dónde está el teléfono */
 export function marcarAqui(L, mapa, p) {
   return L.marker([p.lat, p.lng], {

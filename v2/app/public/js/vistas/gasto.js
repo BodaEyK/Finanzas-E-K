@@ -5,7 +5,7 @@
 
 import { estado } from '../estado.js';
 import { puntosDe, tieneUbicacion, SIN_LUGAR } from '../lugares.js';
-import { crearMapa } from '../mapa-base.js';
+import { crearMapa, GOTA } from '../mapa-base.js';
 import { buscarDireccion } from '../ubicacion.js';
 import { soles, dolares, esc, hoyISO } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
@@ -31,8 +31,6 @@ function cuando(t) {
   const h = new Date(aviso.recibido_en);
   return `${dia}, ${h.getHours()}:${String(h.getMinutes()).padStart(2, '0')}`;
 }
-
-const gota = `<span class="mg-gota"><svg width="34" height="40" viewBox="0 0 24 28" aria-hidden="true"><path d="M12 27S3 17.6 3 11a9 9 0 0 1 18 0c0 6.6-9 16-9 16z" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="11" r="3.3" fill="#fff"/></svg></span>`;
 
 const fila = (attr, ico, titulo, meta) => `
   <button type="button" class="mov" ${attr}><span class="tj-ico" aria-hidden="true">${ico}</span>
@@ -86,7 +84,7 @@ async function pintarMapa(hoja, t, lugar, viaje) {
   try {
     if (viaje && viaje.puntos.every(p => estado.lugares.some(l => l.id === p))) { await mapaRecorrido(caja, viaje.puntos); return; }
     const { L, mapa } = await crearMapa(caja, { centro: t, zoom: 16, interactivo: false });
-    L.marker([t.lat, t.lng], { icon: L.divIcon({ className: 'mg-pin-caja', html: gota, iconSize: null }), interactive: false, keyboard: false }).addTo(mapa);
+    L.marker([t.lat, t.lng], { icon: L.divIcon({ className: 'mg-pin-caja', html: GOTA, iconSize: null }), interactive: false, keyboard: false }).addTo(mapa);
   } catch {
     caja.innerHTML = '<span class="ayuda mg-sinmapa">No se pudo cargar el mapa. Revisa tu conexión.</span>';
   }

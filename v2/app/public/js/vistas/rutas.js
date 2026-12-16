@@ -15,12 +15,14 @@ import { soles, esc, hoyISO, mesActual, mesSolo, fechaCorta, fechaBoton, aCentim
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 import { guardarDirecto } from './por-revisar.js';
-import { filaRuta, chipsMedio, montarPuntos } from './viaje-campo.js';
+import { filaRuta, chipsMedio, montarPuntos, lugaresOrdenados } from './viaje-campo.js';
+import { abrirLugar } from './lugar-editar.js';
 import { ultimaCuenta } from './pago-campo.js';
 import { cuantos, abrirListaDeGastos } from './lugares-antes.js';
 
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
-const GRUPOS_VISIBLES = 4;
+const GRUPOS_VISIBLES = 4, LUGARES_VISIBLES = 6;
+let todosLugares = false;
 const misRutas = () => ordenarRutas(estado.rutas, estado.transacciones, hoyISO());
 const nombre = r => nombreRuta(r.puntos, estado.lugares);
 const unidades = (n, una, varias) => `${n} ${n === 1 ? una : varias}`;
@@ -158,7 +160,7 @@ const textoAhorro = (a, mes) => `Si entre ${esc(nombreRuta([a.puntos[0]], estado
 
 export function vistaRutas(cont) {
   const vale = enRango(estado.mes, 'mes'), r = resumenViajes(estado.transacciones, vale), rutas = misRutas(), mes = mesSolo(estado.mes).toLowerCase();
-  const ahorro = ahorroPosible(r, estado.rutas), sin = pasajesSinRuta(estado.transacciones, vale), grupos = gruposSinRuta(estado.transacciones);
+  const ahorro = ahorroPosible(r, estado.rutas), sin = pasajesSinRuta(estado.transacciones, vale), grupos = gruposSinRuta(estado.transacciones), lugares = lugaresOrdenados();
   cont.innerHTML = `
     <div class="col-a mg">
       ${r.viajes ? `
@@ -173,6 +175,11 @@ export function vistaRutas(cont) {
     <div class="col-b mg">
       ${rutas.length ? `<h2 class="sm-tit">RUTAS GUARDADAS</h2>${rutas.map(x => filaRuta(x, { attr: `data-ruta="${esc(x.id)}"` })).join('')}` : ''}
       <button type="button" class="btn ${rutas.length ? 'btn-borde' : 'btn-primario'} btn-bloque" data-nueva>+ Crear una ruta</button>
+      ${lugares.length ? `<h2 class="sm-tit">TUS LUGARES</h2>
+        <div class="sm-lista">${(todosLugares ? lugares : lugares.slice(0, LUGARES_VISIBLES)).map(l => `
+          <button type="button" class="sm-fila" data-lugar="${esc(l.id)}"><span class="emo" aria-hidden="true">${esc(l.icono || '📍')}</span>
+            <span class="medio"><span class="nom">${esc(l.nombre)}</span><span class="sub">${esc(l.referencia || l.direccion || 'Sin referencia')}</span></span><span class="mg-link">Editar</span></button>`).join('')}</div>
+        ${!todosLugares && lugares.length > LUGARES_VISIBLES ? `<button type="button" class="lc-chip ancho" data-mas-lugares>Ver los ${lugares.length} lugares</button>` : ''}` : ''}
       ${grupos.length ? `<h2 class="sm-tit">TUS PASAJES DE ANTES</h2>
         ${grupos.slice(0, GRUPOS_VISIBLES).map((g, i) => `
           <section class="card rv"><div class="rv-cab"><span class="la-ico" aria-hidden="true">🛺</span><div><p class="t">${esc(g.nombre)}</p><p class="d">${cuantos(g)}</p></div><strong>${soles(g.total)}</strong></div>
@@ -185,6 +192,8 @@ export function vistaRutas(cont) {
     if (!b || !cont.contains(b)) return;
     if (b.hasAttribute('data-nueva')) abrirRuta();
     else if (b.dataset.ruta) abrirRuta(estado.rutas.find(x => x.id === b.dataset.ruta));
+    else if (b.dataset.lugar) abrirLugar({ lugar: estado.lugares.find(x => x.id === b.dataset.lugar) });
+    else if (b.hasAttribute('data-mas-lugares')) { todosLugares = true; vistaRutas(cont); }
     else if (b.dataset.clave) abrirViajes(r.rutas.find(y => y.clave === b.dataset.clave));
     else if (b.dataset.poner) elegirParaGrupo(grupos[Number(b.dataset.poner)]);
     else if (b.dataset.dejar) { b.disabled = true; const g = grupos[Number(b.dataset.dejar)]; cambiarViaje(g.movs, () => ({ viaje: SIN_RUTA }), `“${g.nombre}” queda sin ruta`); }

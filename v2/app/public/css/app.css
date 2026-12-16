@@ -1145,6 +1145,24 @@ a.btn { text-decoration: none; }
 .lg-iconos button { height: 44px; font-size: 22px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
 .lg-iconos button[aria-checked="true"] { border: 2px solid var(--primary); background: var(--primary-soft); }
 
+/* Editar un lugar y mover su punto */
+.lg-form, .lg-sitio { display: flex; flex-direction: column; gap: 16px; }
+.lg-form[hidden], .lg-sitio[hidden], .hoja-pie[hidden], #lgMovido[hidden], .lg-dir:empty { display: none; }
+.lg-sitio { gap: 10px; }
+.lg-sitio .sm:has(.sm-mapa[hidden]) + .mg-nota { display: none; }
+.lg-mapa { height: 150px; }
+#lgMovido { margin: 4px 0; }
+.lg-dir { text-align: left; padding: 0 4px; margin: 0; }
+.lg-pin { position: absolute; left: 50%; top: 50%; z-index: 500; pointer-events: none; }
+.lc-mira.gota .mg-gota { transform: none; }
+.lg-antes { position: relative; display: block; width: max-content; font-size: 11px; font-weight: 700; color: #4A3B33; background: #fff; border-radius: 8px; padding: 2px 7px; transform: translate(-50%, 13px); }
+.lg-antes i { position: absolute; left: 50%; top: -21px; width: 16px; height: 16px; box-sizing: border-box; transform: translateX(-50%); border-radius: 50%; border: 2.5px dashed #4A3B33; background: #fff; box-shadow: 0 0 0 2px #fff; }
+.lg-sitio .sm-mapa { height: 250px; }
+.lg-sitio .sm-abajo .btn-secundario { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); }
+.mg-lugar-cab .der { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.mg-lugar-cab .der .mg-link { font-size: 13px; padding: 4px 0 4px 10px; }
+.sm-fila .mg-link { font-size: 13px; }
+
 /* Campo "Lugar" al anotar un gasto */
 .lc-caja { border-radius: 12px; border: 1px solid var(--border-strong, var(--border)); background: var(--surface); padding: 10px 12px; display: flex; gap: 10px; align-items: center; }
 .lc-caja.sin { border-style: dashed; }

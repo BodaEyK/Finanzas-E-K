@@ -10,7 +10,7 @@
 import { estado } from '../estado.js';
 import { distancia, ultimoPunto } from '../lugares.js';
 import { ubicacionActual, puedeUbicar, buscarLugares } from '../ubicacion.js';
-import { crearMapa, marcarAqui } from '../mapa-base.js';
+import { crearMapa, marcarAqui, GOTA } from '../mapa-base.js';
 import { esc, normalizar } from '../formato.js';
 import { icono } from '../iconos.js';
 
@@ -20,9 +20,10 @@ const r6 = n => Math.round(n * 1e6) / 1e6;
 /**
  * punto(): punto actual del gasto, o null. estaAqui(): ese punto es donde está el teléfono. alElegir({ lat, lng, nombre, direccion }):
  * nombre es undefined cuando solo se eligió un punto, sin buscar.
+ * antes: punto que se está cambiando; se marca con un círculo. guardados: false = no ofrecer tus lugares ya guardados.
  * Los lugares guardados se marcan con data-lugar y los atiende el campo.
  */
-export function crearSelectorMapa({ punto, estaAqui = () => false, alElegir }) {
+export function crearSelectorMapa({ punto, estaAqui = () => false, antes = null, guardados = true, alElegir }) {
   const s = {
     q: '', buscada: '', buscando: false, error: '',
     resultados: null,     // null = no se ha buscado; [] = nada en el mapa
@@ -42,7 +43,7 @@ export function crearSelectorMapa({ punto, estaAqui = () => false, alElegir }) {
       <button type="button" data-sm="buscar" hidden>Buscar</button>
     </div>
     <div class="sm-arriba" aria-live="polite"></div>
-    <div class="lc-mapa sm-mapa" hidden><div class="lc-mapa-div"></div><span class="lc-mira" aria-hidden="true">📍</span></div>
+    <div class="lc-mapa sm-mapa" hidden><div class="lc-mapa-div"></div>${antes ? `<span class="lc-mira gota" aria-hidden="true">${GOTA}</span>` : '<span class="lc-mira" aria-hidden="true">📍</span>'}</div>
     <div class="sm-abajo"></div>`;
   const $ = sel => el.querySelector(sel);
   const input = $('input'), cajaMapa = $('.sm-mapa');
@@ -53,6 +54,8 @@ export function crearSelectorMapa({ punto, estaAqui = () => false, alElegir }) {
     if (!mapa) {
       creando ||= crearMapa($('.lc-mapa-div'), { centro: p, zoom });
       try { ({ mapa, L } = await creando); } catch (e) { creando = null; console.error(e); s.error = 'No se pudo cargar el mapa. Revisa tu conexión.'; pintar(); return; }
+      if (antes) L.marker([antes.lat, antes.lng], { interactive: false, keyboard: false, zIndexOffset: -200,
+        icon: L.divIcon({ className: 'mg-pin-caja', html: '<span class="lg-antes"><i></i>Antes</span>', iconSize: null }) }).addTo(mapa);
       mapa.on('dragstart', () => { movido = true; });
     }
     mapa.setView([p.lat, p.lng], zoom, { animate: false });
@@ -116,7 +119,7 @@ export function crearSelectorMapa({ punto, estaAqui = () => false, alElegir }) {
 
   const propios = () => {
     const n = normalizar(s.buscada), ref = referencia();
-    if (!n) return [];
+    if (!n || !guardados) return [];
     return estado.lugares.filter(l => normalizar(l.nombre).includes(n))
       .map(l => ({ l, m: ref ? distancia(ref, l) : null })).sort((a, b) => (a.m ?? 0) - (b.m ?? 0)).slice(0, 5);
   };
@@ -149,7 +152,7 @@ export function crearSelectorMapa({ punto, estaAqui = () => false, alElegir }) {
         <button type="button" class="lc-btn sm-ninguno" data-sm="ninguno">Ninguno es: marcarlo en el mapa</button>`;
     } else if (s.marcar) {
       arriba += `<div class="sm-noesta"><b>${s.resultados?.length || propios().length ? `Marca dónde queda “${esc(s.marcar)}”` : `No encontramos “${esc(s.marcar)}”`}</b><span>Mueve el mapa hasta ponerle el pin encima, o márcalo cuando estés ahí.</span></div>`;
-      if (mapa) abajo = `<button type="button" class="btn btn-primario btn-bloque" data-sm="usar">Guardar “${esc(s.marcar)}” aquí</button>`;
+      if (mapa) abajo = `<button type="button" class="btn btn-primario btn-bloque" data-sm="usar">${guardados ? `Guardar “${esc(s.marcar)}” aquí` : 'Usar este punto'}</button>`;
     } else if (s.elegido) {
       const e = s.elegido;
       abajo = `<div class="sm-lista">${fila('disabled', '📍', e.nombre || e.direccion, e.nombre ? e.direccion : '', ref ? distancia(ref, e) : null)}</div>

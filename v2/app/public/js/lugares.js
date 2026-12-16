@@ -22,7 +22,7 @@ export const EMOJI_CATEGORIA = {
   'Emergencias': '🚑', 'Negocio': '🏪', 'Otros Gastos': '📦',
 };
 /** Íconos para elegir al guardar un lugar */
-export const ICONOS_LUGAR = ['🛒', '🥖', '🍗', '🍔', '☕', '💊', '🏥', '🚕', '⛽', '🏠', '🏪', '👕', '📚', '🎬', '🎁', '🍼', '💡', '📦'];
+export const ICONOS_LUGAR = ['🛒', '🥖', '🍗', '🍔', '☕', '💊', '🏥', '🚕', '⛽', '🏠', '🏪', '👕', '📚', '🎬', '🎁', '🍼', '💡', '📦', '💼', '🔨', '🍽️', '📍'];
 
 /** lugar_id de un gasto que no ocurre en ningún sitio (plan de teléfono, suscripción…) */
 export const SIN_LUGAR = 'sinlugar';
