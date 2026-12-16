@@ -28,6 +28,7 @@ import { abrirExcelNegocio } from './vistas/negocio-excel.js';
 import { abrirRegistro } from './vistas/registro.js';
 import { iniciarCompartir, vaciarCompartidos } from './compartir.js';
 import { pantallaCompartir } from './vistas/constancia.js';
+import { abrirPagoRapido } from './vistas/pago-rapido.js';
 import { esAppAndroid, iniciarAvisos, abrirPagosAutomaticos } from './android.js';
 
 // `mas`: en el celular no van en la barra de abajo sino en el menú "Más"
@@ -386,7 +387,7 @@ async function iniciarApp(u) {
   }
   iniciarSincronizacion();
   iniciarCompartir(pantallaCompartir);   // constancias compartidas desde otra app (Android)
-  iniciarAvisos();   // trae los avisos por revisar; en la app Android, antes los sube
+  iniciarAvisos(abrirPagoRapido);   // trae los avisos por revisar; en la app Android, antes los sube
   // Datos frescos del usuario y la familia (sin bloquear el arranque)
   if (navigator.onLine) api('/api/yo').then(async yo => {
     estado.usuario = { email: yo.email, nombre: yo.nombre };

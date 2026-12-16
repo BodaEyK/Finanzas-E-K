@@ -15,6 +15,7 @@ import { htmlPlastico, miniPlastico, logoCuenta, logoLetra, colorCuenta, logoApp
 import { tarjetasActivas, nombrePila, ordenarCuentas } from './pago-campo.js';
 import { abrirAgregar, abrirEditarCuenta } from './vincular.js';
 import { abrirRegistro } from './registro.js';
+import { abrirMovimiento as abrirGastoOIngreso } from './gasto.js';
 import { cuentaDe } from './tarjeta.js';
 
 const PRIMEROS = 40;
@@ -189,7 +190,7 @@ function vistaCuenta(cont, c) {
     const m = movs.find(x => x.fila.id === b.dataset.mov && x.clase === b.dataset.clase);
     if (!m) return;
     if (m.clase === 'tarjeta') location.hash = '#/tarjeta';
-    else if (m.clase === 'tx') abrirRegistro(m.fila);
+    else if (m.clase === 'tx') abrirGastoOIngreso(m.fila);
     else abrirMovimiento(c, m);
   }));
 }

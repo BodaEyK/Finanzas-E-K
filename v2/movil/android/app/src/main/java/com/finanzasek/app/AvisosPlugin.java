@@ -1,21 +1,26 @@
 package com.finanzasek.app;
 
+import android.Manifest;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.TextUtils;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -27,8 +32,80 @@ import java.util.List;
 import java.util.Set;
 
 /** Puente entre la app web y el lector de avisos (window.Capacitor.Plugins.Avisos). */
-@CapacitorPlugin(name = "Avisos")
+@CapacitorPlugin(name = "Avisos", permissions = @Permission(alias = "notificaciones", strings = { Manifest.permission.POST_NOTIFICATIONS }))
 public class AvisosPlugin extends Plugin {
+
+    /* ---------- Se tocó el aviso propio de un pago ---------- */
+
+    @Override
+    public void load() {
+        recibir(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        recibir(intent);
+    }
+
+    private void recibir(Intent i) {
+        if (i == null || !AvisoPropio.ANOTAR.equals(i.getAction())) return;
+        // Al volver desde "Recientes", Android repite el mismo pedido
+        if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        String id = i.getStringExtra(AvisoPropio.EXTRA_ID);
+        i.setAction(Intent.ACTION_MAIN);             // no se abre dos veces
+        i.removeExtra(AvisoPropio.EXTRA_ID);
+        if (id == null || !id.matches("av[A-Za-z0-9]{20}")) return;
+        AvisoPropio.quitar(getContext(), id);        // el botón "Anotar" no lo quita solo
+        JSObject r = new JSObject();
+        r.put("id", id);
+        notifyListeners("anotar", r, true);          // espera a que la web esté lista
+    }
+
+    /** Prende o apaga el aviso al pagar; si falta el permiso de Android, lo pide. */
+    @PluginMethod
+    public void avisarPagos(PluginCall call) {
+        boolean activo = Boolean.TRUE.equals(call.getBoolean("activo", false));
+        AvisosAlmacen.guardarAvisarPago(getContext(), activo);
+        if (activo && Build.VERSION.SDK_INT >= 33 && getPermissionState("notificaciones") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notificaciones", call, "trasPermiso");
+        } else {
+            responderAvisar(call);
+        }
+    }
+
+    @PermissionCallback
+    private void trasPermiso(PluginCall call) {
+        responderAvisar(call);
+    }
+
+    private void responderAvisar(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("activo", avisaPagos(getContext()));
+        call.resolve(r);
+    }
+
+    private static boolean avisaPagos(Context c) {
+        return AvisosAlmacen.avisarPago(c) && AvisoPropio.permitido(c);
+    }
+
+    /** { categorias: { nombre: categoría } } */
+    @PluginMethod
+    public void guardarHabituales(PluginCall call) {
+        JSObject m = call.getObject("categorias");
+        if (m == null) { call.reject("Faltan las categorías"); return; }
+        AvisosAlmacen.guardarHabituales(getContext(), m);
+        call.resolve();
+    }
+
+    /** Ya se decidieron: sus avisos salen de la barra de notificaciones. */
+    @PluginMethod
+    public void quitarAvisos(PluginCall call) {
+        JSArray ids = call.getArray("ids");
+        if (ids == null) { call.reject("Faltan los ids"); return; }
+        for (String id : AvisosAlmacen.aLista(ids)) AvisoPropio.quitar(getContext(), id);
+        call.resolve();
+    }
 
     @PluginMethod
     public void estado(PluginCall call) {
@@ -38,6 +115,7 @@ public class AvisosPlugin extends Plugin {
         r.put("bateria", sinRestriccionBateria(c));
         r.put("elegidas", new JSArray(AvisosAlmacen.elegidas(c)));
         r.put("pendientes", AvisosAlmacen.pendientes(c).length());
+        r.put("avisarPago", avisaPagos(c));
         call.resolve(r);
     }
 

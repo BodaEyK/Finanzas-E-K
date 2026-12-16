@@ -33,6 +33,8 @@ final class AvisosAlmacen {
     private static final String ELEGIDAS = "elegidas";
     private static final String VISTAS = "vistas";
     private static final String HUELLAS = "huellas";
+    private static final String AVISAR = "avisar_pago";
+    private static final String HABITUALES = "habituales";
     private static final int MAX_COLA = 500;
     private static final int MAX_HUELLAS = 300;
     private static final int MAX_VISTAS = 60;
@@ -81,6 +83,26 @@ final class AvisosAlmacen {
     static synchronized JSONObject vistas(Context c) {
         try { return new JSONObject(prefs(c).getString(VISTAS, "{}")); }
         catch (JSONException e) { return new JSONObject(); }
+    }
+
+    /* ---------- Aviso propio al pagar ---------- */
+
+    static boolean avisarPago(Context c) {
+        return prefs(c).getBoolean(AVISAR, true);
+    }
+
+    static void guardarAvisarPago(Context c, boolean si) {
+        prefs(c).edit().putBoolean(AVISAR, si).apply();
+    }
+
+    /** Categoría usada la última vez con cada nombre (la envía la app, queda en el celular). */
+    static void guardarHabituales(Context c, JSONObject categorias) {
+        prefs(c).edit().putString(HABITUALES, categorias.toString()).apply();
+    }
+
+    static String habitual(Context c, String clave) {
+        try { return new JSONObject(prefs(c).getString(HABITUALES, "{}")).optString(clave, ""); }
+        catch (JSONException e) { return ""; }
     }
 
     /* ---------- Cola de avisos ---------- */

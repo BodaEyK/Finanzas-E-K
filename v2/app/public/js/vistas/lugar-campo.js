@@ -12,14 +12,16 @@ import { crearLugar } from '../lugar-acciones.js';
 import { ubicacionActual, buscarDireccion } from '../ubicacion.js';
 import { crearSelectorMapa, metros } from './lugar-mapa.js';
 import { esc, normalizar } from '../formato.js';
+import { icono } from '../iconos.js';
 
 /**
  * buscar: false = no toma dónde estás ahora (el gasto fue hace rato, en otro sitio).
+ * simple: solo el lugar y "Cambiar" (aviso de pago recién hecho). sinTit, sinSub: qué dice cuando falta el lugar.
  * caja: elemento donde se dibuja. existente: movimiento que se edita (o null).
  * Devuelve { valor(categoria) → Promise<undefined|null|{lat,lng,lugar_id}>, mostrar(bool) }.
  * undefined = no se tocó (se conserva lo que tenía).
  */
-export function montarCampoLugar(caja, { existente = null, abierto = false, buscar = true } = {}) {
+export function montarCampoLugar(caja, { existente = null, abierto = false, buscar = true, simple = false, sinTit = 'Sin lugar', sinSub = 'No aparecerá en el mapa de gastos.' } = {}) {
   const u = {
     modo: 'buscando',        // buscando | listo | sin
     punto: null,             // { lat, lng }
@@ -32,6 +34,8 @@ export function montarCampoLugar(caja, { existente = null, abierto = false, busc
     elegirMapa: false,
     error: '',
   };
+  const pin = simple ? `<span class="lc-pin linea" aria-hidden="true">${icono.pin(20)}</span>` : '<span class="lc-pin" aria-hidden="true">📍</span>';
+  let buscandoAqui = null;   // la búsqueda de dónde está el teléfono, si está en curso
   let selector = null;   // buscador + mapa (se crea la primera vez que se abre)
 
   if (existente && tieneUbicacion(existente)) {
@@ -43,7 +47,7 @@ export function montarCampoLugar(caja, { existente = null, abierto = false, busc
   } else if (existente || !buscar) {
     u.modo = 'sin';
   } else {
-    usarMiUbicacion();
+    buscandoAqui = usarMiUbicacion();
   }
 
   async function usarMiUbicacion() {
@@ -73,18 +77,18 @@ export function montarCampoLugar(caja, { existente = null, abierto = false, busc
 
   function pintar() {
     if (u.modo === 'buscando') {
-      caja.innerHTML = `<div class="lc-caja"><span class="lc-pin" aria-hidden="true">📍</span><div class="lc-medio"><div class="lc-tit">Buscando dónde estás…</div></div></div>`;
+      caja.innerHTML = `<div class="lc-caja">${pin}<div class="lc-medio"><div class="lc-tit">Buscando dónde estás…</div></div></div>`;
       return;
     }
     if (u.modo === 'sin') {
       caja.innerHTML = `
-        <div class="lc-caja sin"><span class="lc-pin" aria-hidden="true">📍</span>
-          <div class="lc-medio"><div class="lc-tit">Sin lugar</div><div class="lc-sub">${esc(u.error || 'No aparecerá en el mapa de gastos.')}</div></div>
-          ${existente
-            ? `<button type="button" class="lc-btn" data-lc="panel" aria-expanded="${u.panel}">Poner lugar</button>`
+        <div class="lc-caja${simple ? '' : ' sin'}">${pin}
+          <div class="lc-medio"><div class="lc-tit">${esc(sinTit)}</div><div class="lc-sub">${esc(u.error || sinSub)}</div></div>
+          ${existente || simple
+            ? `<button type="button" class="lc-btn" data-lc="panel" aria-expanded="${u.panel}">${simple ? 'Elegir' : 'Poner lugar'}</button>`
             : `<button type="button" class="lc-btn" data-lc="aqui">Usar mi ubicación</button>`}
         </div>
-        ${existente ? '' : `<div class="lc-chips"><button type="button" class="lc-chip" data-lc="panel">Elegir lugar</button></div>`}
+        ${existente || simple ? '' : `<div class="lc-chips"><button type="button" class="lc-chip" data-lc="panel">Elegir lugar</button></div>`}
         ${u.panel ? htmlPanel() : ''}`;
       colocarSelector();
       return;
@@ -92,8 +96,18 @@ export function montarCampoLugar(caja, { existente = null, abierto = false, busc
     const otros = u.punto ? lugaresCercanos(estado.lugares, u.punto).filter(x => x.lugar.id !== u.lugar?.id) : [];
     const titulo = u.lugar ? u.lugar.nombre : (u.nombre || 'Lugar nuevo');
     const donde = u.aqui ? 'Estás aquí' : existente && !u.tocado ? 'Guardado aquí' : 'Elegido en el mapa';
+    if (simple) {
+      const tit = u.lugar ? u.lugar.nombre : u.aqui ? 'Estás aquí' : u.nombre || 'Elegido en el mapa';
+      const sub = [u.lugar && u.aqui ? 'Estás aquí' : !u.lugar && u.aqui ? u.nombre : '', u.direccion].filter(Boolean).join(' · ');
+      caja.innerHTML = `
+        <div class="lc-caja">${pin}<div class="lc-medio"><div class="lc-tit">${esc(tit)}</div><div class="lc-sub">${esc(sub)}</div></div>
+          <button type="button" class="lc-btn" data-lc="panel" aria-expanded="${u.panel}">Cambiar</button></div>
+        ${u.panel ? htmlPanel() : ''}`;
+      colocarSelector();
+      return;
+    }
     caja.innerHTML = `
-      <div class="lc-caja"><span class="lc-pin" aria-hidden="true">📍</span>
+      <div class="lc-caja">${pin}
         <div class="lc-medio"><div class="lc-tit">${esc(titulo)}</div><div class="lc-sub">${donde}${u.direccion ? ' · ' + esc(u.direccion) : ''}</div></div>
         <button type="button" class="lc-btn" data-lc="panel" aria-expanded="${u.panel}">Cambiar</button>
       </div>
@@ -124,6 +138,7 @@ export function montarCampoLugar(caja, { existente = null, abierto = false, busc
           <input id="lcNombre" class="entrada" maxlength="60" placeholder="Ej: Plaza Vea, Mercado Central" value="${esc(u.nombre)}" />` : ''}
         <button type="button" class="lc-chip ancho" data-lc="mapa" aria-expanded="${u.elegirMapa}">🗺️ Elegir en el mapa</button>
         ${u.elegirMapa ? '<div id="lcSelector"></div>' : ''}
+        ${simple && u.modo === 'listo' ? '<button type="button" class="lc-chip ancho" data-lc="sin">Sin lugar</button>' : ''}
       </div>`;
   }
 
@@ -164,7 +179,7 @@ export function montarCampoLugar(caja, { existente = null, abierto = false, busc
     const accion = b.dataset.lc;
     if (accion === 'panel') { u.panel = !u.panel; if (!u.panel) cerrarSelector(); pintar(); }
     else if (accion === 'sin') { u.modo = 'sin'; u.punto = null; u.lugar = null; u.error = ''; u.tocado = true; u.panel = false; cerrarSelector(); pintar(); }
-    else if (accion === 'aqui') usarMiUbicacion();
+    else if (accion === 'aqui') buscandoAqui = usarMiUbicacion();
     else if (accion === 'mapa') { if (u.elegirMapa) cerrarSelector(); else u.elegirMapa = true; pintar(); }
   });
 
@@ -176,6 +191,8 @@ export function montarCampoLugar(caja, { existente = null, abierto = false, busc
     async valor(categoria) {
       if (caja.hidden) return null;
       if (!u.tocado) return undefined;
+      // En el aviso de pago se guarda en un segundo: se le da un momento a la ubicación
+      if (simple && u.modo === 'buscando') await Promise.race([buscandoAqui, new Promise(r => setTimeout(r, 4000))]);
       if (u.modo !== 'listo' || !u.punto) return null;
       let lugar = u.lugar;
       const nombre = u.nombre.trim();

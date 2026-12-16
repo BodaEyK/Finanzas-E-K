@@ -7,6 +7,7 @@
    ============================================================ */
 
 import { CATEGORIA_AHORRO } from './categorias.js';
+import { normalizar, sumarMeses } from './formato.js';
 
 /** Radio (m) en que un gasto se considera "en" un lugar guardado */
 export const RADIO_LUGAR = 80;
@@ -22,6 +23,9 @@ export const EMOJI_CATEGORIA = {
 };
 /** Íconos para elegir al guardar un lugar */
 export const ICONOS_LUGAR = ['🛒', '🥖', '🍗', '🍔', '☕', '💊', '🏥', '🚕', '⛽', '🏠', '🏪', '👕', '📚', '🎬', '🎁', '🍼', '💡', '📦'];
+
+/** lugar_id de un gasto que no ocurre en ningún sitio (plan de teléfono, suscripción…) */
+export const SIN_LUGAR = 'sinlugar';
 
 export const tieneUbicacion = t => typeof t.lat === 'number' && typeof t.lng === 'number';
 
@@ -56,15 +60,22 @@ export function ultimoPunto(transacciones, lugares) {
 
 const esGastoReal = t => t.tipo === 'Gasto' && t.categoria !== CATEGORIA_AHORRO;
 
+/** Qué fechas entran. rango: 'mes' · '3m' (ese mes y los dos anteriores) · 'todo'. */
+export function enRango(mes, rango) {
+  if (rango === 'todo') return () => true;
+  const desde = rango === '3m' ? sumarMeses(mes, -2) : mes;
+  return fecha => fecha.slice(0, 7) >= desde && fecha.slice(0, 7) <= mes;
+}
+
 /**
- * Puntos del mapa de un mes: [{ clave, lugar|null, lat, lng, total, movs, categorias }]
- * movs: gastos del punto (más recientes primero). categoria: filtra (o '' = todas).
+ * Puntos del mapa: [{ clave, lugar|null, lat, lng, total, movs, categorias }], de más a menos gasto.
+ * vale(fecha): qué fechas entran. movs: gastos del punto (más recientes primero). categoria: filtra (o '' = todas).
  */
-export function puntosDelMes(transacciones, lugares, mes, categoria = '') {
+export function puntosDe(transacciones, lugares, vale, categoria = '') {
   const porId = new Map(lugares.map(l => [l.id, l]));
   const grupos = new Map();
   for (const t of transacciones) {
-    if (!esGastoReal(t) || !t.fecha.startsWith(mes) || !tieneUbicacion(t)) continue;
+    if (!esGastoReal(t) || !vale(t.fecha) || !tieneUbicacion(t)) continue;
     if (categoria && t.categoria !== categoria) continue;
     const lugar = (t.lugar_id && porId.get(t.lugar_id)) || null;
     // Sin lugar con nombre: se agrupan los gastos a ~50 m entre sí
@@ -89,41 +100,70 @@ export function emojiDePunto(p) {
   return EMOJI_CATEGORIA[cat] || '📍';
 }
 
-/** Resumen del mes: con lugar (total y cantidad) y cuántos gastos no tienen lugar. */
-export function resumenUbicacion(transacciones, mes, categoria = '') {
+/** Con lugar (total y cantidad) y cuántos gastos todavía no lo tienen. */
+export function resumenUbicacion(transacciones, vale, categoria = '') {
   let conLugar = 0, n = 0, sinLugar = 0;
   for (const t of transacciones) {
-    if (!esGastoReal(t) || !t.fecha.startsWith(mes)) continue;
+    if (!esGastoReal(t) || !vale(t.fecha)) continue;
     if (categoria && t.categoria !== categoria) continue;
-    if (tieneUbicacion(t)) { conLugar += t.monto_cent; n++; } else sinLugar++;
+    if (tieneUbicacion(t)) { conLugar += t.monto_cent; n++; } else if (t.lugar_id !== SIN_LUGAR) sinLugar++;
   }
   return { conLugar, n, sinLugar };
 }
 
-/** Categorías con gastos ubicados en el mes (para los filtros), de más a menos gasto. */
-export function categoriasConLugar(transacciones, mes) {
+/** Categorías con gastos ubicados (para los filtros), de más a menos gasto. */
+export function categoriasConLugar(transacciones, vale) {
   const m = new Map();
   for (const t of transacciones) {
-    if (esGastoReal(t) && t.fecha.startsWith(mes) && tieneUbicacion(t)) m.set(t.categoria, (m.get(t.categoria) || 0) + t.monto_cent);
+    if (esGastoReal(t) && vale(t.fecha) && tieneUbicacion(t)) m.set(t.categoria, (m.get(t.categoria) || 0) + t.monto_cent);
   }
   return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
 }
 
-/** Frase sobre los lugares (HTML: los nombres vienen escapados por `esc`). */
+/** Frase sobre los lugares (HTML: los nombres vienen escapados por `esc`). puntos: de más a menos gasto. */
 export function conclusionLugares(puntos, esc) {
-  const conNombre = puntos.filter(p => p.lugar);
-  if (!conNombre.length) return '';
-  const total = puntos.reduce((s, p) => s + p.total, 0);
-  const top = conNombre[0];
-  const pct = Math.round(top.total / total * 100);
-  const partes = [];
-  if (pct >= 45 && pct <= 55) partes.push(`La mitad de lo que gastaste con lugar fue en <b>${esc(top.lugar.nombre)}</b>.`);
-  else if (pct > 55) partes.push(`La mayor parte de lo que gastaste con lugar (${pct}%) fue en <b>${esc(top.lugar.nombre)}</b>.`);
-  else partes.push(`Donde más gastaste fue en <b>${esc(top.lugar.nombre)}</b> (${pct}%).`);
-  // El lugar al que más vas pero donde gastas poco cada vez
-  const seguido = [...conNombre].sort((a, b) => b.movs.length - a.movs.length)[0];
-  if (seguido && seguido !== top && seguido.movs.length >= 4 && seguido.total / seguido.movs.length < top.total / top.movs.length / 2) {
-    partes.push(`Vas a <b>${esc(seguido.lugar.nombre)}</b> seguido pero gastas poco cada vez.`);
+  const top = puntos[0];
+  if (!top?.lugar) return '';
+  const de10 = top.total / puntos.reduce((s, p) => s + p.total, 0) * 10;
+  return de10 > 9.99 ? `Todo lo que gastaste con lugar fue en ${esc(top.lugar.nombre)}.`
+    : `De cada S/ 10 con lugar, S/ ${de10.toFixed(2)} se van en ${esc(top.lugar.nombre)}.`;
+}
+
+/* ---------- Gastos de antes, agrupados por lo que dicen ---------- */
+const RELLENO = new Set(['compra', 'compras', 'pago', 'de', 'del', 'en', 'el', 'la', 'los', 'las', 'un', 'una', 'donde', 'por', 'para', 'con', 'y', 'mi', 'al', 'a']);
+/** "Compras en Plaza Vea" y "Plaza Vea" son lo mismo. */
+export function claveGasto(descripcion) {
+  const palabras = normalizar(descripcion).split(/[^a-z0-9ñ]+/).filter(Boolean);
+  return palabras.filter(p => !RELLENO.has(p)).join(' ') || palabras.join(' ');
+}
+
+/**
+ * Gastos sin lugar que se repiten: [{ clave, nombre, categoria, movs, total, desde, hasta }], los de más gastos primero.
+ * No salen los que la persona ya dijo que no tienen lugar.
+ */
+export function gruposSinLugar(transacciones) {
+  const grupos = new Map(), descartadas = new Set();
+  for (const t of transacciones) {
+    if (!esGastoReal(t)) continue;
+    const clave = claveGasto(t.descripcion);
+    if (!clave) continue;
+    if (t.lugar_id === SIN_LUGAR) descartadas.add(clave);
+    else if (!tieneUbicacion(t)) grupos.set(clave, [...(grupos.get(clave) || []), t]);
   }
-  return partes.join(' ');
+  const masUsado = (movs, campo) => {
+    const n = new Map();
+    for (const t of movs) n.set(t[campo], (n.get(t[campo]) || 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  };
+  return [...grupos.entries()].filter(([clave, movs]) => movs.length > 1 && !descartadas.has(clave)).map(([clave, movs]) => {
+    movs.sort((a, b) => b.fecha.localeCompare(a.fecha));
+    return { clave, movs, nombre: masUsado(movs, 'descripcion'), categoria: masUsado(movs, 'categoria'),
+      total: movs.reduce((s, t) => s + t.monto_cent, 0), desde: movs.at(-1).fecha, hasta: movs[0].fecha };
+  }).sort((a, b) => b.movs.length - a.movs.length || b.total - a.total);
+}
+
+/** Cuántos gastos tienen lugar, de los que pueden tenerlo. */
+export function avanceLugares(transacciones) {
+  const r = resumenUbicacion(transacciones, () => true);
+  return { con: r.n, de: r.n + r.sinLugar };
 }

@@ -5,7 +5,7 @@ import { soles, solesConSigno, fechaCorta, tituloDia, esc, normalizar, nombreMes
 import { estado } from '../estado.js';
 import { icono } from '../iconos.js';
 import { filaMovimiento } from './inicio.js';
-import { abrirRegistro } from './registro.js';
+import { abrirMovimiento } from './gasto.js';
 
 const filtro = { tipo: 'Todos', texto: '' };
 
@@ -42,7 +42,7 @@ export function vistaMovimientos(cont) {
       const b = e.target.closest('[data-id]');
       if (!b) return;
       const tx = estado.transacciones.find(x => x.id === b.dataset.id);
-      if (tx) abrirRegistro(tx);
+      if (tx) abrirMovimiento(tx);
     });
   }
   pintarLista(cont);

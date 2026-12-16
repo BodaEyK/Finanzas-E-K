@@ -7,7 +7,8 @@
    ============================================================ */
 
 import { api, postJSON } from './api.js';
-import { esc } from './formato.js';
+import { estado, alCambiar } from './estado.js';
+import { esc, normalizar } from './formato.js';
 import { icono } from './iconos.js';
 import { abrirHoja, aviso } from './ui.js';
 import { traerAvisos } from './revisar.js';
@@ -24,7 +25,7 @@ const CONOCIDAS = [
 ];
 const conocida = app => CONOCIDAS.find(c => c.app === app);
 
-const AVISA = [['Sip', 'Cuando pagas y cuando recibes'], ['Interbank', 'Cuando pagas por Plin'], ['Yape', 'Solo cuando recibes']];
+const AVISA = [['Sip', 'Cuando pagas y cuando recibes'], ['Interbank', 'Cuando pagas y recibes por Plin'], ['Yape', 'Solo cuando recibes']];
 const NO_GUARDA = [['Publicidad', 'Ofertas y sorteos se descartan solos'], ['Código de seguridad de Yape', 'Se borra antes de guardar'], ['WhatsApp y otras apps', 'Sus avisos no se guardan']];
 const filaInfo = (ico, titulo, meta) => `
   <div class="mov" style="cursor:default">${ico}<span class="izq"><span class="desc" style="display:block">${esc(titulo)}</span><span class="meta completa" style="display:block">${esc(meta)}</span></span></div>`;
@@ -53,9 +54,64 @@ export async function subirAvisos() {
   return total;
 }
 
-/** Al abrir la app y cada vez que vuelve al frente. */
-export function iniciarAvisos() {
-  const alDia = async () => { await subirAvisos(); await traerAvisos(); };
+/* ---------- Aviso propio al pagar (desde la app 1.4) ---------- */
+const CLAVE_PEDIDO = 'ek-aviso-pago';   // ya se pidió una vez el permiso de notificaciones
+const MAX_HABITUALES = 400;
+
+/** Con qué categoría se anotó la última vez cada nombre: el aviso la propone sin abrir la app. */
+function habituales() {
+  const m = new Map();
+  for (const t of [...estado.transacciones].sort((a, b) => (b.fecha + b.actualizado_en).localeCompare(a.fecha + a.actualizado_en))) {
+    if (m.size >= MAX_HABITUALES) break;
+    const q = t.tipo === 'Gasto' ? normalizar(t.descripcion).replace(/\s+/g, ' ') : '';
+    if (q && !m.has(q)) m.set(q, t.categoria);
+  }
+  return Object.fromEntries(m);
+}
+
+async function prepararAvisoPropio(p) {
+  try {
+    const est = await p.estado();
+    if (est.avisarPago === undefined) return;   // app instalada anterior a la 1.4
+    await p.guardarHabituales({ categorias: habituales() });
+    if (est.permiso && !est.avisarPago && !localStorage.getItem(CLAVE_PEDIDO)) {
+      localStorage.setItem(CLAVE_PEDIDO, '1');
+      await p.avisarPagos({ activo: true });
+    }
+  } catch (e) { console.warn('Aviso propio:', e); }
+}
+
+let escuchando = false;
+/** Tocó el aviso: el pago se abre al momento, aunque todavía no se haya subido. */
+function escucharAvisoPropio(p, alDia, abrirPago) {
+  if (!p || escuchando) return;
+  escuchando = true;
+  p.addListener('anotar', async ({ id }) => {
+    if (!estado.usuario || !id) return;
+    const esta = () => estado.avisos.some(a => a.id === id);
+    try {
+      const local = esta() ? null : ((await p.pendientes()).avisos || []).find(a => a.id === id);
+      if (local) estado.avisos = [local, ...estado.avisos];
+      else if (!esta()) await alDia();
+    } catch (e) { console.warn('Avisos:', e); }
+    if (estado.usuario) abrirPago(id);
+  });
+  // Lo que ya se decidió aquí no debe seguir en la barra de notificaciones
+  let vistos = -1;
+  alCambiar(() => {
+    if (estado.avisos_vistos.length === vistos) return;
+    vistos = estado.avisos_vistos.length;
+    const ids = new Set(estado.avisos_vistos.map(v => v.id));
+    const listos = estado.avisos.filter(a => ids.has(a.id)).map(a => a.id).slice(0, 50);
+    if (listos.length) Promise.resolve(p.quitarAvisos?.({ ids: listos })).catch(() => {});
+  });
+}
+
+/** Al abrir la app y cada vez que vuelve al frente. abrirPago(id): se tocó el aviso propio de un pago. */
+export function iniciarAvisos(abrirPago) {
+  const p = plugin();
+  const alDia = async () => { await subirAvisos(); await traerAvisos(); if (p) prepararAvisoPropio(p); };
+  escucharAvisoPropio(p, alDia, abrirPago);
   alDia();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') alDia(); });
 }
@@ -101,6 +157,9 @@ export async function abrirPagosAutomaticos() {
       <div class="card av-card">
         ${paso(1, est.permiso, 'Acceso a notificaciones', 'Android te lo pedirá en Ajustes: busca “Finanzas E&amp;K”.', 'avPermiso')}
         ${paso(2, est.bateria, 'Batería sin restricciones', 'Para que Samsung no duerma la app y no se pierda ningún aviso.', 'avBateria')}
+        ${est.avisarPago === undefined ? '' : `<label class="av-app"><span class="num-campana" aria-hidden="true">${icono.campana(17)}</span>
+          <span class="izq"><span class="desc">Avisarte al pagar</span><span class="meta">Un aviso para anotar el gasto al momento, con su lugar.</span></span>
+          <input type="checkbox" class="interruptor" id="avAvisar" ${est.avisarPago ? 'checked' : ''} /></label>`}
       </div>
       <h3 class="av-tit">Qué apps leer</h3>
       <div class="card av-card">
@@ -119,6 +178,14 @@ export async function abrirPagosAutomaticos() {
     alMontar: hoja => {
       hoja.querySelector('#avPermiso')?.addEventListener('click', () => p.abrirPermiso());
       hoja.querySelector('#avBateria')?.addEventListener('click', () => p.abrirBateria());
+      hoja.querySelector('#avAvisar')?.addEventListener('change', async e => {
+        const caja = e.target, quiere = caja.checked;
+        try {
+          const { activo } = await p.avisarPagos({ activo: quiere });
+          caja.checked = activo;
+          if (quiere && !activo) aviso('Falta el permiso: Ajustes » Aplicaciones » Finanzas E&K » Notificaciones', { ms: 8000 });
+        } catch { caja.checked = !quiere; aviso('No se pudo guardar'); }
+      });
       hoja.querySelectorAll('[data-app]').forEach(x => x.addEventListener('change', async () => {
         const apps = [...hoja.querySelectorAll('[data-app]:checked')].map(y => y.dataset.app);
         try { await p.guardarElegidas({ apps }); } catch { aviso('No se pudo guardar'); }

@@ -23,6 +23,7 @@ import java.util.TimeZone;
 public class AvisosListener extends NotificationListenerService {
 
     private static final int MAX_TEXTO = 1000;
+    private static final long RECIEN = 10 * 60_000L;
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
@@ -72,7 +73,11 @@ public class AvisosListener extends NotificationListenerService {
                 .put("titulo", corto(titulo))
                 .put("texto", corto(cuerpo))
                 .put("recibido_en", iso(sbn.getPostTime()));
-            AvisosAlmacen.agregar(this, aviso, huella);
+            boolean nuevo = AvisosAlmacen.agregar(this, aviso, huella);
+            // Recién pagado: aviso propio para anotarlo al momento, con su lugar
+            if (nuevo && System.currentTimeMillis() - sbn.getPostTime() < RECIEN) {
+                AvisoPropio.mostrar(this, aviso.getString("id"), app, titulo, cuerpo);
+            }
         } catch (JSONException | RuntimeException ignorada) {
             // Un aviso raro nunca debe tumbar el servicio
         }

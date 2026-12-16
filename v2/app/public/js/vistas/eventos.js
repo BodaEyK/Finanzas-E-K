@@ -7,7 +7,7 @@ import { estado, agregarAEvento, deshacerEvento, renombrarEvento, borrarEvento }
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { filaMovimiento } from './inicio.js';
-import { abrirRegistro } from './registro.js';
+import { abrirMovimiento } from './gasto.js';
 
 const MAX_LISTA = 40;
 const todos = () => agruparEventos(estado.transacciones, estado.eventos);
@@ -157,7 +157,7 @@ function detalle(nombre) {
     alMontar: hoja => {
       hoja.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => {
         const t = estado.transacciones.find(x => x.id === b.dataset.id);
-        if (t) luego(() => abrirRegistro(t));
+        if (t) luego(() => abrirMovimiento(t));
       }));
       hoja.querySelector('#evAgregar').addEventListener('click', () => luego(() => abrirElegir(e.nombre)));
       hoja.querySelector('#evRenombrar').addEventListener('click', () => luego(() => abrirNombre(e.nombre)));

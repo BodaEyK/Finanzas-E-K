@@ -20,12 +20,12 @@ import { abrirTraspaso } from './cuentas.js';
 import { abrirAjuste } from './negocio-clientes.js';
 import { abrirConstancia, resumenConstancia } from './constancia.js';
 
-const APP = { yape: 'Yape', sip: 'Sip', interbank: 'Interbank', bcp: 'BCP' };
+export const APP = { yape: 'Yape', sip: 'Sip', interbank: 'Interbank', bcp: 'BCP' };
 const corta = c => nombreCorto(c, misCuentas(), false);
 const hora = iso => { const d = new Date(iso); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const monto = p => p.usd ? dolares(p.cent) : soles(p.cent);
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
-const MINUTOS_AQUI = 10;   // pasado este tiempo, quizá ya no estás donde pagaste
+export const MINUTOS_AQUI = 10;   // pasado este tiempo, quizá ya no estás donde pagaste
 const DESHACER = { accion: 'Deshacer', ms: 8000 };
 const avisosDe = x => x.avisos || (x.tipo === 'traspaso' ? [x.de.aviso, x.a.aviso] : [x.aviso]);
 /** Deshacer: vuelve a quedar por revisar, o en espera si ahí estaba. */
@@ -137,10 +137,11 @@ function movimientoDe(x) {
     cuenta_id: cuenta?.id || '', tarjeta_id: tarjeta?.id || '', usado_por: tarjeta ? estado.usuario?.email : '', usd_cent: usd,
   };
 }
-async function guardarDirecto(x, categoria) {
-  const id = nuevoId(), m = movimientoDe(x);
+/** descripcion y ubicacion ({ lat, lng, lugar_id }): las pone el aviso de pago recién hecho. */
+export async function guardarDirecto(x, categoria, { descripcion, ubicacion } = {}) {
+  const id = nuevoId(), m = { ...movimientoDe(x), ...(descripcion ? { descripcion } : {}) };
   await decidir(avisosDe(x), m.tipo === 'Gasto' ? 'gasto' : 'ingreso', id, [{ tabla: 'transacciones', datos: {
-    ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', recurrente_id: '',
+    ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', ...(ubicacion || {}), recurrente_id: '',
   } }]);
   aviso(`${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }]) });
 }

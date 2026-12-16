@@ -45,6 +45,9 @@
             </intent-filter>
         </service>
 
+        <!-- "Ahora no" en el aviso propio de un pago -->
+        <receiver android:name=".AvisoPropio" android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -62,6 +65,8 @@
     <!-- Ubicación al anotar un gasto (mapa de gastos). Solo con la app abierta. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Avisar al detectar un pago, para anotarlo al momento -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Pedir "Batería sin restricciones" para que Samsung no duerma el lector de avisos -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 

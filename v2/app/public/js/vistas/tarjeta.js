@@ -19,6 +19,7 @@ import { htmlPlastico } from './plastico.js';
 import { abrirVincular, htmlGuia } from './vincular.js';
 import { htmlSegmento, conectarSegmento, valorSegmento } from './negocio-comun.js';
 import { abrirRegistro } from './registro.js';
+import { abrirMovimiento } from './gasto.js';
 import { tarjetasActivas, nombrePila, ordenarCuentas } from './pago-campo.js';
 
 export const cuentaDe = t => cuentaTarjeta(t, estado.transacciones, estado.tarjeta_pagos);
@@ -62,7 +63,7 @@ export function vistaTarjeta(cont) {
   const al = (sel, fn) => cont.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => fn(b)));
   al('[data-editar]', b => abrirVincular({ t: de(b) }));
   al('[data-pagar]', b => abrirPagar(de(b)));
-  al('[data-id]', b => { const t = estado.transacciones.find(x => x.id === b.dataset.id); if (t) abrirRegistro(t); });
+  al('[data-id]', b => { const t = estado.transacciones.find(x => x.id === b.dataset.id); if (t) abrirMovimiento(t); });
   al('[data-pago]', b => abrirPago(de(b), estado.tarjeta_pagos.find(p => p.id === b.dataset.pago)));
   al('[data-rec]', b => abrirRecurrente(de(b), recur(b.dataset.rec)));
   al('[data-rec-nuevo]', b => abrirRecurrente(de(b)));

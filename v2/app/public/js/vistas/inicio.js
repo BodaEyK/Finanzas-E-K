@@ -7,6 +7,7 @@ import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { icono, iconoCategoria, iconoMovimiento, chipIcono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
+import { abrirMovimiento } from './gasto.js';
 import { htmlCuentasInicio, conectarCuentasInicio } from './cuentas.js';
 import { htmlRevisarInicio, conectarRevisarInicio } from './por-revisar.js';
 
@@ -105,7 +106,7 @@ export function vistaInicio(cont) {
   conectarCuentasInicio(cont);
   cont.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.id);
-    if (t) abrirRegistro(t);
+    if (t) abrirMovimiento(t);
   }));
   cont.querySelectorAll('.barras [data-cat]').forEach(b => b.addEventListener('click', () => abrirCategoria(b.dataset.cat)));
   cont.querySelector('.barras [data-otras]')?.addEventListener('click', () => abrirOtras(resto));
@@ -210,7 +211,7 @@ function abrirCategoria(categoria) {
       const t = estado.transacciones.find(x => x.id === b.dataset.id);
       if (!t) return;
       cerrarHojaYVolver();
-      setTimeout(() => abrirRegistro(t), 300);
+      setTimeout(() => abrirMovimiento(t), 300);
     })),
   });
 }
