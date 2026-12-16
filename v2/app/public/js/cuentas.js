@@ -59,10 +59,48 @@ export function comprobacion(c, hoy = hoyISO()) {
   return { vigente: dias <= DIAS_VIGENTE, texto: dias <= DIAS_VIGENTE ? `Comprobado ${hace}` : `Compruébalo: ${hace}` };
 }
 
-/** Cómo se llama al elegir con qué se pagó: "Débito o Plin" (sin plin: "Débito"). */
-export function nombreCorto(c, hermanas = [], plin = true) {
-  if (c.clase !== 'banco' || hermanas.filter(x => x.clase === 'banco').length > 1) return c.nombre;
-  return `${c.tarjeta ? 'Débito' : c.nombre}${plin && CON_PLIN.includes(c.banco) ? ' o Plin' : ''}`;
+/** Cómo se llama una cuenta: "Débito" si es la única de banco y tiene tarjeta. */
+export const nombreCorto = (c, hermanas = []) =>
+  c.clase === 'banco' && c.tarjeta && hermanas.filter(x => x.clase === 'banco').length <= 1 ? 'Débito' : c.nombre;
+
+/* ---------- Débito, Plin y las cuentas de una tarjeta ---------- */
+export const tienePlin = c => CON_PLIN.includes(c.banco) || (!!c.tarjeta && CON_PLIN.includes(c.tarjeta_banco));
+/** La cuenta dueña de la tarjeta de débito donde está esta (null si no está en ninguna). */
+export const tarjetaDeCuenta = (c, cuentas) => (!c.tarjeta && c.tarjeta_de && cuentas.find(x => x.id === c.tarjeta_de && x.tarjeta && !x.archivado)) || null;
+
+/** 'debito', 'plin' o ''. Lo anotado antes de separarlos decía "Plin" en sus notas. */
+export const canalDe = t => t.canal || (/^plin\b/i.test(t.notas || '') ? 'plin' : '');
+const NOMBRE_CANAL = { debito: 'Débito', plin: 'Plin' };
+
+/** Con qué se pagó un movimiento: { corto: 'Plin', largo: 'Plin, de tu Interbank' } ('' si no se sabe). */
+export function conQue(t, cuentas, deQuien = 'tu') {
+  if (t.tarjeta_id) return { corto: 'Crédito', largo: 'Tarjeta de crédito' };
+  const c = cuentas.find(x => x.id === t.cuenta_id), canal = NOMBRE_CANAL[canalDe(t)];
+  if (!c) return { corto: canal || '', largo: canal || '' };
+  return canal ? { corto: canal, largo: `${canal}, ${t.tipo === 'Ingreso' ? 'a' : 'de'} ${deQuien} ${c.nombre}` } : { corto: c.nombre, largo: c.nombre };
+}
+
+/* Una forma de pago es una cuenta y su canal: "<id>|plin" */
+export const claveDe = (id, canal = '') => `${id}|${canal}`;
+export const leerClave = clave => { const [cuenta_id, canal = ''] = String(clave || '').split('|'); return { cuenta_id, canal }; };
+
+/**
+ * Cómo se ofrecen las cuentas al pagar: { fijas: [{ clave, texto }], otras: [cuenta] }
+ * otras: las de banco que casi no se usan para pagar (ahorros, CTS), detrás de "Otra cuenta…"
+ */
+export function formasDePago(cuentas, tipo = 'Gasto') {
+  const bancos = cuentas.filter(c => c.clase === 'banco'), principales = bancos.filter(c => !tarjetaDeCuenta(c, cuentas) && (c.tarjeta || tienePlin(c)));
+  const resto = bancos.filter(c => !principales.includes(c));
+  const otras = principales.length && resto.length > 1 ? resto : [];
+  const cual = c => principales.length > 1 ? ` ${c.nombre}` : '';
+  const fijas = [];
+  for (const c of cuentas) {
+    if (otras.includes(c)) continue;
+    const principal = principales.includes(c);
+    fijas.push(principal && c.tarjeta && tipo === 'Gasto' ? { clave: claveDe(c.id, 'debito'), texto: `Débito${cual(c)}` } : { clave: claveDe(c.id), texto: c.nombre });
+    if (principal && tienePlin(c)) fijas.push({ clave: claveDe(c.id, 'plin'), texto: `Plin${cual(c)}` });
+  }
+  return { fijas, otras };
 }
 
 /** La cuenta propia que movió un aviso ('interbank', 'yape', 'sip', 'bcp'). */

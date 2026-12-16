@@ -4,6 +4,7 @@
    monto → categoría. Fecha, evento y notas son opcionales.
    ============================================================ */
 
+import { hora12, horaDe, enLocal } from '../momento.js';
 import { estado, guardarTransaccion, borrarTransaccion, restaurarTransaccion, nombreDe } from '../estado.js';
 import { ofrecerCompraDeGasto } from './negocio-catalogo.js';
 import { categoriasDe } from '../categorias.js';
@@ -41,6 +42,8 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
     categoria: base?.categoria || null,
     fecha: base?.fecha || hoyISO(),
     evento: base?.evento || '',
+    // '' = no se puso: vale la hora en que se anota, si es del mismo día
+    hora: base?.hora || '',
     notas: base?.notas || '',
     todasCats: false,
     mostrarEvento: !!base?.evento,
@@ -126,6 +129,10 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
             ${icono.calendario(18)}<span id="rFechaTxt">${esc(fechaBoton(f.fecha))}</span>
             <input id="rFecha" type="date" value="${f.fecha}" max="2100-12-31" aria-label="Fecha"
               style="position:absolute;inset:0;opacity:0;width:100%;cursor:pointer" />
+          </label>
+          <label class="chip" style="position:relative;cursor:pointer">
+            ${icono.reloj(18)}<span id="rHoraTxt"></span>
+            <input id="rHora" type="time" aria-label="Hora" class="ct-fecha" />
           </label>
           <button type="button" class="chip" id="rBtnEvento" aria-expanded="${f.mostrarEvento}">${icono.etiqueta(18)}Evento</button>
           <button type="button" class="chip" id="rBtnNotas" aria-expanded="${f.mostrarNotas}">${icono.nota(18)}Notas</button>
@@ -314,11 +321,22 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
     campoPago.ponerFecha(f.fecha); $('#ePago').textContent = '';
     campoLugar.deOtroDia(f.fecha !== hoyISO());
     pintarEsPago();
+    pintarHora();
     rapidas?.pintar();
   };
   const rapidas = $('#rRapidas') ? montarRapidas($('#rRapidas'), { leer: () => f.fecha, poner: ponerFecha }) : null;
   inFecha.addEventListener('change', () => { if (inFecha.value) ponerFecha(inFecha.value); });
   campoLugar.deOtroDia(f.fecha !== hoyISO());
+
+  /* --- Hora: la de ahora o la que tenía; de otro día, se puede poner --- */
+  const inHora = $('#rHora');
+  function pintarHora() {
+    const hm = f.hora || (existente ? horaDe({ ...existente, hora: '', fecha: f.fecha }) : f.fecha === hoyISO() ? enLocal(Date.now()).hm : '');
+    $('#rHoraTxt').textContent = hm ? hora12(hm) : 'Poner hora';
+    inHora.value = hm;
+  }
+  inHora.addEventListener('change', () => { f.hora = inHora.value; pintarHora(); });
+  pintarHora();
 
   /* --- Evento y notas (se despliegan) --- */
   const desplegar = (btn, campo, input) => btn.addEventListener('click', () => {
@@ -437,7 +455,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
       const recurrente_id = base?.recurrente_id || (pago.tarjeta_id && recurrenteDe(descripcion, estado.recurrentes, pago.tarjeta_id)?.id) || '';
       const fila = await guardarTransaccion({
         ubicacion, viaje, ...pago, usd_cent, recurrente_id,
-        id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha,
+        id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha, hora: f.hora,
         evento: $('#rEventoCampo').hidden ? '' : campoEvento.valor(),
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,
         ...(f.puedeProducto ? { producto_id: f.tipo === 'Gasto' ? f.producto_id : '', cantidad: f.tipo === 'Gasto' && f.producto_id ? f.cantidad : 0 } : {}),

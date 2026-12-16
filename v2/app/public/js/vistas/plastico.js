@@ -53,9 +53,9 @@ const LOGOS = {
 };
 export const logoLetra = (letra, color) => `<span class="logo-l" style="background:${color}" aria-hidden="true">${esc(letra)}</span>`;
 export const logoApp = app => LOGOS[app] ? logoLetra(...LOGOS[app]) : logoLetra('?', '#5B6472');
-export const colorCuenta = c => c.clase === 'efectivo' ? 'var(--ingreso)' : c.banco === 'interbank' ? '#00A545' : (LOGOS[c.banco]?.[1] || '#5B6472');
+export const colorCuenta = c => c.clase === 'efectivo' ? 'var(--ingreso)' : c.tarjeta_de && !c.tarjeta ? '#1B2C6E' : c.banco === 'interbank' ? '#00A545' : (LOGOS[c.banco]?.[1] || '#5B6472');
 export const logoEfectivo = () => `<span class="logo-l claro" aria-hidden="true">${icono.efectivo(19)}</span>`;
 export function logoCuenta(c) {
   if (c.clase === 'efectivo') return logoEfectivo();
-  return logoLetra(c.clase === 'banco' && c.tarjeta ? 'D' : LOGOS[c.banco]?.[0] || c.nombre.charAt(0).toUpperCase(), colorCuenta(c));
+  return logoLetra(LOGOS[c.banco]?.[0] || c.nombre.charAt(0).toUpperCase(), colorCuenta(c));
 }

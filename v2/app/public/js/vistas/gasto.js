@@ -3,11 +3,13 @@
    Desde aquí se edita o se ven los gastos del mismo sitio y cercanos.
    ============================================================ */
 
-import { estado } from '../estado.js';
+import { estado, nombreDe } from '../estado.js';
 import { puntosDe, tieneUbicacion, SIN_LUGAR } from '../lugares.js';
 import { crearMapa, GOTA } from '../mapa-base.js';
 import { buscarDireccion } from '../ubicacion.js';
-import { soles, dolares, esc, hoyISO } from '../formato.js';
+import { soles, dolares, centimosATexto, esc, hoyISO } from '../formato.js';
+import { textoHora, anotadoEn, hora12 } from '../momento.js';
+import { conQue, canalDe } from '../cuentas.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { icono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
@@ -20,16 +22,24 @@ const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 /** Un gasto se abre con su detalle; un ingreso, directo para editar. */
 export const abrirMovimiento = t => t.tipo === 'Gasto' ? abrirGasto(t) : abrirRegistro(t);
 
-/** "sábado 12 dic, 18:20". La hora solo se sabe si el gasto vino de un aviso de pago. */
-function cuando(t) {
-  const otro = t.fecha.slice(0, 4) !== hoyISO().slice(0, 4);
-  const d = new Date(`${t.fecha}T12:00`);
-  const dia = `${d.toLocaleDateString('es-PE', { weekday: 'long' })} ${d.getDate()} ${d.toLocaleDateString('es-PE', { month: 'short' }).replace('.', '').toLowerCase()}${otro ? ` ${t.fecha.slice(0, 4)}` : ''}`;
-  const visto = estado.avisos_vistos.find(v => v.ref_id === t.id);
-  const aviso = visto && estado.avisos.find(a => a.id === visto.id);
-  if (!aviso) return dia;
-  const h = new Date(aviso.recibido_en);
-  return `${dia}, ${h.getHours()}:${String(h.getMinutes()).padStart(2, '0')}`;
+/** "sábado 12 dic" o, corto, "sáb 12 dic" */
+function diaLargo(iso, weekday = 'long') {
+  const otro = iso.slice(0, 4) !== hoyISO().slice(0, 4), d = new Date(`${iso}T12:00`);
+  return `${d.toLocaleDateString('es-PE', { weekday }).replace('.', '')} ${d.getDate()} ${d.toLocaleDateString('es-PE', { month: 'short' }).replace('.', '').toLowerCase()}${otro ? ` ${iso.slice(0, 4)}` : ''}`;
+}
+
+/** Los datos del gasto, uno por línea: [nombre, valor] */
+function datosDe(t, viaje) {
+  const mio = !t.creado_por || t.creado_por === estado.usuario?.email, anotado = anotadoEn(t);
+  const notas = canalDe(t) === 'plin' ? (t.notas || '').replace(/^plin\s*(·\s*)?/i, '') : t.notas;
+  return [
+    viaje && ['Recorrido', nombreRuta(viaje.puntos, estado.lugares)],
+    viaje && ['En qué', `${MEDIOS[viaje.medio].emoji} ${MEDIOS[viaje.medio].nombre}${viaje.tramos.length > 1 ? ` · ${viaje.tramos.map(centimosATexto).join(' + ')}` : ''}`],
+    [mio ? 'Con qué pagaste' : 'Con qué pagó', conQue(t, estado.cuentas, mio ? 'tu' : 'su').largo],
+    ['Evento', t.evento],
+    ['Notas', notas],
+    (anotado || !mio) && ['Anotado', [anotado && `${diaLargo(anotado.dia, 'short')}, ${hora12(anotado.hm)}`, !mio && `por ${nombreDe(t.creado_por)}`].filter(Boolean).join(' ')],
+  ].filter(x => x && x[1]);
 }
 
 const fila = (attr, ico, titulo, meta) => `
@@ -42,27 +52,29 @@ export function abrirGasto(t) {
   const otros = punto ? punto.movs.filter(m => m.id !== t.id) : [];
   const conLugar = tieneUbicacion(t);
   const viaje = viajeDe(t);
-  const deViaje = viaje && `${MEDIOS[viaje.medio].emoji} ${MEDIOS[viaje.medio].nombre}${viaje.tramos.length > 1 ? ` · ${viaje.tramos.length} tramos: ${viaje.tramos.map(x => soles(x)).join(' + ')}` : ''}`;
+  const datos = datosDe(t, viaje), hora = textoHora(t);
+  const htmlDatos = datos.length ? `<dl class="card ga-datos">${datos.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : '';
 
   abrirHoja({
     titulo: 'Gasto',
     cuerpo: `
       <section class="card ga-cab">
-        <p class="meta">${esc(t.categoria)} · ${esc(cuando(t))}</p>
+        <p class="meta">${esc(t.categoria)} · ${esc(diaLargo(t.fecha))}${hora ? `, ${esc(hora)}` : ''}</p>
         <p class="tit">${esc(t.descripcion)}</p>
         <p class="cifra">${t.usd_cent ? dolares(t.usd_cent) : soles(t.monto_cent)}</p>
         ${t.usd_cent ? `<p class="meta">${soles(t.monto_cent)}</p>` : ''}
       </section>
       ${conLugar ? `
-        <button type="button" class="card ga-mapa" data-cerca aria-label="Ver en el mapa">
+        <button type="button" class="card ga-mapa${viaje ? ' solo' : ''}" data-cerca aria-label="Ver en el mapa">
           <span class="mg-mapa" id="gaMapa"></span>
-          <span class="pie"><strong id="gaNombre">${esc(viaje ? nombreRuta(viaje.puntos, estado.lugares) : lugar?.nombre || 'Lugar sin nombre')}</strong><span id="gaDir">${esc(viaje ? deViaje : lugar?.direccion || '')}</span></span>
+          ${viaje ? '' : `<span class="pie"><strong id="gaNombre">${esc(lugar?.nombre || 'Lugar sin nombre')}</strong><span id="gaDir">${esc(lugar?.direccion || '')}</span></span>`}
         </button>
+        ${htmlDatos}
         <div class="lista">
           ${otros.length ? fila('data-aqui', icono.pin(19), 'Otros gastos aquí', `${otros.length} compra${otros.length === 1 ? '' : 's'} · ${soles(otros.reduce((s, m) => s + m.monto_cent, 0))}`) : ''}
           ${fila('data-cerca', icono.buscar(19), 'Ver los gastos cercanos', 'Abre el mapa en este punto')}
         </div>`
-      : `<div class="lista">${fila('data-poner', icono.pin(19), 'Poner lugar', t.lugar_id === SIN_LUGAR ? 'Dijiste que este gasto no tiene lugar' : 'Todavía no aparece en el mapa')}</div>`}`,
+      : `${htmlDatos}<div class="lista">${fila('data-poner', icono.pin(19), 'Poner lugar', t.lugar_id === SIN_LUGAR ? 'Dijiste que este gasto no tiene lugar' : 'Todavía no aparece en el mapa')}</div>`}`,
     pie: '<button type="button" class="btn btn-primario btn-bloque" data-editar>Editar</button>',
     alMontar: hoja => {
       const al = (sel, fn) => hoja.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => luego(fn)));

@@ -738,7 +738,6 @@ a.enlace:hover { text-decoration: underline; }
 .vprod-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .vprod-nombre { font-size: 14px; font-weight: 650; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .vprod-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.vprod-aviso { font-size: 11px; font-weight: 600; color: var(--gasto); }
 .contador { display: flex; align-items: center; justify-content: space-between; }
 .contador button { width: 40px; height: 36px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 20px; font-weight: 700; line-height: 1; }
 .contador button.mas { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
@@ -1485,3 +1484,25 @@ div.mg-rank-fila { cursor: default; }
 .vj-ref { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .lc-donde { padding: 13px 14px; }
 .lc-fila-tit { display: flex; gap: 10px; align-items: center; }
+
+/* ---------- Recorrido y hora, datos de un gasto, tarjeta con sus cuentas, qué no cuadra ---------- */
+.mov .recorrido { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
+.mov-tx { align-items: flex-start; }
+.mov-tx .linea { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.mov-tx .desc, .mov-tx .meta.completa { min-width: 0; }
+.mov-tx .dia-tx, .mov-tx .pend { flex: none; }
+.ga-mapa.solo { padding: 0; overflow: hidden; }
+.ga-mapa.solo .mg-mapa { height: 150px; border-radius: 0; }
+.ga-datos { margin: 0; padding: 4px 14px; }
+.ga-datos > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 13px; line-height: 1.4; }
+.ga-datos > div + div { border-top: 1px solid var(--border); }
+.ga-datos dt { flex: none; color: var(--muted); }
+.ga-datos dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.chip.elegido { background: var(--primary-soft); border-color: var(--primary-line); color: var(--primary-text); font-weight: 600; }
+.pl-enlace { display: block; color: inherit; text-decoration: none; border-radius: 18px; }
+.vprod-meta .cero { font-weight: 700; }
+.cu-form { display: flex; flex-direction: column; gap: 12px; }
+.cu-form .campo { margin: 0; }
+.cu-fila { cursor: text; }
+.cu-hay { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; }
+.cu-hay .entrada { width: 58px; min-height: 40px; padding: 0 8px; text-align: center; font-weight: 700; color: inherit; }

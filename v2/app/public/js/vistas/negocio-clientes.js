@@ -3,6 +3,7 @@
    - Cliente: su saldo, su historial (ventas y ajustes) y anotar ajustes.
    Los ajustes son los de la hoja: abono, le debo (vuelto o adelanto) y le devolví. */
 
+import { textoHora, conHora } from '../momento.js';
 import { datosNegocio, saldosClientes, cuentaCliente, efectoAjuste, pendientePorVenta } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
@@ -308,7 +309,7 @@ function pintarAjustes(cont, negocio) {
       <button type="button" class="mov" data-ajuste="${esc(a.id)}">
         <span class="avatar" aria-hidden="true">${inicial(nombreDe(a.cliente_id))}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(nombreDe(a.cliente_id))}</span>
-          <span class="meta" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.medio && a.tipo !== 'le_debo' ? ' · ' + esc(MEDIOS[a.medio]) : ''}${a.notas ? ' · ' + esc(a.notas) : ''}</span>
+          <span class="meta completa" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.medio && a.tipo !== 'le_debo' ? ' · ' + esc(MEDIOS[a.medio]) : ''}${a.notas ? ' · ' + esc(a.notas) : ''}${esc(conHora(a))}</span>
           ${pildora(estadoAjuste(lineas.get(a.id)))}</span>
         <span class="der"><span class="monto">${soles(a.monto_cent)}</span></span>
       </button>`;
@@ -357,7 +358,7 @@ export function vistaCliente(cont, negocio, clienteId) {
     return `
       <button type="button" class="hist" ${dato}>
         <span class="f">${esc(fechaCorta(v.fecha))}</span>
-        <span class="q"><strong>${esc(que)}</strong>${como ? `<span>${como}</span>` : ''}</span>
+        <span class="q"><strong>${esc(que)}</strong>${como || textoHora(v) ? `<span>${[como, esc(textoHora(v))].filter(Boolean).join(' · ')}</span>` : ''}</span>
         <span class="m"><strong>${monto}</strong>
           <span class="${h.saldo > 0 ? 'c-ahorro' : h.saldo < 0 ? 'c-ingreso' : ''}">${h.saldo > 0 ? `Debe ${num}` : h.saldo < 0 ? `A favor ${num}` : 'Al día'}</span></span>
       </button>`;

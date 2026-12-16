@@ -14,7 +14,7 @@
 
 import { CATEGORIAS_GASTO, categoriaValida } from '../public/js/categorias.js';
 import { codigoValido } from '../public/js/boletas.js';
-import { TABLAS_NEGOCIO, SELECTS_NEGOCIOS } from './negocios.js';
+import { TABLAS_NEGOCIO, SELECTS_NEGOCIOS, anotadoEn } from './negocios.js';
 import { leerViaje, SIN_RUTA } from '../public/js/rutas.js';
 
 const MAX_CAMBIOS_POR_ENVIO = 200;
@@ -23,6 +23,7 @@ const MAX_CENT = 1_000_000_000;            // S/ 10 millones: tope de cordura
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const FECHA_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const HORA_RE = /^(([01]\d|2[0-3]):[0-5]\d)?$/;
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /* ---------- Lectura ---------- */
@@ -46,7 +47,7 @@ export async function leerCambios(url, env, json) {
 
 /* Qué se lee de cada tabla (sin el filtro de rev, que se agrega arriba) */
 const SELECTS = [
-  `SELECT 'transacciones' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria, 'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento, 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev, 'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad, 'negocio_id', negocio_id, 'medio', medio, 'lat', lat, 'lng', lng, 'lugar_id', lugar_id, 'tarjeta_id', tarjeta_id, 'usd_cent', usd_cent, 'usado_por', usado_por, 'recurrente_id', recurrente_id, 'cuenta_id', cuenta_id, 'viaje', viaje) AS fila FROM transacciones WHERE 1`,
+  `SELECT 'transacciones' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria, 'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento, 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev, 'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad, 'negocio_id', negocio_id, 'medio', medio, 'lat', lat, 'lng', lng, 'lugar_id', lugar_id, 'tarjeta_id', tarjeta_id, 'usd_cent', usd_cent, 'usado_por', usado_por, 'recurrente_id', recurrente_id, 'cuenta_id', cuenta_id, 'viaje', viaje, 'hora', hora, 'canal', canal) AS fila FROM transacciones WHERE 1`,
   `SELECT 'presupuestos' AS tabla, rev, json_object( 'id', id, 'mes', mes, 'categoria', categoria, 'monto_cent', monto_cent, 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM presupuestos WHERE 1`,
   `SELECT 'boletas' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'tienda', tienda, 'ruc', ruc, 'comprobante', comprobante, 'total_cent', total_cent, 'qr_ok', qr_ok, 'items', json(items), 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM boletas WHERE 1`,
   `SELECT 'productos' AS tabla, rev, json_object( 'id', id, 'nombre', nombre, 'categoria', categoria, 'alias', json(alias), 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM productos WHERE 1`,
@@ -93,10 +94,11 @@ function sqlTransaccion(env, f, email, ahora) {
     `INSERT INTO transacciones (id, fecha, descripcion, categoria, tipo, monto_cent, notas, evento,
                                 borrado, creado_por, creado_en, actualizado_en, modificado_por, rev, boleta_id,
                                 producto_id, cantidad, negocio_id, medio, lat, lng, lugar_id,
-                                tarjeta_id, usd_cent, usado_por, recurrente_id, cuenta_id, viaje)
+                                tarjeta_id, usd_cent, usado_por, recurrente_id, cuenta_id, viaje, hora, canal)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, ?13, COALESCE(?14, ''), COALESCE(?15, 0), COALESCE(?16, ''), COALESCE(?17, ''),
              ${coordSql(18, null)}, ${coordSql(19, null)}, COALESCE(?20, ''),
-             COALESCE(?21, ''), COALESCE(?22, 0), COALESCE(?23, ''), COALESCE(?24, ''), COALESCE(?25, ''), COALESCE(?26, ''))
+             COALESCE(?21, ''), COALESCE(?22, 0), COALESCE(?23, ''), COALESCE(?24, ''), COALESCE(?25, ''), COALESCE(?26, ''),
+             COALESCE(?27, ''), COALESCE(?28, ''))
      ON CONFLICT(id) DO UPDATE SET
        fecha = excluded.fecha, descripcion = excluded.descripcion, categoria = excluded.categoria,
        tipo = excluded.tipo, monto_cent = excluded.monto_cent, notas = excluded.notas,
@@ -109,11 +111,13 @@ function sqlTransaccion(env, f, email, ahora) {
        tarjeta_id = COALESCE(?21, transacciones.tarjeta_id), usd_cent = COALESCE(?22, transacciones.usd_cent),
        usado_por = COALESCE(?23, transacciones.usado_por), recurrente_id = COALESCE(?24, transacciones.recurrente_id),
        cuenta_id = COALESCE(?25, transacciones.cuenta_id), viaje = COALESCE(?26, transacciones.viaje),
+       hora = COALESCE(?27, transacciones.hora), canal = COALESCE(?28, transacciones.canal),
        actualizado_en = excluded.actualizado_en, modificado_por = excluded.modificado_por,
        rev = excluded.rev`
   ).bind(f.id, f.fecha, f.descripcion, f.categoria, f.tipo, f.monto_cent, f.notas, f.evento,
-         f.borrado, email, ahora, f.actualizado_en, f.boleta_id, f.producto_id, f.cantidad, f.negocio_id, f.medio,
-         f.lat, f.lng, f.lugar_id, f.tarjeta_id, f.usd_cent, f.usado_por, f.recurrente_id, f.cuenta_id, f.viaje);
+         f.borrado, email, anotadoEn(f.creado_en, ahora), f.actualizado_en, f.boleta_id, f.producto_id, f.cantidad, f.negocio_id, f.medio,
+         f.lat, f.lng, f.lugar_id, f.tarjeta_id, f.usd_cent, f.usado_por, f.recurrente_id, f.cuenta_id, f.viaje,
+         f.hora, f.canal);
 }
 
 /* lat/lng: null = no vino (versión anterior) → se conserva; '' = quitar el lugar; número = poner */
@@ -226,15 +230,21 @@ function limpiarTransaccion(f) {
   // Recorrido de un pasaje (null = no vino: se conserva)
   const viaje = f.viaje ?? null;
   if (viaje !== null && viaje !== '' && viaje !== SIN_RUTA && !leerViaje(viaje)) return { error: 'viaje inválido' };
+  // Hora del pago y si fue con Débito o Plin (null = no vino: se conserva)
+  const hora = f.hora ?? null;
+  if (hora !== null && (typeof hora !== 'string' || !HORA_RE.test(hora))) return { error: 'hora inválida' };
+  const canal = f.canal ?? null;
+  if (canal !== null && !['', 'debito', 'plin'].includes(canal)) return { error: 'canal inválido' };
   const gasto = f.tipo === 'Gasto';
   return { fila: {
     id: f.id, fecha: f.fecha, descripcion, categoria: f.categoria, tipo: f.tipo,
-    monto_cent: f.monto_cent, notas, evento, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
+    monto_cent: f.monto_cent, notas, evento, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en, creado_en: f.creado_en,
     boleta_id, producto_id: f.tipo === 'Gasto' ? producto_id : '', cantidad: f.tipo === 'Gasto' ? cantidad : 0,
     negocio_id, medio, lat, lng, lugar_id,
     tarjeta_id: gasto ? tarjeta_id : '', usd_cent: gasto ? usd_cent : 0,
     usado_por: gasto ? usado_por : '', recurrente_id: gasto ? recurrente_id : '',
     cuenta_id: gasto && tarjeta_id ? '' : cuenta_id, viaje: gasto ? viaje : '',
+    hora, canal: cuenta_id === '' || (gasto && tarjeta_id) ? '' : canal,
   } };
 }
 

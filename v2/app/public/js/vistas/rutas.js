@@ -18,6 +18,7 @@ import { guardarDirecto } from './por-revisar.js';
 import { filaRuta, chipsMedio, montarPuntos, lugaresOrdenados } from './viaje-campo.js';
 import { abrirLugar } from './lugar-editar.js';
 import { ultimaCuenta } from './pago-campo.js';
+import { canalDe } from '../cuentas.js';
 import { cuantos, abrirListaDeGastos } from './lugares-antes.js';
 
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
@@ -39,7 +40,8 @@ function cuentaHabitual(clave) {
   const mias = new Set(misCuentas().map(c => c.id));
   const xs = estado.transacciones.filter(t => t.cuenta_id && mias.has(t.cuenta_id) && t.categoria === 'Transporte')
     .sort((a, b) => (b.fecha + b.actualizado_en).localeCompare(a.fecha + a.actualizado_en));
-  return (xs.find(t => { const v = viajeDe(t); return v && claveRuta(v) === clave; }) || xs[0])?.cuenta_id || ultimaCuenta();
+  const t = xs.find(x => { const v = viajeDe(x); return v && claveRuta(v) === clave; }) || xs[0];
+  return t ? { cuenta_id: t.cuenta_id, canal: canalDe(t) } : ultimaCuenta();
 }
 
 async function anotar(r, fecha) {
@@ -54,7 +56,7 @@ async function anotar(r, fecha) {
   await guardarJuntos([{ tabla: 'transacciones', datos: {
     id, fecha, descripcion: nombre(r).slice(0, 120), categoria: 'Transporte', tipo: 'Gasto', monto_cent: cent, notas: '', evento: '',
     boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', ...destinoDe(r.puntos),
-    tarjeta_id: '', usd_cent: 0, usado_por: '', recurrente_id: '', cuenta_id: cuentaHabitual(claveRuta(r)), viaje,
+    tarjeta_id: '', usd_cent: 0, usado_por: '', recurrente_id: '', ...cuentaHabitual(claveRuta(r)), viaje,
   } }]);
   aviso(fecha === hoyISO() ? texto : `${texto} (${fechaCorta(fecha).toLowerCase()})`, { accion: 'Deshacer', ms: 8000,
     alAccion: () => guardarJuntos([{ tabla: 'transacciones', datos: { id }, borrar: true }]) });

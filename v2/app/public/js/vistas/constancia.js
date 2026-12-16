@@ -4,6 +4,7 @@
    Nada se anota sin un toque, y la imagen ya no existe a esta altura.
    ============================================================ */
 
+import { hora12 } from '../momento.js';
 import { estado, guardarJuntos, guardarTransaccion } from '../estado.js';
 import { nuevoId } from '../db.js';
 import { entender, categoriaHabitual, decidir, deshacer, misCuentas } from '../revisar.js';
@@ -27,10 +28,10 @@ const APP = { yape: 'Yape', sip: 'Sip', plin: 'Plin', ...BANCOS };
 const RECIENTE = 10 * 60_000;   // pasado este tiempo, quizá ya no estás donde pagaste
 const CHIPS = 6;
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
-const corta = c => nombreCorto(c, misCuentas(), false);
+const corta = c => nombreCorto(c, misCuentas());
 const monto = l => l.usd ? dolares(l.cent) : soles(l.cent);
 const minuscula = t => t.charAt(0).toLowerCase() + t.slice(1);
-const cuando = l => `${fechaCorta(l.fecha)}${l.hora ? `, ${l.hora}` : ''}`;
+const cuando = l => `${fechaCorta(l.fecha)}${l.hora ? `, ${hora12(l.hora)}` : ''}`;
 const tarjeta = (logo, titulo, meta, cifra, botones = '') => `
   <section class="card rv"><div class="rv-cab">${logo}<div><p class="t">${esc(titulo)}</p><p class="d">${esc(meta)}</p></div>${cifra ? `<strong>${cifra}</strong>` : ''}</div>${botones}</section>`;
 const dosBotones = (si, no) => `
@@ -117,10 +118,11 @@ function abrirMismo(l, e, nombre, tabla, fila) {
       '[data-no]': () => luego(() => tabla === 'transacciones' ? abrirPago(l, e) : abrirQuien(l, e)),
       '[data-si]': async () => {
         // Queda con su número de operación: si se comparte otra vez, se reconoce
-        const antes = { id: fila.id, notas: fila.notas || '', ...(tabla === 'transacciones' ? { cuenta_id: fila.cuenta_id || '' } : {}) };
+        const antes = { id: fila.id, notas: fila.notas || '', ...(tabla === 'transacciones' ? { cuenta_id: fila.cuenta_id || '', canal: fila.canal || '', hora: fila.hora || '' } : {}) };
         const cuenta = tabla === 'transacciones' && !fila.cuenta_id && !fila.tarjeta_id ? e.cuenta || e.entra : null;
         const volver = await cerrar(l);
-        await decidir(e.juntos, 'repetido', fila.id, [{ tabla, datos: { id: fila.id, notas: conNota(fila.notas, l), ...(cuenta ? { cuenta_id: cuenta.id } : {}) } }]);
+        await decidir(e.juntos, 'repetido', fila.id, [{ tabla, datos: { id: fila.id, notas: conNota(fila.notas, l), ...(cuenta ? { cuenta_id: cuenta.id } : {}),
+          ...(tabla === 'transacciones' && l.hora && !fila.hora && fila.fecha === l.fecha ? { hora: l.hora } : {}) } }]);
         cerrarHojaYVolver();
         aviso(`Es “${nombre}”: no se repite`, conDeshacer(async () => { await deshacer(e.juntos); await guardarJuntos([{ tabla, datos: antes }]); await volver(); }));
       },
@@ -173,6 +175,7 @@ async function traspasar(l, e) {
 function abrirPago(l, e) {
   const tipo = l.sentido === 'entro' ? 'Ingreso' : 'Gasto', cuenta = tipo === 'Ingreso' ? e.entra : e.cuenta;
   const f = { categoria: categoriaHabitual(l.quien, tipo) || (tipo === 'Ingreso' ? 'Otros Ingresos' : null), fecha: l.fecha, todas: false };
+  const conPlin = tipo === 'Gasto' && ['interbank', 'plin'].includes(l.app);
   const duda = k => l.dudosos.includes(k);
   const aqui = tipo === 'Gasto' && l.hora && Math.abs(Date.now() - new Date(`${l.fecha}T${l.hora}:00`).getTime()) < RECIENTE;
   const negocios = tipo === 'Ingreso' && !l.usd ? estado.negocios.filter(n => !n.archivado) : [];
@@ -210,7 +213,7 @@ function abrirPago(l, e) {
         $('#ctCats').innerHTML = xs.map(c => `<button type="button" class="chip" role="radio" aria-checked="${c === f.categoria}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')
           + (todas.length > xs.length ? '<button type="button" class="chip" data-todas>Todas…</button>' : '');
       };
-      const pago = montarCampoPago($('#ctPago'), { inicial: { cuenta_id: cuenta?.id || '' }, nuevo: true, fecha: f.fecha, tipo, monto: () => aCentimos(inMonto.value) || 0, alCambiar: () => { $('#ePago').textContent = ''; } });
+      const pago = montarCampoPago($('#ctPago'), { inicial: { cuenta_id: cuenta?.id || '', canal: conPlin ? 'plin' : '' }, nuevo: true, fecha: f.fecha, tipo, monto: () => aCentimos(inMonto.value) || 0, alCambiar: () => { $('#ePago').textContent = ''; } });
       const lugar = aqui ? montarCampoLugar($('#ctLugar')) : null;
       pintarFecha(); pintarCats();
       // Al corregir un dato ya no es dudoso
@@ -245,7 +248,7 @@ function abrirPago(l, e) {
           const fila = await guardarTransaccion({
             ...con, tipo, descripcion, monto_cent: cent, categoria: f.categoria, fecha: f.fecha,
             ubicacion: lugar ? await lugar.valor(f.categoria) : null,
-            usd_cent: 0, notas: conNota(['interbank', 'plin'].includes(l.app) && tipo === 'Gasto' ? 'Plin' : '', l),
+            usd_cent: 0, notas: conNota(conPlin ? 'Plin' : '', l), hora: f.fecha === l.fecha ? l.hora || '' : '',
           });
           pago.recordar();
           if (e.juntos.length) await decidir(e.juntos, tipo === 'Gasto' ? 'gasto' : 'ingreso', fila.id);

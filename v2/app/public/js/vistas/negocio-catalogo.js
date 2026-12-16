@@ -1,6 +1,7 @@
 /* Catálogo (lo que vende el negocio, con stock) y compras de mercadería.
    El stock = lo comprado − lo vendido; el costo es el promedio de lo comprado. */
 
+import { textoHora, conHora } from '../momento.js';
 import { datosNegocio, stockPorProducto, valorStock, iconoSnack, resumenNegocio, prestamosNegocio, cubiertoPorCompras, gastosSinCompra } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio, guardarJuntos } from '../estado.js';
@@ -108,7 +109,7 @@ function pintarCatalogo(cont, negocio) {
         <p class="meta">Ya se descuenta de la ganancia (al costo).</p>
         ${ajustesMes.map(i => `
           <div class="prestamo-fila">
-            <span>${esc(nombreProd(i.producto_id))} · ${esc(textoAjuste(i))} · ${esc(tituloDia(i.fecha))}</span>
+            <span>${esc(nombreProd(i.producto_id))} · ${esc(textoAjuste(i))} · ${esc(tituloDia(i.fecha) + conHora(i))}</span>
             <button type="button" class="btn btn-texto btn-chico c-gasto" data-borrar-ajuste="${esc(i.id)}">Borrar</button>
           </div>`).join('')}
       </details>` : ''}` : '';
@@ -281,6 +282,7 @@ function pintarCompras(cont, negocio) {
         </button>`).join('')}
     </section>` : '';
 
+  const mayuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
   const pres = new Map(d.prestamos.map(x => [x.id, x]));
   const comoPago = c => c.pago === 'casa' ? 'plata de la casa' : c.pago === 'prestamo' ? `prestado${pres.get(c.prestamo_id) ? ' por ' + pres.get(c.prestamo_id).prestamista : ''}`
     : c.pago === 'yape' ? 'Yape del negocio' : c.pago === 'efectivo' ? 'efectivo del negocio' : '';
@@ -289,8 +291,8 @@ function pintarCompras(cont, negocio) {
     return `
       <button type="button" class="mov" data-compra="${esc(c.id)}">
         <span class="ico" aria-hidden="true">${iconoProductoNeg(p || {})}</span>
-        <span class="izq"><span class="desc" style="display:block">${esc(p?.nombre || 'Producto borrado')}</span>
-          <span class="meta" style="display:block">${c.unidades} unidad${c.unidades > 1 ? 'es' : ''} · ${soles(Math.round(c.costo_cent / c.unidades))} c/u${comoPago(c) ? ' · ' + esc(comoPago(c)) : ''}${c.notas ? ' · ' + esc(c.notas) : ''}</span></span>
+        <span class="izq"><span class="desc" style="display:block">${esc(p?.nombre || 'Producto borrado')}, ${c.unidades} unidad${c.unidades > 1 ? 'es' : ''}</span>
+          <span class="meta completa" style="display:block">${esc([mayuscula(comoPago(c)), `${soles(Math.round(c.costo_cent / c.unidades))} c/u`, c.notas, textoHora(c)].filter(Boolean).join(' · '))}</span></span>
         <span class="der"><span class="monto">${soles(c.costo_cent)}</span></span>
       </button>`;
   };

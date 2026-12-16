@@ -95,14 +95,23 @@ export async function guardarTransaccion(datos) {
     ...ubicacionDeFila(datos, previa),
     ...tarjetaDeFila(datos, previa),
     // De qué cuenta salió o a cuál entró; con tarjeta de crédito, de ninguna
-    cuenta_id: datos.tarjeta_id ? '' : (datos.cuenta_id ?? (datos.tarjeta_id === undefined && previa?.tarjeta_id ? '' : previa?.cuenta_id) ?? ''),
+    ...cuentaDeFila(datos, previa),
     // Recorrido de un pasaje (ver rutas.js)
     viaje: datos.tipo === 'Gasto' ? (datos.viaje ?? previa?.viaje ?? '') : '',
+    // Hora del pago, si se sabe ('' = la hora en que se anotó; ver momento.js)
+    hora: datos.hora ?? previa?.hora ?? '',
+    creado_en: previa ? previa.creado_en : new Date().toISOString(),
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
   await aplicar([{ tabla: 'transacciones', fila }]);
   return fila;
+}
+
+function cuentaDeFila(datos, previa) {
+  const cuenta_id = datos.tarjeta_id ? '' : (datos.cuenta_id ?? (datos.tarjeta_id === undefined && previa?.tarjeta_id ? '' : previa?.cuenta_id) ?? '');
+  // canal: 'debito' o 'plin'. Si no vino y la cuenta es la misma, se conserva
+  return { cuenta_id, canal: cuenta_id ? (datos.canal ?? (cuenta_id === previa?.cuenta_id ? previa.canal : '') ?? '') : '' };
 }
 
 /** Con qué se pagó (solo gastos). Lo que no viene en `datos` se conserva. */
@@ -204,6 +213,7 @@ export async function guardarNegocio(tabla, datos) {
     id: datos.id || nuevoId(),
     borrado: 0,
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
+    creado_en: previa ? previa.creado_en : datos.creado_en || new Date().toISOString(),
     actualizado_en: new Date().toISOString(),
   };
   await aplicar([{ tabla, fila }]);
@@ -224,7 +234,8 @@ export async function guardarJuntos(lista) {
       return { tabla, fila: { ...previa, borrado: 1, actualizado_en: ahora } };
     }
     return { tabla, fila: { ...(previa || {}), ...datos, id: datos.id || nuevoId(), borrado: 0,
-      creado_por: previa ? previa.creado_por : estado.usuario?.email, actualizado_en: ahora } };
+      creado_por: previa ? previa.creado_por : estado.usuario?.email,
+      creado_en: previa ? previa.creado_en : datos.creado_en || ahora, actualizado_en: ahora } };
   });
   await aplicar(filas);
   return filas.map(x => x.fila);
@@ -339,10 +350,10 @@ export async function guardarBoleta({ tienda, ruc, comprobante, fecha, total_cen
   const gastos = repartoPorCategoria(itemsFinales).map(([categoria, monto_cent]) => ({
     id: nuevoId(), fecha, descripcion: boleta.tienda, categoria, tipo: 'Gasto', monto_cent,
     notas: boleta.comprobante ? `Boleta ${boleta.comprobante}` : 'Boleta escaneada',
-    evento: limpio(evento), borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, actualizado_en: ahora,
+    evento: limpio(evento), borrado: 0, boleta_id: boleta.id, creado_por: estado.usuario?.email, creado_en: ahora, actualizado_en: ahora,
     // Dónde se escaneó la boleta (si se pudo saber)
     lat: ubicacion ? ubicacion.lat : '', lng: ubicacion ? ubicacion.lng : '', lugar_id: ubicacion?.lugar_id || '',
-    tarjeta_id: pago?.tarjeta_id || '', usado_por: pago?.usado_por || '', usd_cent: 0, recurrente_id: '', cuenta_id: pago?.cuenta_id || '',
+    tarjeta_id: pago?.tarjeta_id || '', usado_por: pago?.usado_por || '', usd_cent: 0, recurrente_id: '', cuenta_id: pago?.cuenta_id || '', canal: pago?.canal || '',
   }));
   for (const g of gastos) cambios.push({ tabla: 'transacciones', fila: g });
 
@@ -372,7 +383,7 @@ export async function actualizarBoleta(id, { tienda, comprobante, fecha, total_c
 
   // Con qué se pagó: lo elegido ahora o, si no se tocó, lo que ya tenía
   const con = { tarjeta_id: (pago || gastosAntes[0])?.tarjeta_id || '', usado_por: (pago || gastosAntes[0])?.usado_por || '',
-    cuenta_id: (pago || gastosAntes[0])?.cuenta_id || '' };
+    cuenta_id: (pago || gastosAntes[0])?.cuenta_id || '', canal: (pago || gastosAntes[0])?.canal || '' };
   const libres = new Map(gastosAntes.map(g => [g.categoria, g]));
   const gastos = repartoPorCategoria(itemsFinales).map(([categoria, monto_cent]) => {
     const previo = libres.get(categoria);
@@ -382,7 +393,7 @@ export async function actualizarBoleta(id, { tienda, comprobante, fecha, total_c
       : { id: nuevoId(), fecha, descripcion: boleta.tienda, categoria, tipo: 'Gasto', monto_cent,
           notas: boleta.comprobante ? `Boleta ${boleta.comprobante}` : 'Boleta escaneada',
           evento: gastosAntes[0]?.evento || '', borrado: 0, boleta_id: id, ...con, usd_cent: 0, recurrente_id: '',
-          creado_por: estado.usuario?.email, actualizado_en: ahora };
+          creado_por: estado.usuario?.email, creado_en: ahora, actualizado_en: ahora };
   });
   for (const g of gastos) cambios.push({ tabla: 'transacciones', fila: g });
   for (const g of libres.values()) cambios.push({ tabla: 'transacciones', fila: { ...g, borrado: 1, actualizado_en: ahora } });

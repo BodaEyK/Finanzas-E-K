@@ -54,7 +54,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
   // Con qué se pagó: al editar, lo que ya tenían sus gastos
   if (!b.pago) {
     const g = original ? estado.transacciones.find(t => t.boleta_id === original.id) : {};
-    b.pago = { tarjeta_id: g?.tarjeta_id, usado_por: g?.usado_por, cuenta_id: g?.cuenta_id };
+    b.pago = { tarjeta_id: g?.tarjeta_id, usado_por: g?.usado_por, cuenta_id: g?.cuenta_id, canal: g?.canal };
   }
   let campoPago;
   let guardada = false;

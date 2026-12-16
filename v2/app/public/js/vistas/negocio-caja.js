@@ -2,6 +2,7 @@
    de caja, mover plata (aportes, a la casa, traspasos) y préstamos.
    Los cálculos están en negocio.js (cajaNegocio, prestamosNegocio…). */
 
+import { textoHora } from '../momento.js';
 import {
   datosNegocio, movimientosCaja, cajaNegocio, diferenciaConteo, prestamosNegocio, aportesCasa,
 } from '../negocio.js';
@@ -172,7 +173,7 @@ function pintarCaja(cont, negocio) {
       <button type="button" class="mov" data-tipo="${esc(m.tipo)}" data-id="${esc(m.ref.id)}">
         ${chipIcono(ico, m.conteo || m.neutro ? 'neutro' : entra ? 'ingreso' : '')}
         <span class="izq"><span class="desc" style="display:block">${esc(m.texto)}</span>
-          <span class="meta" style="display:block">${esc(medio)}${m.ref.notas ? ' · ' + esc(m.ref.notas) : ''}</span></span>
+          <span class="meta completa" style="display:block">${esc([medio, m.ref.notas, textoHora(m.ref)].filter(Boolean).join(' · '))}</span></span>
         <span class="der">${monto}</span>
       </button>`;
   };

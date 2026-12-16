@@ -1,5 +1,6 @@
 /* Movimientos del mes: filtros, búsqueda y lista por día */
 
+import { masNuevo } from '../momento.js';
 import { delMes, esAhorro } from '../calculos.js';
 import { soles, solesConSigno, fechaCorta, tituloDia, esc, normalizar, nombreMes } from '../formato.js';
 import { estado } from '../estado.js';
@@ -55,7 +56,7 @@ function pintarLista(cont) {
   const txs = delMes(estado.transacciones, estado.mes)
     .filter(t => filtro.tipo === 'Todos' || (filtro.tipo === 'Gastos' ? t.tipo === 'Gasto' : t.tipo === 'Ingreso'))
     .filter(t => !q || normalizar(`${t.descripcion} ${t.categoria} ${t.evento} ${t.notas}`).includes(q))
-    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.actualizado_en.localeCompare(a.actualizado_en));
+    .sort(masNuevo);
 
   // Mismas reglas que Inicio: el traspaso a Ahorro/Inversión no es gasto
   const ing = txs.filter(t => t.tipo === 'Ingreso').reduce((s, t) => s + t.monto_cent, 0);

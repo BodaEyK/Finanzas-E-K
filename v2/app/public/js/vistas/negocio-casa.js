@@ -3,6 +3,7 @@
    No cambia las cuentas del negocio (vendido, fiados, stock); sí baja su
    caja por el medio elegido (efectivo o Yape). */
 
+import { conHora } from '../momento.js';
 import { datosNegocio, resumenNegocio } from '../negocio.js';
 import { soles, esc, hoyISO, nombreMes, tituloDia, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarTransaccion, borrarTransaccion } from '../estado.js';
@@ -97,7 +98,7 @@ export function htmlListaCasa(negocio, mes) {
   return `<div class="lista">${lista.map(t => `
     <button type="button" class="mov" data-casa="${esc(t.id)}">
       <span class="izq"><span class="desc" style="display:block">A la casa${t.notas ? ' · ' + esc(t.notas) : ''}</span>
-        <span class="meta" style="display:block">${esc(tituloDia(t.fecha))}</span></span>
+        <span class="meta" style="display:block">${esc(tituloDia(t.fecha) + conHora(t))}</span></span>
       <span class="der"><span class="monto c-ingreso">${soles(t.monto_cent)}</span></span>
     </button>`).join('')}</div>`;
 }

@@ -4,6 +4,7 @@
    Los cálculos están en tarjeta.js.
    ============================================================ */
 
+import { textoHora } from '../momento.js';
 import { estado, guardarNegocio, guardarJuntos } from '../estado.js';
 import { nuevoId } from '../db.js';
 import { CATEGORIAS_GASTO } from '../categorias.js';
@@ -77,7 +78,7 @@ function htmlTarjeta(t) {
   const hoy = hoyISO(), enCurso = cierreDe(t, cicloDe(t, hoy));
   const compra = x => {
     const quien = x.usado_por && x.usado_por !== t.creado_por ? nombrePila(estado.miembros.find(m => m.email === x.usado_por)) : '';
-    const meta = [fechaCorta(x.fecha), x.usd_cent ? `${dolares(x.usd_cent)} · aprox.` : x.categoria, quien].filter(Boolean).join(' · ');
+    const meta = [fechaCorta(x.fecha), textoHora(x), x.usd_cent ? `${dolares(x.usd_cent)} · aprox.` : x.categoria, quien].filter(Boolean).join(' · ');
     return `
       <button type="button" class="mov" data-id="${esc(x.id)}">
         ${chipIcono(iconoMovimiento(x))}
@@ -136,7 +137,7 @@ export function abrirPagar(t) {
         <div class="campo"><label for="pFecha">Fecha</label>
           <input id="pFecha" class="entrada" type="date" value="${hoyISO()}" max="${hoyISO()}" /></div>
         ${propias.length ? `<div class="campo"><label for="pDe">¿De qué cuenta pagaste?</label>
-          <select id="pDe" class="entrada"><option value="">Otra o no sé</option>${propias.map(x => `<option value="${esc(x.id)}"${x === preferida ? ' selected' : ''}>${esc(nombreCorto(x, propias, false))} · ${soles(saldoCuenta(x, estado))}</option>`).join('')}</select></div>` : ''}
+          <select id="pDe" class="entrada"><option value="">Otra o no sé</option>${propias.map(x => `<option value="${esc(x.id)}"${x === preferida ? ' selected' : ''}>${esc(nombreCorto(x, propias))} · ${soles(saldoCuenta(x, estado))}</option>`).join('')}</select></div>` : ''}
         <div id="pCuenta" aria-live="polite" class="tj"></div>
         <div id="pErr" class="error-campo" aria-live="polite"></div>
       </form>`,

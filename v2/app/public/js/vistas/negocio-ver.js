@@ -2,6 +2,7 @@
    está acabando y las ventas del mes (tocar una venta la corrige).
    Las ventas se pueden buscar por cliente o producto y filtrar por pago. */
 
+import { conHora, masNuevo } from '../momento.js';
 import { datosNegocio, resumenNegocio, resumenDia, pendientePorVenta } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, mesCorto, nombreMes, normalizar } from '../formato.js';
 import { estado } from '../estado.js';
@@ -65,6 +66,16 @@ export function vistaNegocio(cont, negocioId) {
   }
   pintarResumen(cont, negocio);
   pintarVentas(cont, negocio);
+}
+
+/** Muestra las ventas del mes de un producto o cliente. */
+export function buscarVentas(negocioId, texto) {
+  filtro.opcion = ''; filtro.texto = texto;
+  const ruta = rutaNegocio(negocioId), caja = document.querySelector('#nvBuscar');
+  if (location.hash !== ruta || !caja) { location.hash = ruta; setTimeout(() => document.querySelector('#nvTitulo')?.scrollIntoView(), 300); return; }
+  caja.value = texto;
+  caja.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('#nvTitulo').scrollIntoView({ behavior: 'smooth' });
 }
 
 function pintarResumen(cont, negocio) {
@@ -136,7 +147,7 @@ function pintarVentas(cont, negocio) {
   const ventas = delMes
     .filter(v => cumplePago(v, filtro.opcion))
     .filter(v => !q || normalizar(`${nombreDe(v.cliente_id) || 'sin nombre'} ${v.items.map(it => it.nombre).join(' ')} ${v.notas || ''}`).includes(q))
-    .sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en || '').localeCompare(a.actualizado_en || ''));
+    .sort(masNuevo);
 
   cont.querySelector('#nvTitulo').textContent = `Ventas de ${nombreMes(mes).toLowerCase()}`;
   cont.querySelector('.filtros-caja').hidden = !delMes.length;
@@ -174,7 +185,7 @@ function pintarVentas(cont, negocio) {
   }
   const filaVenta = v => {
     const cli = nombreDe(v.cliente_id) || 'Sin nombre';
-    const prods = v.items.map(it => `${it.cantidad > 1 ? it.cantidad + ' ' : ''}${it.nombre}`).join(', ');
+    const prods = v.items.map(it => `${it.cantidad} ${it.nombre}`).join(', ');
     const pagos = [];
     // Si se pagó de varias formas, cada parte lleva su monto
     const mixta = [v.pagado_cent, v.saldo_cent, v.fiado_cent].filter(Boolean).length > 1;
@@ -188,7 +199,7 @@ function pintarVentas(cont, negocio) {
       <button type="button" class="mov" data-venta="${esc(v.id)}">
         <span class="ico" aria-hidden="true">${iconoProductoNeg(prod || { nombre: v.items[0]?.nombre })}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(cli)}</span>
-          <span class="meta${mixta ? ' completa' : ''}" style="display:block">${esc(prods)} · ${pagos.join(' · ')}</span></span>
+          <span class="meta completa" style="display:block">${esc(prods)} · ${pagos.join(' · ')}${esc(conHora(v))}</span></span>
         <span class="der"><span class="monto">${soles(v.total_cent)}</span>
           ${estado.pendientes.has(`neg_ventas:${v.id}`) ? '<span class="pend" style="display:block">Por enviar</span>' : ''}</span>
       </button>`;

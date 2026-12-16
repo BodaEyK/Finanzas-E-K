@@ -5,6 +5,9 @@ import { soles, solesConSigno, fechaCorta, esc, nombreMes, mesActual, mesCorto, 
 import { estado, nombreDe, estaPendiente, avisar } from '../estado.js';
 import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
+import { textoHora, masNuevo } from '../momento.js';
+import { conQue } from '../cuentas.js';
+import { viajeDe, nombreRuta } from '../rutas.js';
 import { icono, iconoCategoria, iconoMovimiento, chipIcono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
 import { abrirMovimiento } from './gasto.js';
@@ -54,7 +57,7 @@ export function vistaInicio(cont) {
       </button>`;
   };
 
-  const ultimos = [...r.txMes].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.actualizado_en.localeCompare(a.actualizado_en)).slice(0, 4);
+  const ultimos = [...r.txMes].sort(masNuevo).slice(0, 4);
   const esteMes = estado.mes === mesActual();
 
   cont.innerHTML = `
@@ -233,18 +236,16 @@ function abrirOtras(resto) {
 }
 
 export function filaMovimiento(t, { fecha = true } = {}) {
-  const quien = estado.miembros.length > 1 && t.creado_por ? ` · ${esc(nombreDe(t.creado_por))}` : '';
-  const evento = (t.evento ? ` · ${esc(t.evento)}` : '') + (t.tarjeta_id ? ' · Crédito' : '');
+  const quien = t.creado_por && t.creado_por !== estado.usuario?.email ? nombreDe(t.creado_por) : '';
+  const viaje = viajeDe(t), ruta = viaje ? nombreRuta(viaje.puntos, estado.lugares) : '';
+  const meta = [t.categoria, t.evento, conQue(t, estado.cuentas).corto, textoHora(t), quien].filter(Boolean).map(esc).join(' · ');
   return `
-    <button type="button" class="mov" data-id="${esc(t.id)}">
+    <button type="button" class="mov mov-tx" data-id="${esc(t.id)}">
       ${chipIcono(iconoMovimiento(t), t.tipo === 'Ingreso' ? 'ingreso' : '')}
       <span class="izq">
-        <span class="desc" style="display:block">${esc(t.descripcion)}</span>
-        <span class="meta" style="display:block">${esc(t.categoria)}${evento}${quien}</span>
-      </span>
-      <span class="der">
-        <span class="monto ${t.tipo === 'Ingreso' ? 'c-ingreso' : ''}" style="display:block">${solesConSigno(t.monto_cent, t.tipo)}</span>
-        ${estaPendiente('transacciones', t.id) ? '<span class="pend" style="display:block">Pendiente</span>' : fecha ? `<span class="meta" style="display:block">${esc(fechaCorta(t.fecha))}</span>` : ''}
+        <span class="linea"><span class="desc">${esc(t.descripcion)}</span><span class="monto${t.tipo === 'Ingreso' ? ' c-ingreso' : ''}">${solesConSigno(t.monto_cent, t.tipo)}</span></span>
+        ${ruta && ruta !== t.descripcion ? `<span class="recorrido">${esc(ruta)}</span>` : ''}
+        <span class="linea"><span class="meta completa">${meta}</span>${estaPendiente('transacciones', t.id) ? '<span class="pend">Pendiente</span>' : fecha ? `<span class="meta dia-tx">${esc(fechaCorta(t.fecha))}</span>` : ''}</span>
       </span>
     </button>`;
 }

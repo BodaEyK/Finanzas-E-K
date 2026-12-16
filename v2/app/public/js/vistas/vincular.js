@@ -3,7 +3,7 @@
    Nunca se pide el número completo, el vencimiento ni la clave.
    ============================================================ */
 
-import { estado, guardarNegocio } from '../estado.js';
+import { estado, guardarNegocio, guardarJuntos } from '../estado.js';
 import { cicloDe, inicioSugerido, sumarDias, comprasDe, cuentaTarjeta } from '../tarjeta.js';
 import { BANCOS } from '../cuentas.js';
 import { misCuentas } from '../revisar.js';
@@ -51,7 +51,7 @@ const nuevaCuenta = datos => {
   const ahora = new Date().toISOString();
   return {
     banco: '', desde: hoyISO(), abierta_en: ahora, comprobado_en: ahora,
-    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, ...datos,
+    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, tarjeta_de: '', ...datos,
   };
 };
 const campoSaldo = (etiqueta, id) => `
@@ -139,6 +139,8 @@ export function abrirVincular({ t = null, c = null } = {}) {
           ${tieneMovs ? '' : `<div class="campo"><label for="tDesde">Empiezo a anotar desde</label>
             <input id="tDesde" class="entrada" type="date" value="${t?.desde || ''}" /></div>`}
         </div>
+        <div id="tDentroCampo" class="campo" hidden><span class="etiqueta" id="tDentroE">¿Qué otras cuentas están en esta tarjeta?</span>
+          <div class="lista" id="tDentro" role="group" aria-labelledby="tDentroE"></div></div>
         ${htmlDisenos(t ? t.diseno || t.color || 'azul' : (c?.tarjeta && c.diseno) || colorAuto())}
         <div class="dos-col">
           <div class="campo"><label for="tNombre">Nombre</label>
@@ -169,6 +171,25 @@ export function abrirVincular({ t = null, c = null } = {}) {
           + fila('', logoIcono(icono.mas(18)), 'Una cuenta nueva', 'Escribes su saldo de hoy');
         $('#tSaldoCampo').hidden = !!f.cuenta;
       };
+      // Las otras cuentas que se ven con la misma tarjeta (ej. el ahorro)
+      const dentro = new Set(c ? misCuentas().filter(x => x.tarjeta_de === c.id).map(x => x.id) : []);
+      const posibles = () => credito() ? [] : misCuentas().filter(x => x.clase === 'banco' && !x.tarjeta && x.id !== f.cuenta);
+      const pintarDentro = () => {
+        const xs = posibles();
+        $('#tDentroCampo').hidden = !xs.length;
+        $('#tDentro').innerHTML = xs.map(x => `
+          <button type="button" class="mov" role="checkbox" data-dentro="${esc(x.id)}" aria-checked="${dentro.has(x.id)}">${logoCuenta(x)}
+            <span class="izq"><span class="desc" style="display:block">${esc(x.nombre)}</span></span>
+            <span class="casilla" aria-hidden="true">${icono.check(14)}</span></button>`).join('');
+      };
+      $('#tDentro').addEventListener('click', e => {
+        const b = e.target.closest('[data-dentro]');
+        if (!b) return;
+        const id = b.dataset.dentro;
+        if (dentro.has(id)) dentro.delete(id); else dentro.add(id);
+        pintarDentro();
+        $(`#tDentro [data-dentro="${CSS.escape(id)}"]`).focus({ preventScroll: true });
+      });
       const auto = () => {
         if (!nombreTocado) $('#tNombre').value = nombreAuto();
         if (!colorTocado) ponerDiseno(hoja, colorAuto());
@@ -181,14 +202,15 @@ export function abrirVincular({ t = null, c = null } = {}) {
         $('#tErr').textContent = '';
       });
       elegir('#tBanco', v => { f.banco = v; auto(); });
-      elegir('#tTipo', v => { f.tipo = v; $('#tDebito').hidden = credito(); $('#tCredito').hidden = !credito(); auto(); pintarGuia(); });
-      elegir('#tCuenta', v => { f.cuenta = v; pintarCuentas(); $(`#tCuenta [data-v="${v}"]`)?.focus({ preventScroll: true }); });
+      elegir('#tTipo', v => { f.tipo = v; $('#tDebito').hidden = credito(); $('#tCredito').hidden = !credito(); auto(); pintarGuia(); pintarDentro(); });
+      elegir('#tCuenta', v => { f.cuenta = v; pintarCuentas(); pintarDentro(); $(`#tCuenta [data-v="${v}"]`)?.focus({ preventScroll: true }); });
       $('#plColor').addEventListener('click', e => {
         const b = e.target.closest('[data-diseno]');
         if (b) { colorTocado = true; ponerDiseno(hoja, b.dataset.diseno); }
       });
       $('#tNombre').addEventListener('input', () => { nombreTocado = true; });
       pintarCuentas();
+      pintarDentro();
 
       let desdeTocado = !!t;
       function pintarGuia() {
@@ -218,13 +240,17 @@ export function abrirVincular({ t = null, c = null } = {}) {
             notas: t ? $('#tNotas').value.trim() : '', color: t?.color || 'verde', archivado: 0,
           });
         } else {
-          const tarjeta = { tarjeta: 1, tarjeta_nombre: nombre, tarjeta_banco: f.banco, termina, diseno };
+          const tarjeta = { tarjeta: 1, tarjeta_nombre: nombre, tarjeta_banco: f.banco, termina, diseno, tarjeta_de: '' };
+          const otras = posibles();
+          let id = f.cuenta;
           if (f.cuenta) await guardarNegocio('cuentas', { id: f.cuenta, ...tarjeta });
           else {
             const saldo_cent = leerSaldo($('#tSaldo'));
             if (saldo_cent === null) return mal('Escribe cuánto tiene la cuenta ahora (0 si está vacía)', '#tSaldo');
-            await guardarNegocio('cuentas', nuevaCuenta({ nombre, clase: 'banco', banco: f.banco, saldo_cent, ...tarjeta }));
+            id = (await guardarNegocio('cuentas', nuevaCuenta({ nombre, clase: 'banco', banco: f.banco, saldo_cent, ...tarjeta }))).id;
           }
+          const cambian = otras.filter(x => dentro.has(x.id) !== (x.tarjeta_de === id));
+          if (cambian.length) await guardarJuntos(cambian.map(x => ({ tabla: 'cuentas', datos: { id: x.id, tarjeta_de: dentro.has(x.id) ? id : '' } })));
         }
         cerrarHojaYVolver();
         aviso(editando ? 'Tarjeta guardada' : `${nombre} vinculada`);

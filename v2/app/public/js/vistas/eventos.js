@@ -1,6 +1,7 @@
 /* Eventos: movimientos agrupados por ocasión (viaje, bono, cumpleaños…).
    Se crean aquí o al anotar un movimiento. No se filtran por mes. */
 
+import { conHora } from '../momento.js';
 import { agruparEventos } from '../calculos.js';
 import { soles, rangoFechas, fechaCorta, esc, normalizar } from '../formato.js';
 import { estado, agregarAEvento, deshacerEvento, renombrarEvento, borrarEvento } from '../estado.js';
@@ -67,7 +68,7 @@ function abrirElegir(nombre = '') {
       <button type="button" class="mov ev-mov" role="checkbox" data-tx="${esc(t.id)}" aria-checked="${elegidos.has(t.id)}">
         <span class="casilla" aria-hidden="true">${icono.check(14)}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(t.descripcion)}</span>
-          <span class="meta" style="display:block">${esc(fechaCorta(t.fecha))} · ${esc(t.categoria)}</span></span>
+          <span class="meta" style="display:block">${esc(fechaCorta(t.fecha) + conHora(t))} · ${esc(t.categoria)}</span></span>
         <span class="der"><span class="monto${t.tipo === 'Ingreso' ? ' c-ingreso' : ''}">${t.tipo === 'Ingreso' ? '+ ' : ''}${soles(t.monto_cent)}</span></span>
       </button>`).join('') || '<p class="ayuda" style="padding:14px">Nada coincide.</p>';
   };

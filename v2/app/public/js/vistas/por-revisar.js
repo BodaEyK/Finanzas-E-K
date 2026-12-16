@@ -3,6 +3,7 @@
    Nada se anota solo: cada aviso espera un toque.
    ============================================================ */
 
+import { horaDeIso, enLocal } from '../momento.js';
 import { estado, guardarJuntos } from '../estado.js';
 import { nuevoId } from '../db.js';
 import { porRevisar, enEspera, categoriaHabitual, yaAnotados, decidir, deshacer, separar, misCuentas } from '../revisar.js';
@@ -21,8 +22,7 @@ import { abrirAjuste } from './negocio-clientes.js';
 import { abrirConstancia, resumenConstancia } from './constancia.js';
 
 export const APP = { yape: 'Yape', sip: 'Sip', interbank: 'Interbank', bcp: 'BCP' };
-const corta = c => nombreCorto(c, misCuentas(), false);
-const hora = iso => { const d = new Date(iso); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const corta = c => nombreCorto(c, misCuentas());
 const monto = p => p.usd ? dolares(p.cent) : soles(p.cent);
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 export const MINUTOS_AQUI = 10;   // pasado este tiempo, quizá ya no estás donde pagaste
@@ -101,7 +101,7 @@ function tituloDe({ pago, app }) {
 
 function htmlPago(x) {
   const { pago, app, cuenta, tarjeta } = x, entra = pago.sentido === 'entro';
-  const cuando = `${fechaCorta(x.fecha)}, ${hora(x.aviso.recibido_en)}`;
+  const cuando = `${fechaCorta(x.fecha)}, ${horaDeIso(x.aviso.recibido_en)}`;
   const de = tarjeta ? `Crédito ${tarjeta.nombre}` : pago.canal ? `${pago.canal}${cuenta ? ` desde ${corta(cuenta)}` : ''}`
     : !entra && !pago.quien ? 'No dice a quién' : !entra ? (cuenta ? corta(cuenta) : APP[app] || '') : '';
   const meta = de ? `${de} · ${/^(Hoy|Ayer)/.test(cuando) ? cuando.charAt(0).toLowerCase() + cuando.slice(1) : cuando}` : cuando;
@@ -115,7 +115,7 @@ function htmlPago(x) {
 }
 
 function htmlEspera(x) {
-  const cuando = `${fechaCorta(x.fecha)}, ${hora(x.aviso.recibido_en)}`;
+  const cuando = `${fechaCorta(x.fecha)}, ${horaDeIso(x.aviso.recibido_en)}`;
   return cabecera(`<span class="rv-campana" aria-hidden="true">${icono.reloj(19)}</span>`, `${APP[x.app] || 'Tu app'}: ${x.pago.quien ? `te pagó ${x.pago.quien}` : 'te pagaron'}`,
     `Esperando desde ${/^(Hoy|Ayer)/.test(cuando) ? cuando.charAt(0).toLowerCase() + cuando.slice(1) : cuando}`, monto(x.pago)) + botones('Ya llegó', 'llego', 'No llegó', 'nollego');
 }
@@ -126,6 +126,7 @@ function htmlTraspaso({ de, a, nombre }) {
 }
 
 /* ---------- Qué se hace con cada uno ---------- */
+const canalDePago = x => x.cuenta && x.pago.canal === 'Plin' ? 'plin' : '';
 /** El movimiento ya lleno con lo que dice el aviso. */
 function movimientoDe(x) {
   const { pago, app, cuenta, tarjeta } = x, gasto = pago.sentido === 'salio';
@@ -133,7 +134,7 @@ function movimientoDe(x) {
   return {
     tipo: gasto ? 'Gasto' : 'Ingreso', fecha: x.fecha,
     descripcion: pago.quien || (gasto ? '' : `Me pagaron por ${APP[app] || 'transferencia'}`),
-    monto_cent: pago.usd ? 0 : pago.cent, notas: pago.canal || '',
+    monto_cent: pago.usd ? 0 : pago.cent, notas: pago.canal || '', hora: enLocal(x.aviso.recibido_en).hm, canal: canalDePago(x),
     cuenta_id: cuenta?.id || '', tarjeta_id: tarjeta?.id || '', usado_por: tarjeta ? estado.usuario?.email : '', usd_cent: usd,
   };
 }
@@ -166,13 +167,15 @@ async function guardarTraspaso(x, datos) {
 /** Une el aviso a un movimiento que ya estaba; si no decía de qué cuenta salió, ahora sí. */
 async function unir(x, t) {
   const completar = !t.cuenta_id && !t.tarjeta_id && (x.cuenta || x.tarjeta);
-  const datos = x.tarjeta ? { tarjeta_id: x.tarjeta.id, usado_por: estado.usuario?.email } : { cuenta_id: x.cuenta?.id };
-  await decidir([x.aviso], 'repetido', t.id, completar ? [{ tabla: 'transacciones', datos: { id: t.id, ...datos } }] : []);
-  aviso(`Es “${t.descripcion}”: no se repite`, { ...DESHACER, alAccion: () => decidirAtras(x, t, completar) });
+  const datos = x.tarjeta ? { tarjeta_id: x.tarjeta.id, usado_por: estado.usuario?.email } : { cuenta_id: x.cuenta?.id, canal: canalDePago(x) };
+  // El aviso también dice la hora exacta del pago
+  const hora = !t.hora && t.fecha === x.fecha ? { hora: enLocal(x.aviso.recibido_en).hm } : null;
+  await decidir([x.aviso], 'repetido', t.id, completar || hora ? [{ tabla: 'transacciones', datos: { id: t.id, ...(completar ? datos : {}), ...hora } }] : []);
+  aviso(`Es “${t.descripcion}”: no se repite`, { ...DESHACER, alAccion: () => decidirAtras(x, t, completar, hora) });
 }
-const decidirAtras = async (x, t, completado) => {
+const decidirAtras = async (x, t, completado, hora) => {
   await deshacer([x.aviso]);
-  if (completado) await guardarJuntos([{ tabla: 'transacciones', datos: { id: t.id, cuenta_id: '', tarjeta_id: '', usado_por: '' } }]);
+  if (completado || hora) await guardarJuntos([{ tabla: 'transacciones', datos: { id: t.id, ...(completado ? { cuenta_id: '', canal: '', tarjeta_id: '', usado_por: '' } : {}), ...(hora ? { hora: '' } : {}) } }]);
 };
 
 const ACCIONES = {

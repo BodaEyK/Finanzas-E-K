@@ -218,7 +218,10 @@ const DEF = {
       nombre: texto(40, true), clase: opcion(['banco', 'billetera', 'efectivo']), banco: opcion([...BANCOS, 'yape', 'sip']),
       saldo_cent: entero(-MAX_CENT, MAX_CENT), desde: fecha, abierta_en: instante, comprobado_en: instante,
       tarjeta: bool, tarjeta_nombre: texto(40), tarjeta_banco: opcion(BANCOS), termina: cuatro, diseno: opcion(DISENOS), archivado: bool,
+      tarjeta_de: opcional(idRef(false)),   // otra cuenta suya: la dueña de la tarjeta de débito
     },
+    conservar: { tarjeta_de: "''" },
+    revisar: f => f.tarjeta_de && (f.tarjeta || f.tarjeta_de === f.id) ? 'una cuenta con tarjeta no va dentro de otra' : null,
   },
   cuenta_movs: {
     soloDueno: true,
@@ -265,10 +268,19 @@ function limpiador(tabla) {
     if (!fechaIsoOk(f.actualizado_en))                   return { error: 'actualizado_en inválido' };
     fila.borrado = borrado;
     fila.actualizado_en = f.actualizado_en;
+    fila.creado_en = f.creado_en;
     const problema = revisar ? revisar(fila) : null;
     if (problema)                                        return { error: problema };
     return { fila };
   };
+}
+
+/* Cuándo se anotó, según el teléfono: sin señal, llega al servidor más tarde.
+   Solo vale al crear la fila, nunca en el futuro ni de hace más de 60 días. */
+const MAX_SIN_SENAL = 60 * 86_400_000;
+export function anotadoEn(v, ahora) {
+  const t = typeof v === 'string' && v.length <= 40 ? Date.parse(v) : NaN, tope = Date.parse(ahora);
+  return t <= tope && t >= tope - MAX_SIN_SENAL ? new Date(t).toISOString() : ahora;
 }
 
 const REV = '(SELECT valor FROM secuencia WHERE id = 1)';
@@ -292,7 +304,7 @@ function escritor(tabla) {
      ${soloDueno ? `WHERE ${tabla}.creado_por = excluded.modificado_por` : ''}`;
   return (env, f, email, ahora) => env.DB.prepare(sql).bind(
     f.id, ...cols.map(c => json.includes(c) ? JSON.stringify(f[c]) : f[c]),
-    f.borrado, email, ahora, f.actualizado_en);
+    f.borrado, email, anotadoEn(f.creado_en, ahora), f.actualizado_en);
 }
 
 export const TABLAS_NEGOCIO = Object.fromEntries(Object.keys(DEF).map(t => [t, { limpiar: limpiador(t), sql: escritor(t) }]));

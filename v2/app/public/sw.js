@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '0a9b57a87d';
+const VERSION = '4fd3df0428';
 const FECHA = '2026-12-16';
-const NOVEDADES = 'Corrige la ubicación de un lugar en el mapa y elige cualquiera de tus rutas al editar un gasto';
+const NOVEDADES = 'Cada movimiento muestra su hora, su recorrido y con qué se pagó, y ahora Plin y Débito van por separado';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
@@ -26,6 +26,8 @@ const ARCHIVOS = [
   '/js/api.js',
   '/js/calculos.js',
   '/js/negocio.js',
+  '/js/momento.js',
+  '/js/vistas/negocio-cuadre.js',
   '/js/categorias.js',
   '/js/db.js',
   '/js/estado.js',

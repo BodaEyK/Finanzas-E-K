@@ -10,6 +10,7 @@ import { soles, esc, hoyISO, tituloDia, aCentimos, centimosATexto, normalizar } 
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
+import { abrirCuadre } from './negocio-cuadre.js';
 import { clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente } from './negocio-comun.js';
 
 const BILLETES = [100, 200, 500, 1000, 2000, 5000, 10000];
@@ -47,6 +48,8 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     }
   }
 
+  if (opciones.borrador) Object.assign(f, opciones.borrador);
+
   // Datos del negocio (se recalculan al agregar clientes o productos)
   let d, stock, saldos;
   const recargar = () => {
@@ -58,7 +61,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
   };
   recargar();
   // Venta nueva para un cliente con saldo a favor: se ofrece usarlo
-  if (!previa && f.cliente && -(saldos.get(f.cliente)?.saldo || 0) > 0) f.pago = 'saldo';
+  if (!previa && !opciones.borrador && f.cliente && -(saldos.get(f.cliente)?.saldo || 0) > 0) f.pago = 'saldo';
 
   const precioDe = pid => {
     const it = previa?.items.find(x => x.producto_id === pid);
@@ -109,20 +112,18 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     const tarjetas = lista.map(p => {
       const c = f.cant.get(p.id) || 0;
       const queda = stock.get(p.id)?.stock ?? 0;
-      const falta = negocio.usa_stock && c > queda;
       return `
         <div class="vprod${c ? ' elegido' : ''}">
           <button type="button" class="vprod-info" data-sumar="${esc(p.id)}" aria-label="Agregar ${esc(p.nombre)}">
             <span class="ico" aria-hidden="true">${iconoProductoNeg(p)}</span>
             <span class="vprod-txt"><span class="vprod-nombre">${esc(p.nombre)}</span>
-              <span class="vprod-meta">${soles(precioDe(p.id))}${negocio.usa_stock ? ` · <span class="${queda <= (p.stock_minimo ?? 3) ? 'c-gasto' : ''}">quedan ${queda}</span>` : ''}</span></span>
+              <span class="vprod-meta">${soles(precioDe(p.id))}${negocio.usa_stock ? ` · <span class="${queda <= (p.stock_minimo ?? 3) ? 'c-gasto' : ''}${queda <= 0 ? ' cero' : ''}">quedan ${queda}</span>` : ''}</span></span>
           </button>
           <div class="contador">
             <button type="button" data-restar="${esc(p.id)}" aria-label="Quitar un ${esc(p.nombre)}" ${c ? '' : 'disabled'}>−</button>
             <span aria-live="polite">${c}</span>
             <button type="button" class="mas" data-sumar="${esc(p.id)}" aria-label="Agregar un ${esc(p.nombre)}">+</button>
           </div>
-          ${falta ? '<span class="vprod-aviso">Vendes más de lo que hay</span>' : ''}
         </div>`;
     }).join('');
     return `
@@ -132,12 +133,24 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         <button type="button" class="vprod vprod-nuevo" id="vProdNuevo" aria-expanded="${f.nuevoProducto}">${icono.mas(20)}<span>Producto nuevo</span></button>
       </div>
       ${!todos.length ? '<p class="ayuda">Todavía no hay productos. Agrega el primero con su precio de venta.</p>' : ''}
+      ${htmlSinStock()}
       ${f.nuevoProducto ? `
         <div class="fila-agregar">
           <input id="vProdNombre" class="entrada" maxlength="60" autocomplete="off" placeholder="Nombre" aria-label="Nombre del producto" />
           <input id="vProdPrecio" class="entrada precio" inputmode="decimal" autocomplete="off" placeholder="S/ 0.00" aria-label="Precio de venta" />
           <button type="button" class="btn btn-secundario" id="vProdAgregar">Agregar</button>
         </div>` : ''}`;
+  }
+
+  /** Productos de esta venta que la app cree que no alcanzan. Es un aviso: nunca impide vender. */
+  const sinStock = () => negocio.usa_stock ? d.productos.filter(p => (f.cant.get(p.id) || 0) > (stock.get(p.id)?.stock ?? 0)) : [];
+  function htmlSinStock() {
+    const xs = sinStock();
+    if (!xs.length) return '';
+    const queda = stock.get(xs[0].id)?.stock ?? 0, solo = f.cant.size === 1;
+    const que = xs.length > 1 ? `no alcanzan ${xs.map(p => p.nombre).join(' y ')}`
+      : `${queda > 0 ? `solo queda${queda > 1 ? 'n' : ''} ${queda}` : 'ya no quedan'}${solo ? '' : `${queda > 0 ? ' de' : ''} ${xs[0].nombre}`}`;
+    return `<div class="aviso warn" role="status"><strong>Según la app ${esc(que)}, pero puedes venderlo.</strong> Si lo tienes en la mano, alguna venta se anotó de más o una compra de menos.</div>`;
   }
 
   /** El vuelto (y si se le debe), según con cuánto pagó en efectivo. */
@@ -232,6 +245,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     const tot = total();
     const btn = $('#vGuardar');
     btn.disabled = tot === 0;
+    $('#vCuadre').hidden = !sinStock().length;
     btn.textContent = tot === 0 ? 'Agrega al menos un producto' : `${previa ? 'Guardar cambios' : 'Registrar venta'} · ${soles(tot)}`;
   }
 
@@ -249,6 +263,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
       <p id="vErr" class="msg-error" role="alert"></p>`,
     pie: `
       <button type="button" class="btn btn-primario btn-bloque" id="vGuardar" disabled>Agrega al menos un producto</button>
+      <button type="button" class="btn btn-borde btn-bloque" id="vCuadre" hidden>Buscar qué no cuadra</button>
       ${previa ? '<button type="button" class="btn btn-texto btn-bloque c-gasto" id="vAnular">Anular esta venta</button>' : ''}`,
     alMontar: h => {
       hoja = h;
@@ -293,6 +308,13 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         if (b.dataset.resto) { f.resto = b.dataset.resto; pintar('pago'); return; }
         if (b.id === 'vGuardar') return guardar();
         if (b.id === 'vAnular') return anular();
+        if (b.id === 'vCuadre') {
+          // Al corregir el stock se vuelve a esta misma venta
+          const borrador = { fecha: f.fecha, cliente: f.cliente, cant: new Map(f.cant), pago: f.pago, con: f.con, otro: f.otro, debo: f.debo, resto: f.resto };
+          const id = sinStock()[0].id;
+          cerrarHojaYVolver();
+          setTimeout(() => abrirCuadre(negocio, id, { alTerminar: () => abrirVenta(negocioId, previa, { borrador }) }), 300);
+        }
       });
 
       hoja.addEventListener('input', e => {

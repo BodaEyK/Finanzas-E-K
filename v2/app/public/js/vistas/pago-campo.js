@@ -5,8 +5,9 @@
 
 import { estado } from '../estado.js';
 import { cicloDe, limitePago } from '../tarjeta.js';
-import { saldoCuenta, nombreCorto } from '../cuentas.js';
+import { saldoCuenta, conQue, canalDe, claveDe, leerClave, formasDePago, tarjetaDeCuenta } from '../cuentas.js';
 import { esc, fechaCorta, mesSolo, soles } from '../formato.js';
+import { logoCuenta } from './plastico.js';
 
 export const tarjetasActivas = () => estado.tarjetas.filter(t => !t.archivado);
 export const nombrePila = m => String(m?.nombre || '').trim().split(/\s+/)[0];
@@ -18,11 +19,14 @@ export const ordenarCuentas = lista => [...lista].sort((a, b) => ORDEN[a.clase] 
 /* La última forma de pago usada en este teléfono */
 const clave = tipo => tipo === 'Ingreso' ? 'cuenta-ingreso' : 'cuenta-gasto';
 const ultima = tipo => { try { return localStorage.getItem(clave(tipo)) || ''; } catch { return ''; } };
-/** La cuenta propia con que se pagó el último gasto en este teléfono ('' si fue otra cosa). */
-export const ultimaCuenta = () => estado.cuentas.some(c => c.id === ultima('Gasto') && !c.archivado && c.creado_por === estado.usuario?.email) ? ultima('Gasto') : '';
+/** Con qué cuenta propia se pagó el último gasto en este teléfono: { cuenta_id, canal } ('' si fue otra cosa). */
+export function ultimaCuenta() {
+  const u = leerClave(ultima('Gasto'));
+  return estado.cuentas.some(c => c.id === u.cuenta_id && !c.archivado && c.creado_por === estado.usuario?.email) ? u : { cuenta_id: '', canal: '' };
+}
 
 /**
- * inicial: { id, tarjeta_id, usado_por, cuenta_id } · nuevo: propone la última usada
+ * inicial: { id, tarjeta_id, usado_por, cuenta_id, canal, notas } · nuevo: propone la última usada
  * fecha, tipo, monto(): los del movimiento · alCambiar(tarjeta|null)
  * alDolares: si viene, ofrece "¿Fue en dólares?"
  * Devuelve { hay, tarjeta(), valor(), error(), ponerFecha(f), ponerTipo(t), refrescar(), recordar() }
@@ -33,33 +37,38 @@ export function montarCampoPago(caja, { inicial = {}, nuevo = false, fecha, tipo
   const cuentas = ordenarCuentas(estado.cuentas.filter(c => (!c.archivado && c.creado_por === estado.usuario?.email) || c.id === inicial.cuenta_id))
     .sort((a, b) => (b.clase === 'efectivo') - (a.clase === 'efectivo'));
   const proponer = nuevo && !inicial.tarjeta_id && !inicial.cuenta_id && cuentas.length > 0;
-  let dia = fecha, quien = inicial.usado_por || estado.usuario?.email || '';
+  let dia = fecha, quien = inicial.usado_por || estado.usuario?.email || '', verOtras = false;
 
   const tarjetaDe = id => tarjetas.find(t => t.id === id) || null;
-  const cuentaDe = id => cuentas.find(c => c.id === id) || null;
+  const cuentaDe = clave => cuentas.find(c => c.id === leerClave(clave).cuenta_id) || null;
   const propuesta = t => {
     const id = ultima(t);
     const tj = t === 'Gasto' && tarjetaDe(id);
-    return cuentaDe(id) || (tj && dia >= tj.desde) ? id : null;   // null = todavía no se eligió
+    if (tj) return dia >= tj.desde ? id : null;   // null = todavía no se eligió
+    const c = cuentaDe(id);
+    if (!c) return null;
+    const { fijas, otras } = formasDePago(cuentas, t), clave = claveDe(c.id, leerClave(id).canal);
+    return otras.includes(c) || fijas.some(x => x.clave === clave) ? clave : null;
   };
+  const deInicial = inicial.tarjeta_id || (inicial.cuenta_id ? claveDe(inicial.cuenta_id, canalDe(inicial)) : '');
   // Una elección por tipo: cambiar a Ingreso y volver no la pierde. '' = "Efectivo o cuenta"
   const elegidas = {
-    Gasto: proponer ? propuesta('Gasto') : inicial.tarjeta_id || inicial.cuenta_id || '',
-    Ingreso: proponer ? propuesta('Ingreso') || '' : inicial.cuenta_id || '',
+    Gasto: proponer ? propuesta('Gasto') : deInicial,
+    Ingreso: proponer ? propuesta('Ingreso') || '' : inicial.tarjeta_id ? '' : deInicial,
   };
   const tarjeta = () => tipo === 'Gasto' ? tarjetaDe(elegidas.Gasto) : null;
-  const cuenta = () => cuentaDe(elegidas[tipo]);
+  const cuenta = () => elegidas[tipo] ? cuentaDe(elegidas[tipo]) : null;
   const antesDeTiempo = () => !!tarjeta() && dia < tarjeta().desde;
 
   const api = {
     hay: tarjetas.length > 0 || cuentas.length > 0,
     tarjeta,
-    valor: () => tarjeta() ? { tarjeta_id: tarjeta().id, usado_por: quien, cuenta_id: '' }
-      : { tarjeta_id: '', usado_por: '', cuenta_id: cuenta()?.id || '' },
+    valor: () => tarjeta() ? { tarjeta_id: tarjeta().id, usado_por: quien, cuenta_id: '', canal: '' }
+      : { tarjeta_id: '', usado_por: '', cuenta_id: cuenta()?.id || '', canal: cuenta() ? leerClave(elegidas[tipo]).canal : '' },
     error: () => !api.hay ? '' : elegidas[tipo] === null ? 'Elige con qué pagaste.'
       : antesDeTiempo() ? `Con esta tarjeta empiezas el ${fechaCorta(tarjeta().desde)}: elige otra forma de pago o cambia la fecha.` : '',
     ponerFecha: f => { dia = f; pintar(); },
-    ponerTipo: t => { if (t !== tipo) { tipo = t; pintar(); } },
+    ponerTipo: t => { if (t !== tipo) { tipo = t; verOtras = false; pintar(); } },
     refrescar: () => { const n = caja.querySelector('[data-nota]'); if (n) n.innerHTML = nota(); },
     recordar: () => { try { if (elegidas[tipo]) localStorage.setItem(clave(tipo), elegidas[tipo]); } catch { /* sin almacenamiento */ } },
   };
@@ -74,7 +83,7 @@ export function montarCampoPago(caja, { inicial = {}, nuevo = false, fecha, tipo
       return `<div class="aviso bien">Entra en el pago de <strong>${esc(mesSolo(ciclo))}</strong> (antes del ${Number(limitePago(t, ciclo).slice(8))}).</div>`;
     }
     if (!c) return '';
-    const corto = esc(nombreCorto(c, cuentas, false));
+    const corto = esc(c.nombre);
     if (dia < c.desde) return `<div class="aviso info">Es de antes de agregar <strong>${corto}</strong>: no cambia su saldo.</div>`;
     const cent = monto() || 0;
     if (!cent) return '';
@@ -87,17 +96,24 @@ export function montarCampoPago(caja, { inicial = {}, nuevo = false, fecha, tipo
     const gasto = tipo === 'Gasto';
     if (!gasto && !cuentas.length) { caja.innerHTML = ''; return; }
     const chip = (attr, texto, si) => `<button type="button" class="chip" role="radio" ${attr} aria-checked="${si}">${esc(texto)}</button>`;
-    const actual = elegidas[tipo], t = tarjeta();
+    const actual = elegidas[tipo], t = tarjeta(), c = cuenta();
+    const { fijas, otras } = formasDePago(cuentas, tipo), deOtras = !!c && otras.includes(c);
+    // Anotado antes de separar Débito y Plin: se ve el nombre de la cuenta
+    if (c && !deOtras && !fijas.some(x => x.clave === actual)) fijas.push({ clave: actual, texto: conQue({ cuenta_id: c.id, canal: leerClave(actual).canal }, cuentas).corto });
     // Los movimientos anteriores siguen como estaban: "Efectivo o cuenta"
     const sinCuenta = gasto ? (!cuentas.length || (!nuevo && !inicial.cuenta_id && !inicial.tarjeta_id)) : true;
     caja.innerHTML = `
       <div class="campo"><span class="etiqueta" id="pgCon">${gasto ? '¿Con qué pagaste?' : '¿A dónde entró?'}</span>
         <div class="chips" role="radiogroup" aria-labelledby="pgCon">
           ${gasto && sinCuenta ? chip('data-con=""', 'Efectivo o cuenta', actual === '') : ''}
-          ${cuentas.map(c => chip(`data-con="${esc(c.id)}"`, nombreCorto(c, cuentas), c.id === actual)).join('')}
+          ${fijas.map(x => chip(`data-con="${esc(x.clave)}"`, x.texto, x.clave === actual)).join('')}
           ${gasto ? tarjetas.map(x => chip(`data-con="${esc(x.id)}"`, tarjetas.length > 1 ? x.nombre : 'Crédito', x.id === actual)).join('') : ''}
+          ${otras.length ? `<button type="button" class="chip${deOtras ? ' elegido' : ''}" data-otras aria-expanded="${verOtras}">${deOtras ? esc(c.nombre) : 'Otra cuenta…'}</button>` : ''}
           ${gasto ? '' : chip('data-con=""', 'Sin indicar', actual === '')}
         </div></div>
+      ${otras.length && verOtras ? `<div class="lista" role="radiogroup" aria-label="Otra cuenta">${otras.map(x => `
+        <button type="button" class="mov" role="radio" data-con="${esc(claveDe(x.id))}" aria-checked="${x === c}">${logoCuenta(x)}
+          <span class="izq"><span class="desc" style="display:block">${esc(x.nombre)}</span><span class="meta" style="display:block">${tarjetaDeCuenta(x, cuentas) ? 'De tu tarjeta de débito' : 'Solo cuenta'}</span></span></button>`).join('')}</div>` : ''}
       ${t && estado.miembros.length > 1 ? `
       <div class="campo"><span class="etiqueta" id="pgQuien">¿Quién la usó?</span>
         <div class="chips" role="radiogroup" aria-labelledby="pgQuien">
@@ -110,11 +126,16 @@ export function montarCampoPago(caja, { inicial = {}, nuevo = false, fecha, tipo
   caja.addEventListener('click', e => {
     const con = e.target.closest('[data-con]'), q = e.target.closest('[data-quien]');
     if (e.target.closest('[data-dolares]')) { alDolares(); return; }
-    if (con) {
+    if (e.target.closest('[data-otras]')) {
+      verOtras = !verOtras;
+      pintar();
+      caja.querySelector('[data-otras]')?.focus({ preventScroll: true });
+    } else if (con) {
       elegidas[tipo] = con.dataset.con;
+      verOtras = false;
       pintar();
       alCambiar(tarjeta());
-      caja.querySelector(`[data-con="${con.dataset.con}"]`)?.focus({ preventScroll: true });
+      (caja.querySelector(`[data-con="${CSS.escape(con.dataset.con)}"]`) || caja.querySelector('[data-otras]'))?.focus({ preventScroll: true });
     } else if (q) {
       quien = q.dataset.quien;
       pintar();

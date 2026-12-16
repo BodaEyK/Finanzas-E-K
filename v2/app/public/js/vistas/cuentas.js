@@ -5,7 +5,8 @@
    ============================================================ */
 
 import { estado, guardarNegocio, guardarJuntos, nombreDe } from '../estado.js';
-import { movimientosCuenta, saldoCuenta, mesDeCuenta, comprobacion, nombreCorto } from '../cuentas.js';
+import { movimientosCuenta, saldoCuenta, mesDeCuenta, comprobacion, nombreCorto, tienePlin, tarjetaDeCuenta, canalDe } from '../cuentas.js';
+import { conHora, horaDeIso } from '../momento.js';
 import { misCuentas } from '../revisar.js';
 import { puedeCompartir } from '../compartir.js';
 import { soles, aCentimos, centimosATexto, hoyISO, mesActual, mesSolo, fechaCorta, esc } from '../formato.js';
@@ -26,7 +27,7 @@ let mostrados = PRIMEROS, abierta = '';
 const activas = () => ordenarCuentas(estado.cuentas.filter(c => !c.archivado));
 const esMia = c => c.creado_por === estado.usuario?.email;
 /** "Débito", "Yape"… como la llama su dueño. */
-const corta = c => nombreCorto(c, activas().filter(x => x.creado_por === c.creado_por), false);
+const corta = c => nombreCorto(c, activas().filter(x => x.creado_por === c.creado_por));
 const conSigno = cent => `${cent < 0 ? '− ' : ''}${soles(Math.abs(cent))}`;
 const masMenos = cent => `${cent < 0 ? '−' : '+'} ${soles(Math.abs(cent))}`;
 const numero = cent => `${cent < 0 ? '− ' : ''}${soles(Math.abs(cent)).replace(/^S\/\s*/, '')}`;
@@ -89,14 +90,21 @@ export function vistaCuentas(cont) {
   const de = x => filtro === 'todas' && !esMia(x) ? `${pila(x.creado_por)} · ` : '';
 
   const fila = x => {
-    const sub = x.clase === 'efectivo' ? 'Lo que tienes en la mano' : x.tarjeta ? 'Tarjeta, Plin y transferencias' : 'Solo cuenta';
     const comp = comprobacion(x);
+    const que = x.clase === 'efectivo' ? 'Lo que tienes en la mano' : x.tarjeta ? `Para pagar: tarjeta${tienePlin(x) ? ' y Plin' : ''}` : tarjetaDeCuenta(x, cuentas) ? 'Tu ahorro, aparte' : '';
+    const sub = que || (comp.vigente ? comp.texto : 'Solo cuenta');
     return `
-      <a class="mov" href="${rutaCuenta(x)}">${x.tarjeta ? miniPlastico(x) : logoCuenta(x)}
+      <a class="mov" href="${rutaCuenta(x)}">${logoCuenta(x)}
         <span class="izq"><span class="desc" style="display:block">${esc(x.nombre)}</span><span class="meta completa" style="display:block">${esc(de(x) + sub)}</span>
-          <span class="pildora ${comp.vigente ? 'bien' : 'pendiente'}">${esc(comp.texto)}</span></span>
+          ${comp.vigente ? '' : `<span class="pildora pendiente">${esc(comp.texto)}</span>`}</span>
         <span class="der"><span class="monto">${conSigno(saldoCuenta(x, estado))}</span></span></a>`;
   };
+  // Cada tarjeta de débito, con las cuentas que tiene dentro
+  const conTarjeta = cuentas.filter(x => x.tarjeta), sueltas = cuentas.filter(x => !x.tarjeta && !tarjetaDeCuenta(x, cuentas));
+  const bloqueTarjeta = c => `
+    <a class="pl-enlace" href="${rutaCuenta(c)}">${plasticoDebito(c, `Disponible en ${c.nombre}`)}</a>
+    <div class="sm-tit">CUENTAS DE ESTA TARJETA</div>
+    <div class="lista">${[c, ...cuentas.filter(x => tarjetaDeCuenta(x, cuentas) === c)].map(fila).join('')}</div>`;
   const filaTarjeta = t => {
     const k = cuentaDe(t);
     return `
@@ -108,7 +116,8 @@ export function vistaCuentas(cont) {
     ${otros.length ? `<div class="chips" role="radiogroup" aria-label="De quién">${chip('mias', 'Mías')}${otros.map(m => chip(m.email, nombrePila(m))).join('')}${chip('todas', otros.length > 1 ? 'Todas' : 'Los dos')}</div>` : ''}
     ${cuentas.length ? `
       <section class="card cta-total"><p class="et">Total hoy</p><p class="total">${conSigno(total)}</p><p class="ayuda">Sin contar lo que debes en la tarjeta de crédito</p></section>
-      <div class="lista">${cuentas.map(fila).join('')}</div>` : `
+      ${conTarjeta.map(bloqueTarjeta).join('')}
+      ${sueltas.length ? `${conTarjeta.length ? '<div class="sm-tit">OTRAS CUENTAS</div>' : ''}<div class="lista">${sueltas.map(fila).join('')}</div>` : ''}` : `
       <div class="card vacio">${icono.billetera(44)}
         <h3>${ajenas ? `${esc(pila(filtro))} todavía no agregó cuentas` : 'Cuánto tienes en cada app, sin entrar a ellas'}</h3>
         <p>${ajenas ? 'Cada persona agrega las suyas desde su celular.' : 'Los bancos no dejan leer tu saldo. Lo escribes una vez y desde ahí se suma y resta con cada pago.'}</p></div>`}
@@ -119,17 +128,20 @@ export function vistaCuentas(cont) {
   cont.querySelector('#ctaMas')?.addEventListener('click', abrirAgregar);
 }
 
+const plasticoDebito = (c, etiqueta) => htmlPlastico({ nombre: c.tarjeta_nombre, banco: c.tarjeta_banco, termina: c.termina, diseno: c.diseno },
+  { debito: true, etiqueta, monto: conSigno(saldoCuenta(c, estado)), pie: `Este mes salió ${soles(mesDeCuenta(c, estado, mesActual()).salio)}` });
+
 /* ---------- Una cuenta ---------- */
 /** Cómo se ve un movimiento de la cuenta: { ico, titulo, meta } */
 function describir(c, m) {
   const ico = (svg, tono = '') => `<span class="tj-ico ${tono}" aria-hidden="true">${svg}</span>`;
   const otra = id => { const x = estado.cuentas.find(y => y.id === id); return x ? corta(x) : 'otra cuenta'; };
   if (m.clase === 'tx') {
-    const plin = /^plin\b/i.test(m.fila.notas || '');
+    const canal = canalDe(m.fila), plin = canal === 'plin';
     return {
       ico: c.tarjeta ? (plin ? logoApp('plin') : logoLetra('D', '#00A545')) : m.cent > 0 ? ico(icono.venida(19), 'bien') : ico(icono.ida(19)),
       titulo: m.fila.descripcion,
-      meta: `${plin ? 'Plin · ' : ''}${m.fila.tipo === 'Ingreso' ? 'Ingreso' : m.fila.categoria}`,
+      meta: `${plin ? 'Plin · ' : canal ? 'Débito · ' : ''}${m.fila.tipo === 'Ingreso' ? 'Ingreso' : m.fila.categoria}`,
     };
   }
   if (m.clase === 'traspaso') return { ico: ico(icono.cambio(19), 'azul'), titulo: m.cent > 0 ? `Desde ${otra(m.fila.de_id)}` : `A ${otra(m.fila.a_id)}`, meta: 'Entre tus cuentas' };
@@ -141,8 +153,7 @@ function describir(c, m) {
 /** "Comprobado hoy, 9:10 a. m." */
 function textoComprobado(c, comp) {
   if (comp.texto !== 'Comprobado hoy') return comp.texto;
-  const d = new Date(c.comprobado_en);
-  return `Comprobado hoy, ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'a. m.' : 'p. m.'}`;
+  return `Comprobado hoy, ${horaDeIso(c.comprobado_en)}`;
 }
 
 function vistaCuenta(cont, c) {
@@ -157,13 +168,13 @@ function vistaCuenta(cont, c) {
     const d = describir(c, m);
     return `
       <button type="button" class="mov" data-mov="${esc(m.fila.id)}" data-clase="${m.clase}">${d.ico}
-        <span class="izq"><span class="desc" style="display:block">${esc(d.titulo)}</span><span class="meta completa" style="display:block">${esc(d.meta)} · quedó ${numero(m.quedo)}</span></span>
+        <span class="izq"><span class="desc" style="display:block">${esc(d.titulo)}</span><span class="meta completa" style="display:block">${esc(d.meta + conHora(m.fila))} · quedó ${numero(m.quedo)}</span></span>
         <span class="der"><span class="monto${m.cent > 0 ? ' c-ingreso' : ''}">${masMenos(m.cent)}</span></span></button>`;
   };
   cont.innerHTML = `
     <a href="#/cuentas" class="volver">${icono.izq(18)}Cuentas y tarjetas</a>
     ${c.tarjeta ? `
-      ${htmlPlastico({ nombre: c.tarjeta_nombre, banco: c.tarjeta_banco, termina: c.termina, diseno: c.diseno }, { debito: true, etiqueta: 'Disponible', monto: conSigno(saldo), pie: `Este mes salió ${soles(r.salio)}` })}
+      ${plasticoDebito(c, 'Disponible')}
       <div class="cuenta-bloque">
         <div><span>Tenías el ${esc(diaMes(r.desde))}</span><span>${conSigno(r.tenia)}</span></div>
         <div><span>Entró</span><span class="c-ingreso">+ ${soles(r.entro)}</span></div>
@@ -202,7 +213,7 @@ function abrirMovimiento(c, m) {
     titulo: d.titulo,
     cuerpo: `
       <div class="cuenta-bloque">
-        <div><span>Fecha</span><span>${esc(fechaCorta(m.fecha))}</span></div>
+        <div><span>Fecha</span><span>${esc(fechaCorta(m.fecha) + conHora(m.fila))}</span></div>
         <div><span>${esc(d.meta)}</span><span>${masMenos(m.cent)}</span></div>
         <div class="fin"><span>Quedó en ${esc(corta(c))}</span><span>${conSigno(m.quedo)}</span></div>
       </div>
