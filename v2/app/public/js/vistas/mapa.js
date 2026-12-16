@@ -17,6 +17,8 @@ import { soles, esc, mesActual } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { abrirMovimiento } from './gasto.js';
 import { abrirLugaresDeAntes } from './lugares-antes.js';
+import { resumenViajes } from '../rutas.js';
+import { filaRuta, dibujarRecorrido, encuadrarPuntos } from './viaje-campo.js';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -27,7 +29,7 @@ const solesRedondo = c => `S/ ${Math.round(c / 100).toLocaleString('es-PE')}`;
 const VISIBLES = 5;
 
 // Lo que se recuerda mientras la app está abierta
-const ver = { categoria: '', sel: null, todos: false, mes: null, rango: 'todo', orden: 'monto', todosMovs: false };
+const ver = { categoria: '', sel: null, todos: false, mes: null, rango: 'todo', orden: 'monto', todosMovs: false, modo: 'lugares', ruta: null };
 const MOVS_VISIBLES = 8;
 let pedido = null;   // punto que se quiere ver al abrir el mapa: { lat, lng }
 const vale = () => enRango(estado.mes, ver.rango);
@@ -37,7 +39,7 @@ let ui = null;   // { root, mapa, L, capa, encuadrado }
 
 /** Abre el mapa en un punto. clave: además, ese lugar queda elegido. */
 export function verEnMapa({ lat, lng }, clave = null) {
-  Object.assign(ver, { rango: 'todo', categoria: '', mes: estado.mes, sel: clave, todosMovs: false });
+  Object.assign(ver, { rango: 'todo', categoria: '', mes: estado.mes, sel: clave, todosMovs: false, modo: 'lugares' });
   pedido = { lat, lng };
   if (ui) ui.encuadrado = false;
   if (location.hash === '#/mapa') avisar(); else location.hash = '#/mapa';
@@ -58,6 +60,7 @@ export async function vistaMapa(cont) {
         <div class="mg-tit">
           <h2>Dónde gastas</h2>
         </div>
+        <div class="segmento" id="mgModo" role="radiogroup" aria-label="Qué ver en el mapa"></div>
         <div class="segmento" id="mgRango" role="radiogroup" aria-label="Cuánto tiempo"></div>
         <div class="mg-chips" id="mgChips" role="radiogroup" aria-label="Categoría"></div>
         <div class="mg-mapa" id="mgMapa" role="application" aria-label="Mapa de tus gastos"></div>
@@ -83,13 +86,17 @@ export async function vistaMapa(cont) {
 }
 
 /* ---------- Pintar (cada vez que cambian los datos o el filtro) ---------- */
-let puntos = [];
+let puntos = [], rutas = [];
 function pintar(cont) {
+  cont.querySelector('#mgModo').innerHTML = [['lugares', 'Lugares'], ['rutas', 'Rutas']]
+    .map(([v, t]) => `<button type="button" role="radio" data-modo="${v}" aria-checked="${ver.modo === v}">${t}</button>`).join('');
   puntos = puntosDe(estado.transacciones, estado.lugares, vale(), ver.categoria);
   if (ver.sel && !puntos.some(p => p.clave === ver.sel)) ver.sel = null;
 
   cont.querySelector('#mgRango').innerHTML = [['mes', estado.mes === mesActual() ? 'Este mes' : Mayus(mesNombre(estado.mes))], ['3m', '3 meses'], ['todo', 'Todo']]
     .map(([v, t]) => `<button type="button" role="radio" data-rango="${v}" aria-checked="${ver.rango === v}">${t}</button>`).join('');
+
+  if (ver.modo === 'rutas') { pintarRutas(cont); return; }
 
   const cats = categoriasConLugar(estado.transacciones, vale());
   cont.querySelector('#mgChips').hidden = cats.length < 2;
@@ -102,6 +109,28 @@ function pintar(cont) {
   // Llegó el primer gasto con lugar mientras se pedía la ubicación: se va hacia él
   if (puntos.length && !cont.querySelector('#mgPedir')?.hidden) ui.encuadrado = false;
   encuadrar();
+}
+
+/* Las rutas del tiempo elegido: una línea recta de lugar a lugar, más gruesa con más viajes */
+function pintarRutas(cont) {
+  rutas = resumenViajes(estado.transacciones, vale()).rutas;
+  if (!rutas.some(r => r.clave === ver.ruta)) ver.ruta = rutas[0]?.clave || null;
+  cont.querySelector('#mgChips').hidden = true;
+  cont.querySelector('#mgCard').innerHTML = '';
+  cont.querySelector('#mgLado').innerHTML = rutas.length
+    ? `<div class="rt-lista">${rutas.map(r => filaRuta(r, { attr: `data-clave="${esc(r.clave)}" aria-pressed="${r.clave === ver.ruta}"`, sel: r.clave === ver.ruta, der: soles(r.total),
+      meta: r.puntos.length > 2 ? `${r.veces} ${r.veces === 1 ? 'vez' : 'veces'} · ${r.puntos.length - 1} tramos ${cuando()}` : `${r.viajes} viaje${r.viajes === 1 ? '' : 's'} ${cuando()}` })).join('')}
+      <p class="mg-nota">Más gruesa la línea, más viajes. Es una línea de referencia: no sigue la calle exacta.</p></div>`
+    : `<section class="card mg-resumen"><p class="mg-vacio">No hay viajes con ruta ${cuando()}. <a class="mg-link" href="#/rutas">Ir a Rutas</a></p></section>`;
+  pintarPines();
+  encuadrar();
+}
+function pintarLineas() {
+  const { L, capa } = ui, max = Math.max(...rutas.map(r => r.veces));
+  const peso = r => 3 + Math.round(6 * r.veces / max);
+  for (const r of rutas) if (r.clave !== ver.ruta) dibujarRecorrido(L, capa, r.puntos, { peso: peso(r), color: '#C9A596', rotulos: false });
+  const sel = rutas.find(r => r.clave === ver.ruta);
+  if (sel) dibujarRecorrido(L, capa, sel.puntos, { peso: peso(sel) });
 }
 
 function htmlResumen() {
@@ -122,7 +151,7 @@ function htmlLugar(p) {
   const n = p.movs.length;
   const nombre = p.lugar ? p.lugar.nombre : 'Lugar sin nombre';
   const sub = p.lugar
-    ? `${p.lugar.direccion ? esc(p.lugar.direccion) + ' · ' : ''}${veces(p)} ${cuando()}`
+    ? `${p.lugar.referencia || p.lugar.direccion ? esc(p.lugar.referencia || p.lugar.direccion) + ' · ' : ''}${veces(p)} ${cuando()}`
     : `${veces(p)} ${cuando()} · <button type="button" class="mg-link" data-nombrar>Ponerle nombre</button>`;
   return `<section class="card mg-lugar">
     <div class="mg-lugar-cab">
@@ -178,6 +207,7 @@ function pintarPines() {
   if (!ui?.mapa) return;
   const { L, mapa, capa } = ui;
   capa.clearLayers();
+  if (ver.modo === 'rutas') { if (rutas.length) pintarLineas(); return; }
   if (!puntos.length) return;
   const max = Math.max(...puntos.map(p => p.total));
   const tam = p => Math.round(24 + 16 * Math.sqrt(p.total / max));   // 24 a 40 px
@@ -229,6 +259,8 @@ async function encuadrar() {
   if (!ui?.mapa || ui.encuadrado) return;
   ui.encuadrado = true;
   const { L, mapa } = ui;
+  const ruta = ver.modo === 'rutas' && rutas.find(r => r.clave === ver.ruta);
+  if (ruta) { encuadrarPuntos(L, mapa, ruta.puntos); mostrarPedirUbicacion(false); return; }
   if (pedido) { mapa.setView([pedido.lat, pedido.lng], 16, { animate: false }); pedido = null; mostrarPedirUbicacion(false); return; }
   if (puntos.length === 1) mapa.setView([puntos[0].lat, puntos[0].lng], 16);
   else if (puntos.length) mapa.fitBounds(L.latLngBounds(puntos.map(p => [p.lat, p.lng])), { padding: [36, 36], maxZoom: 16 });
@@ -289,6 +321,8 @@ function conectar(cont) {
       return;
     }
     if (b.dataset.tx) { const t = estado.transacciones.find(x => x.id === b.dataset.tx); if (t) abrirMovimiento(t); return; }
+    if (b.dataset.modo) { ver.modo = b.dataset.modo; ver.sel = null; ui.encuadrado = false; pintar(cont); return; }
+    if (b.dataset.clave) { ver.ruta = b.dataset.clave; ui.encuadrado = false; pintar(cont); cont.querySelector('#mgMapa').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (b.dataset.rango) { ver.rango = b.dataset.rango; ver.sel = null; ver.todos = false; ui.encuadrado = false; avisar(); return; }
     if (b.hasAttribute('data-orden')) { ver.orden = ver.orden === 'monto' ? 'veces' : 'monto'; pintar(cont); return; }
     if (b.hasAttribute('data-movs')) { ver.todosMovs = !ver.todosMovs; pintar(cont); return; }
@@ -314,6 +348,10 @@ async function abrirNombrar(p) {
         <div id="eLg" class="error-campo" aria-live="polite"></div>
       </div>
       <div class="campo">
+        <label for="lgRef">Referencia <span class="ayuda">(opcional)</span></label>
+        <input id="lgRef" class="entrada" maxlength="120" placeholder="Ej: al costado de la botica" value="${esc(existente?.referencia || '')}" />
+      </div>
+      <div class="campo">
         <span class="etiqueta">Ícono</span>
         <div class="lg-iconos" role="radiogroup" aria-label="Ícono">${ICONOS_LUGAR.map(i => `<button type="button" role="radio" data-ico="${i}" aria-checked="${i === icono}">${i}</button>`).join('')}</div>
       </div>
@@ -328,12 +366,12 @@ async function abrirNombrar(p) {
         hoja.querySelectorAll('[data-ico]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
       });
       hoja.querySelector('#lgGuardar').addEventListener('click', async () => {
-        const nombre = hoja.querySelector('#lgNombre').value.trim();
+        const nombre = hoja.querySelector('#lgNombre').value.trim(), referencia = hoja.querySelector('#lgRef').value.trim();
         if (!nombre) { hoja.querySelector('#eLg').textContent = 'Escribe un nombre'; return; }
         try {
-          if (existente) await editarLugar(existente, { nombre, icono });
+          if (existente) await editarLugar(existente, { nombre, icono, referencia });
           else {
-            const lugar = await crearLugar({ nombre, icono, lat: p.lat, lng: p.lng, direccion: sugerido.direccion || '' });
+            const lugar = await crearLugar({ nombre, icono, lat: p.lat, lng: p.lng, direccion: sugerido.direccion || '', referencia });
             const sueltos = p.movs.filter(t => t.lugar_id !== lugar.id);
             if (sueltos.length) await guardarJuntos(sueltos.map(t => ({ tabla: 'transacciones', datos: { id: t.id, lugar_id: lugar.id } })));
             ver.sel = lugar.id;

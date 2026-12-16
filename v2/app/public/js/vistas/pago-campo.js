@@ -18,6 +18,8 @@ export const ordenarCuentas = lista => [...lista].sort((a, b) => ORDEN[a.clase] 
 /* La última forma de pago usada en este teléfono */
 const clave = tipo => tipo === 'Ingreso' ? 'cuenta-ingreso' : 'cuenta-gasto';
 const ultima = tipo => { try { return localStorage.getItem(clave(tipo)) || ''; } catch { return ''; } };
+/** La cuenta propia con que se pagó el último gasto en este teléfono ('' si fue otra cosa). */
+export const ultimaCuenta = () => estado.cuentas.some(c => c.id === ultima('Gasto') && !c.archivado && c.creado_por === estado.usuario?.email) ? ultima('Gasto') : '';
 
 /**
  * inicial: { id, tarjeta_id, usado_por, cuenta_id } · nuevo: propone la última usada

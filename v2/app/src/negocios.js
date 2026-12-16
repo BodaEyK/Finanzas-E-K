@@ -8,6 +8,7 @@
    ============================================================ */
 
 import { CATEGORIAS_GASTO } from '../public/js/categorias.js';
+import { MEDIOS as MEDIOS_VIAJE, MAX_PUNTOS } from '../public/js/rutas.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const FECHA_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -61,6 +62,10 @@ const instante = v => (typeof v === 'string' && v.length <= 40 && !Number.isNaN(
 const DISENOS = ['', 'azul', 'blanco', 'verde', 'terracota', 'noche', 'grafito'];
 const BANCOS = ['', 'interbank', 'bcp', 'bbva', 'scotiabank', 'otro'];
 const coord = max => v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max ? Math.round(v * 1e6) / 1e6 : FALLA;
+
+/* Lugares de una ruta, en orden: de 2 a MAX_PUNTOS y sin repetir dos seguidos */
+const puntosDeRuta = v => Array.isArray(v) && v.length >= 2 && v.length <= MAX_PUNTOS
+  && v.every((p, i) => typeof p === 'string' && ID_RE.test(p) && p !== v[i - 1]) ? [...v] : FALLA;
 
 function items(v) {
   if (!Array.isArray(v) || v.length < 1 || v.length > MAX_ITEMS) return FALLA;
@@ -166,7 +171,14 @@ const DEF = {
   lugares: {
     campos: {
       nombre: texto(60, true), icono: emoji, lat: coord(90), lng: coord(180), direccion: texto(120),
+      referencia: opcional(texto(120)),
     },
+    conservar: { referencia: "''" },
+  },
+  // No es de negocios: viajes de siempre, de lugar a lugar (ver migraciones/0013_rutas.sql)
+  rutas: {
+    json: ['puntos'],
+    campos: { puntos: puntosDeRuta, medio: v => Object.hasOwn(MEDIOS_VIAJE, v) ? v : FALLA, precio_cent: cent(0) },
   },
   // No es de negocios: eventos creados a mano (pueden estar vacíos)
   eventos: { campos: { nombre: texto(60, true) } },

@@ -21,6 +21,7 @@ import { vistaCuentas } from './vistas/cuentas.js';
 import { vistaRevisar } from './vistas/por-revisar.js';
 import { traerAvisos } from './revisar.js';
 import { vistaMapa } from './vistas/mapa.js';
+import { vistaRutas } from './vistas/rutas.js';
 import { vistaNegocios, negocioAbierto } from './vistas/negocios.js';
 import { abrirVenta } from './vistas/venta.js';
 import { exportarMes, exportarHistorial } from './exportar.js';
@@ -43,6 +44,7 @@ const RUTAS = {
   tarjeta:     { titulo: 'Tarjeta de crédito', icono: icono.tarjeta, vista: vistaTarjeta, mes: false, dentro: 'cuentas' },
   revisar:     { titulo: 'Por revisar',  icono: icono.campana,     vista: vistaRevisar,     mes: false, dentro: 'inicio' },
   mapa:        { titulo: 'Dónde gastas', icono: icono.pin,         vista: vistaMapa,        mes: true, mas: 'Mapa de tus gastos por lugar' },
+  rutas:       { titulo: 'Rutas',       icono: icono.ruta,        vista: vistaRutas,       mes: true, mas: 'Tus viajes de siempre y cuánto gastas en ellos' },
   productos:   { titulo: 'Productos',   icono: icono.bolsa,       vista: vistaProductos,   mes: true, mas: 'Precios y boletas del súper' },
   eventos:     { titulo: 'Eventos',     icono: icono.etiqueta,    vista: vistaEventos,     mes: false, mas: 'Viajes, cumpleaños y gastos agrupados' },
 };

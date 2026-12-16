@@ -8,9 +8,15 @@ import { porRevisar, categoriaHabitual } from '../revisar.js';
 import { esMiNombre } from '../constancia.js';
 import { categoriasDe } from '../categorias.js';
 import { categoriasFrecuentes } from '../calculos.js';
-import { centimosATexto, esc } from '../formato.js';
+import { centimosATexto, soles, esc } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, hayHojaAbierta, aviso } from '../ui.js';
 import { montarCampoLugar } from './lugar-campo.js';
+import { filaRuta } from './viaje-campo.js';
+import { ubicacionActual, puedeUbicar } from '../ubicacion.js';
+import { lugarEn } from '../lugares.js';
+import { MEDIOS, OTRO_SITIO, ordenarRutas, proponerRutas, escribirViaje, nombreRuta } from '../rutas.js';
+import { hoyISO } from '../formato.js';
+import { icono } from '../iconos.js';
 import { guardarDirecto, MINUTOS_AQUI, APP } from './por-revisar.js';
 
 /** id: el aviso que se tocó en la barra de notificaciones. */
@@ -37,6 +43,8 @@ function abrir(x) {
     titulo: pago.quien ? `${medio || 'Pago'} a ${pago.quien}` : `Pago con ${medio || 'tu cuenta'}`,
     cuerpo: `
       <div class="monto-grande"><span aria-hidden="true">S/</span><output class="pr-monto" aria-label="Monto">${centimosATexto(pago.cent)}</output></div>
+      <div id="prViaje" class="pr-viaje" hidden></div>
+      <div id="prNormal" class="pr-normal">
       ${pago.quien ? '' : `<div class="campo"><label for="prQue">¿En qué fue?</label>
         <input id="prQue" class="entrada" maxlength="120" placeholder="Ej: Almuerzo" autocomplete="off" />
         <div id="prErrQue" class="error-campo" aria-live="polite"></div>
@@ -44,11 +52,52 @@ function abrir(x) {
       <div class="campo"><div class="chips" id="prCats" role="radiogroup" aria-label="Categoría"></div>
         <div id="prErrCat" class="error-campo" aria-live="polite"></div></div>
       <div id="prLugar"></div>
+      </div>
       <button type="button" class="btn btn-primario btn-bloque" id="prGuardar">Guardar</button>
-      ${yaPaso ? '<p class="ayuda" style="text-align:left">Pasaron más de 10 minutos: quizá ya no estás donde pagaste. Por eso el lugar no se pone solo.</p>' : ''}`,
+      ${yaPaso ? '<p class="ayuda" id="prYaPaso" style="text-align:left">Pasaron más de 10 minutos: quizá ya no estás donde pagaste. Por eso el lugar no se pone solo.</p>' : ''}`,
     alMontar: hoja => {
       const $ = s => hoja.querySelector(s);
       const campoLugar = montarCampoLugar($('#prLugar'), { simple: true, buscar: !yaPaso, sinTit: yaPaso ? '¿Dónde fue?' : 'Sin lugar', sinSub: yaPaso ? 'Elige el lugar, si quieres' : 'No aparecerá en el mapa' });
+      /* --- ¿Fue un viaje? Lo dicen el sitio donde está y el monto --- */
+      const rutas = !habitual || habitual === 'Transporte' ? ordenarRutas(estado.rutas, estado.transacciones, hoyISO()) : [];
+      let viaje = null;   // { lista, elegida, lugar } mientras se pregunta por el viaje
+      const verViaje = si => { $('#prViaje').hidden = !si; $('#prNormal').hidden = si; const p = $('#prYaPaso'); if (p) p.hidden = si; };
+      const pintarViaje = () => {
+        $('#prViaje').innerHTML = `<span class="etiqueta">¿Qué viaje fue?</span>
+          ${viaje.lista.map((r, i) => filaRuta(r, { attr: `data-viaje="${i}" aria-pressed="${r === viaje.elegida}"`, sel: r === viaje.elegida,
+            meta: viaje.lugar && r.puntos.at(-1) === viaje.lugar.id ? `Estás en ${viaje.lugar.nombre} · ${MEDIOS[r.medio].nombre.toLowerCase()}` : undefined })).join('')}
+          <div class="error-campo" id="prErrViaje" aria-live="polite"></div>
+          <div class="lista"><button type="button" class="mov" data-no-viaje><span class="tj-ico" aria-hidden="true">${icono.buscar(19)}</span>
+            <span class="izq"><span class="desc" style="display:block">No fue un pasaje</span><span class="meta completa" style="display:block">Elegir otra categoría</span></span></button></div>`;
+      };
+      const preguntarViaje = async () => {
+        let aqui = null, lugar = null;
+        if (!yaPaso && await puedeUbicar()) {
+          // Se espera un momento: si tarda, se propone solo por el monto
+          aqui = await Promise.race([ubicacionActual({ timeout: 4000, maximumAge: 60000 }).catch(() => null), new Promise(r => setTimeout(() => r(null), 3000))]);
+          lugar = aqui && lugarEn(estado.lugares, aqui);
+        }
+        if (!hoja.isConnected) return;
+        const p = proponerRutas(rutas, pago.cent, lugar ? lugar.id : aqui ? OTRO_SITIO : '');
+        const llega = lugar && p.lista.some(r => r.puntos.at(-1) === lugar.id);
+        // En otro sitio conocido (una tienda) el mismo monto no hace un viaje
+        if (!p.lista.length || (aqui && !llega && habitual !== 'Transporte')) { verViaje(false); return; }
+        viaje = { lista: p.lista.slice(0, 3), elegida: p.elegida, lugar };
+        pintarViaje();
+      };
+      if (rutas.length) {
+        $('#prViaje').innerHTML = '<p class="ayuda" style="text-align:left">Viendo si fue un viaje…</p>';
+        verViaje(true);
+        preguntarViaje().catch(e => { console.warn(e); verViaje(false); });
+      }
+      $('#prViaje').addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.hasAttribute('data-no-viaje')) { viaje = null; verViaje(false); return; }
+        viaje.elegida = viaje.lista[Number(b.dataset.viaje)];
+        pintarViaje();
+      });
+
       const pintarCats = () => {
         let cats = [habitual, ...frecuentes].filter(Boolean);
         if (!f.todas) {
@@ -68,6 +117,19 @@ function abrir(x) {
       });
       $('#prQue')?.addEventListener('input', () => { $('#prErrQue').textContent = ''; });
       $('#prGuardar').addEventListener('click', async e => {
+        if (!$('#prViaje').hidden) {
+          const r = viaje?.elegida;
+          if (!r) { if (viaje) $('#prErrViaje').textContent = 'Elige el viaje, o toca “No fue un pasaje”'; return; }
+          const l = estado.lugares.find(y => y.id === r.puntos.at(-1)), boton = e.currentTarget;
+          boton.disabled = true;
+          try {
+            const nombre = nombreRuta(r.puntos, estado.lugares);
+            await guardarDirecto(x, 'Transporte', { descripcion: nombre, ubicacion: l ? { lat: l.lat, lng: l.lng, lugar_id: l.id } : null,
+              viaje: escribirViaje({ medio: r.medio, puntos: r.puntos }, pago.cent), texto: `${nombre}, ${soles(pago.cent)} anotado` });
+            cerrarHojaYVolver();
+          } catch (err) { console.error(err); aviso('No se pudo guardar'); boton.disabled = false; }
+          return;
+        }
         const btn = e.currentTarget, descripcion = $('#prQue')?.value.trim().replace(/\s+/g, ' ');
         if ($('#prQue') && !descripcion) { $('#prErrQue').textContent = 'Escribe en qué fue'; $('#prQue').focus(); return; }
         if (!f.categoria) { $('#prErrCat').textContent = 'Elige una categoría'; return; }

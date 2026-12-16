@@ -24,6 +24,7 @@ export const estado = {
   eventos: [],              // eventos creados a mano (los demás salen de los movimientos)
   tarjetas: [], tarjeta_pagos: [], recurrentes: [],   // tarjeta de crédito: ver tarjeta.js
   cuentas: [], cuenta_movs: [], avisos_vistos: [],    // cuentas de cada persona: ver cuentas.js
+  rutas: [],                // viajes de siempre: ver rutas.js
   avisos: [],               // avisos de pago de esta persona (los trae avisos.js; no se sincronizan)
   constancias: [],          // constancias leídas sin señal que esperan en Por revisar (compartir.js; solo este teléfono)
   pendientes: new Set(),    // 'tabla:id' aún no enviados
@@ -95,6 +96,8 @@ export async function guardarTransaccion(datos) {
     ...tarjetaDeFila(datos, previa),
     // De qué cuenta salió o a cuál entró; con tarjeta de crédito, de ninguna
     cuenta_id: datos.tarjeta_id ? '' : (datos.cuenta_id ?? (datos.tarjeta_id === undefined && previa?.tarjeta_id ? '' : previa?.cuenta_id) ?? ''),
+    // Recorrido de un pasaje (ver rutas.js)
+    viaje: datos.tipo === 'Gasto' ? (datos.viaje ?? previa?.viaje ?? '') : '',
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };

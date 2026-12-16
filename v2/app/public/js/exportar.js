@@ -4,6 +4,7 @@ import { estado, nombreDe } from './estado.js';
 import { delMes, resumenMes, filasPresupuesto, compras } from './calculos.js';
 import { nombreMes } from './formato.js';
 import { crearXlsx, descargar } from './excel.js';
+import { viajeDe, nombreRuta, MEDIOS } from './rutas.js';
 
 const COL_MOV = [
   { titulo: 'Fecha', ancho: 12, tipo: 'fecha' },
@@ -16,9 +17,15 @@ const COL_MOV = [
   { titulo: 'Registró', ancho: 12 },
   { titulo: 'Pagado con', ancho: 14 },
   { titulo: 'Dólares', ancho: 10, tipo: 'numero' },
+  { titulo: 'Ruta', ancho: 30 },
+  { titulo: 'Viajó en', ancho: 12 },
 ];
 const filaMov = t => [t.fecha, t.tipo, t.categoria, t.descripcion, t.monto_cent, t.evento, t.notas, nombreDe(t.creado_por),
-  t.tarjeta_id ? 'Crédito' : estado.cuentas.find(c => c.id === t.cuenta_id)?.nombre || (t.tipo === 'Gasto' ? 'Efectivo o cuenta' : ''), t.usd_cent ? t.usd_cent / 100 : null];
+  t.tarjeta_id ? 'Crédito' : estado.cuentas.find(c => c.id === t.cuenta_id)?.nombre || (t.tipo === 'Gasto' ? 'Efectivo o cuenta' : ''), t.usd_cent ? t.usd_cent / 100 : null, ...columnasViaje(t)];
+function columnasViaje(t) {
+  const v = viajeDe(t);
+  return v ? [nombreRuta(v.puntos, estado.lugares), MEDIOS[v.medio].nombre] : ['', ''];
+}
 const ordenar = txs => [...txs].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.actualizado_en || '').localeCompare(b.actualizado_en || ''));
 
 const COL_PROD = [

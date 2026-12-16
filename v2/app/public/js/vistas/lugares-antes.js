@@ -14,7 +14,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const VISIBLES = 8;
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 const mes = f => `${MESES[Number(f.slice(5, 7)) - 1]}${f.slice(0, 4) === hoyISO().slice(0, 4) ? '' : ` de ${f.slice(0, 4)}`}`;
-const cuantos = g => `${g.movs.length} gastos${g.desde.slice(0, 7) === g.hasta.slice(0, 7) ? ` en ${mes(g.desde)}` : `, de ${mes(g.desde)} a ${mes(g.hasta)}`}`;
+export const cuantos = g => `${g.movs.length} gastos${g.desde.slice(0, 7) === g.hasta.slice(0, 7) ? ` en ${mes(g.desde)}` : `, de ${mes(g.desde)} a ${mes(g.hasta)}`}`;
 
 /** Guarda el cambio de lugar en varios gastos a la vez, con Deshacer. */
 async function cambiarLugar(movs, ubicacion, texto) {
@@ -60,12 +60,31 @@ export function abrirLugaresDeAntes(todos = false) {
 
 /** El lugar del grupo y sus gastos, todos marcados. */
 function abrirGrupo(g) {
+  let campo;
+  abrirListaDeGastos(g, {
+    cabecera: '<div class="campo"><span class="etiqueta">Lugar</span><div id="laLugar"></div></div>',
+    etiqueta: 'Gastos de este lugar', boton: n => n === 1 ? 'Poner en 1 gasto' : `Poner en ${n} gastos`, error: 'No se pudo guardar el lugar',
+    alMontar: hoja => { campo = montarCampoLugar(hoja.querySelector('#laLugar'), { buscar: false, abierto: true, sinTit: 'Elige el lugar', sinSub: 'Se pondrá en todos los marcados.' }); },
+    guardar: async movs => {
+      const ubicacion = await campo.valor(g.categoria);
+      if (!ubicacion) return 'Primero elige el lugar';
+      await cambiarLugar(movs, ubicacion, `Lugar puesto en ${movs.length} gasto${movs.length === 1 ? '' : 's'}`);
+      luego(() => abrirLugaresDeAntes());
+    },
+  });
+}
+
+/**
+ * Gastos de un grupo para marcar a cuáles se les aplica un cambio.
+ * cabecera: qué se les pone · boton(n): texto · guardar(movs): guarda y cierra; si devuelve un texto, es el error.
+ */
+export function abrirListaDeGastos(g, { cabecera, etiqueta, boton, guardar, alMontar = () => {}, error = 'No se pudo guardar' }) {
   const fuera = new Set();
   abrirHoja({
     titulo: g.nombre,
     cuerpo: `
-      <div class="campo"><span class="etiqueta">Lugar</span><div id="laLugar"></div><div class="error-campo" id="laErr" aria-live="polite"></div></div>
-      <div class="campo"><span class="etiqueta">Gastos de este lugar</span>
+      ${cabecera}<div class="error-campo" id="laErr" aria-live="polite"></div>
+      <div class="campo"><span class="etiqueta">${etiqueta}</span>
         <div class="lista">${g.movs.map(t => `
           <button type="button" class="mov" role="checkbox" aria-checked="true" data-tx="${esc(t.id)}">
             <span class="casilla" aria-hidden="true">${icono.check(15)}</span>
@@ -74,8 +93,8 @@ function abrirGrupo(g) {
     pie: '<button type="button" class="btn btn-primario btn-bloque" id="laGuardar"></button>',
     alMontar: hoja => {
       const btn = hoja.querySelector('#laGuardar'), err = hoja.querySelector('#laErr');
-      const campo = montarCampoLugar(hoja.querySelector('#laLugar'), { buscar: false, abierto: true, sinTit: 'Elige el lugar', sinSub: 'Se pondrá en todos los marcados.' });
-      const pintar = () => { const n = g.movs.length - fuera.size; btn.textContent = n === 1 ? 'Poner en 1 gasto' : `Poner en ${n} gastos`; btn.disabled = !n; };
+      alMontar(hoja);
+      const pintar = () => { const n = g.movs.length - fuera.size; btn.textContent = boton(n); btn.disabled = !n; };
       pintar();
       hoja.querySelectorAll('[data-tx]').forEach(b => b.addEventListener('click', () => {
         const si = b.getAttribute('aria-checked') !== 'true';
@@ -86,18 +105,11 @@ function abrirGrupo(g) {
       btn.addEventListener('click', async () => {
         btn.disabled = true; err.textContent = '';
         try {
-          const ubicacion = await campo.valor(g.categoria);
-          if (!ubicacion) {
-            err.textContent = 'Primero elige el lugar';
-            err.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            return;
-          }
-          const movs = g.movs.filter(t => !fuera.has(t.id));
-          await cambiarLugar(movs, ubicacion, `Lugar puesto en ${movs.length} gasto${movs.length === 1 ? '' : 's'}`);
-          luego(() => abrirLugaresDeAntes());
+          const mal = await guardar(g.movs.filter(t => !fuera.has(t.id)));
+          if (mal) { err.textContent = mal; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
         } catch (e) {
           console.error(e);
-          err.textContent = 'No se pudo guardar el lugar';
+          err.textContent = error;
         } finally {
           btn.disabled = false;
         }

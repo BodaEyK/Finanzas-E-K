@@ -1417,3 +1417,53 @@ a.btn { text-decoration: none; }
 .monto-grande .pr-monto { font-size: 30px; font-weight: 800; letter-spacing: -.02em; color: var(--text); }
 .lc-pin.linea { display: inline-flex; color: var(--primary); }
 .num-campana { width: 26px; display: grid; place-items: center; color: var(--link); flex: none; }
+
+/* ---------- Rutas: viajes de siempre ---------- */
+.rt-fila { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rt-fila:disabled { cursor: default; opacity: 1; }
+.rt-fila.sel { border: 2px solid var(--primary); padding: 10px 12px; background: var(--primary-soft); }
+.rt-fila .emo { font-size: 21px; flex: none; }
+.rt-fila .izq { flex: 1; min-width: 0; }
+.rt-fila .t { display: block; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.rt-fila .d { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.rt-fila > strong { font-size: 14.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rt-rapidas, .rt-lista, .pr-viaje, .vj-campo, .rt-puntos { display: flex; flex-direction: column; gap: 10px; }
+.pr-normal { display: flex; flex-direction: column; gap: 14px; }
+.pr-viaje[hidden], .pr-normal[hidden] { display: none; }
+.rt-rapidas > .etiqueta, .pr-viaje > .etiqueta { font-size: 13px; font-weight: 550; color: var(--text-2); }
+.rt-otro { position: relative; height: 40px; display: grid; place-items: center; border-radius: 11px; color: var(--muted); font-weight: 550; font-size: 14px; cursor: pointer; }
+.rt-otro.si { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.rt-otro input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.rt-otro:focus-within { box-shadow: 0 0 0 3px var(--focus-ring); }
+.rt-pie { display: flex; justify-content: flex-end; gap: 4px; margin-top: -4px; }
+.rt-pie .btn + .btn { margin-left: auto; }
+.rt-total { padding: 14px 15px; }
+.rt-total .meta { font-size: 12.5px; color: var(--muted); }
+.rt-total .cifra { font-size: 28px; font-weight: 800; margin: 2px 0; letter-spacing: -.01em; }
+div.mg-rank-fila { cursor: default; }
+.rt-grande { font-size: 34px; }
+.rt-precio { display: flex; align-items: center; gap: 8px; }
+.rt-precio:focus-within { border-color: var(--primary-line); box-shadow: 0 0 0 3px var(--focus-ring); }
+.rt-precio input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; font-weight: 600; }
+.rt-vuelta { display: flex; gap: 10px; align-items: center; width: 100%; padding: 12px 14px; font: inherit; font-size: 14px; font-weight: 600; color: inherit; text-align: left; cursor: pointer; }
+.mg-pin.rt-pin { height: 26px; padding: 0 9px; max-width: 130px; display: block; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-pin.rt-pin.sel { border-color: #fff; }
+.vj { padding: 14px 15px; }
+.vj-punto { display: flex; gap: 11px; align-items: center; }
+.vj-campo > [data-sin] { align-self: flex-start; padding: 8px 14px; }
+.vj-bola { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--primary); border: 2px solid var(--surface); box-shadow: 0 0 0 1.5px var(--primary); }
+.vj-bola.fin { background: var(--ingreso); box-shadow: 0 0 0 1.5px var(--ingreso); }
+.vj-lugar { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.vj-lugar strong { display: block; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.vj-lugar span { display: block; font-size: 12px; color: var(--muted); }
+.vj-tramo { margin-left: 5px; min-height: 18px; border-left: 2px dashed var(--primary); padding-left: 18px; }
+.vj-tramo label { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; font-size: 12.5px; color: var(--muted); }
+.vj-tramo .entrada { width: 96px; height: 40px; text-align: right; font-weight: 700; }
+.vj-mas { align-self: center; display: block; margin: 4px auto 0; }
+.vj-mapa { position: relative; height: 170px; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); z-index: 0; }
+.vj-mapa[hidden], #mgChips[hidden] { display: none; }
+.vj-caja { display: flex; align-items: center; gap: 4px; }
+.vj-elegir { text-align: left; font-weight: 600; cursor: pointer; }
+.vj-ref { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.lc-donde { padding: 13px 14px; }
+.lc-fila-tit { display: flex; gap: 10px; align-items: center; }

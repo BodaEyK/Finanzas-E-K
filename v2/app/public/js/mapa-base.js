@@ -26,6 +26,7 @@ export async function crearMapa(div, { centro = CENTRO_INICIAL, zoom = ZOOM_INIC
   const L = await cargarLeaflet();
   const mapa = L.map(div, {
     zoomControl: false,
+    zoomSnap: interactivo ? 1 : .5,   // un mapa quieto se ajusta mejor a lo que muestra
     attributionControl: true,
     dragging: interactivo, touchZoom: interactivo, scrollWheelZoom: interactivo, doubleClickZoom: interactivo,
     boxZoom: false, keyboard: interactivo,

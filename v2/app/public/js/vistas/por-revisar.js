@@ -138,12 +138,14 @@ function movimientoDe(x) {
   };
 }
 /** descripcion y ubicacion ({ lat, lng, lugar_id }): las pone el aviso de pago recién hecho. */
-export async function guardarDirecto(x, categoria, { descripcion, ubicacion } = {}) {
-  const id = nuevoId(), m = { ...movimientoDe(x), ...(descripcion ? { descripcion } : {}) };
+export async function guardarDirecto(x, categoria, { descripcion, ubicacion, viaje = '', texto } = {}) {
+  const id = nuevoId(), m = { ...movimientoDe(x), ...(descripcion ? { descripcion: descripcion.slice(0, 120) } : {}) };
+  // El viaje se llama como su ruta: a quién se pagó queda en las notas
+  if (viaje && x.pago.quien) m.notas = `${x.pago.canal || APP[x.app] || 'Pago'} a ${x.pago.quien}`;
   await decidir(avisosDe(x), m.tipo === 'Gasto' ? 'gasto' : 'ingreso', id, [{ tabla: 'transacciones', datos: {
-    ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', ...(ubicacion || {}), recurrente_id: '',
+    ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', ...(ubicacion || {}), recurrente_id: '', viaje,
   } }]);
-  aviso(`${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }]) });
+  aviso(texto || `${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }]) });
 }
 const abrirLleno = x => {
   const m = movimientoDe(x);

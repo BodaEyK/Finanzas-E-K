@@ -4,9 +4,9 @@ import { estado, guardarNegocio, guardarJuntos } from './estado.js';
 import { distancia, tieneUbicacion, RADIO_LUGAR } from './lugares.js';
 
 /** Guarda un lugar nuevo y le asigna los gastos sin lugar que están a pocos metros. */
-export async function crearLugar({ nombre, icono = '', lat, lng, direccion = '' }) {
+export async function crearLugar({ nombre, icono = '', lat, lng, direccion = '', referencia = '' }) {
   const lugar = await guardarNegocio('lugares', {
-    nombre: nombre.trim().replace(/\s+/g, ' ').slice(0, 60), icono, lat, lng, direccion: direccion.slice(0, 120),
+    nombre: nombre.trim().replace(/\s+/g, ' ').slice(0, 60), icono, lat, lng, direccion: direccion.slice(0, 120), referencia: referencia.trim().replace(/\s+/g, ' ').slice(0, 120),
   });
   const cerca = estado.transacciones.filter(t =>
     t.tipo === 'Gasto' && tieneUbicacion(t) && !estado.lugares.some(l => l.id === t.lugar_id) && distancia(t, lugar) <= RADIO_LUGAR);

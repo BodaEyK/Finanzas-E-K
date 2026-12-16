@@ -14,6 +14,9 @@ import { icono } from '../iconos.js';
 import { abrirEscaner } from './escanear.js';
 import { abrirBoleta } from './boleta.js';
 import { montarCampoLugar } from './lugar-campo.js';
+import { montarCampoViaje } from './viaje-campo.js';
+import { montarRapidas } from './rutas.js';
+import { viajeDe, SIN_RUTA } from '../rutas.js';
 import { montarCampoEvento } from './evento-campo.js';
 import { montarCampoPago, tarjetasActivas } from './pago-campo.js';
 import { abrirPagar } from './tarjeta.js';
@@ -58,7 +61,7 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
     titulo: editando ? 'Editar movimiento' : 'Nuevo movimiento',
     cuerpo: `
       <form id="fReg" novalidate autocomplete="off">
-        ${editando || previo ? '' : `<button type="button" class="btn btn-secundario btn-bloque" id="rEscanear">${icono.camara(20)}Escanear una boleta</button>`}
+        ${editando || previo ? '' : `<div id="rRapidas" class="rt-rapidas"></div><button type="button" class="btn btn-secundario btn-bloque" id="rEscanear">${icono.camara(20)}Escanear una boleta</button>`}
         ${editando && existente.boleta_id && estado.boletas.some(b => b.id === existente.boleta_id)
           ? `<button type="button" class="aviso info" id="rVerBoleta" style="text-align:left;display:flex;align-items:center;gap:8px">${icono.recibo(18)}<span>Viene de una boleta escaneada. <strong>Ver o editar la boleta</strong></span></button>` : ''}
         <div class="segmento tipo" role="radiogroup" aria-label="Tipo de movimiento">
@@ -96,6 +99,12 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
             <p class="ayuda" id="rCambioA" style="text-align:left;margin:8px 0">El tipo de cambio lo puedes corregir. La app recuerda el último que usaste.</p>
             <div class="aviso warn">El monto exacto lo pone el banco al pagar. Si cambia, se ajusta ese día.</div>
           </div>
+        </div>
+
+        <div class="campo" id="rViajeCampo" hidden>
+          <span class="etiqueta">Recorrido</span>
+          <div id="rViaje" class="vj-campo"></div>
+          <div id="eViaje" class="error-campo" aria-live="polite" tabindex="-1"></div>
         </div>
 
         <div class="campo" id="rLugarCampo">
@@ -157,7 +166,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   const cajaSug = $('#rSug'), cajaCats = $('#rCats');
 
   /* --- Lugar (solo gastos) --- */
-  const campoLugar = montarCampoLugar($('#rLugar'), { existente, abierto: !!opciones.lugarAbierto, buscar: !opciones.yaPaso });
+  const campoLugar = montarCampoLugar($('#rLugar'), { existente, abierto: !!opciones.lugarAbierto, buscar: !opciones.yaPaso, preguntar: !existente && opciones.yaPaso === undefined });
 
   /* --- Con qué se pagó (solo gastos) y moneda --- */
   const inCambio = $('#rCambio');
@@ -188,7 +197,29 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   });
   inCambio.value = cambioPrevio ? String(Math.round(cambioPrevio * 1000) / 1000) : String(ultimoCambio(estado.transacciones, estado.tarjeta_pagos));
   inCambio.addEventListener('input', () => { cambioTocado = true; $('#eMonto').textContent = ''; pintarMoneda(); });
-  inMonto.addEventListener('input', () => { pintarMoneda(); campoPago.refrescar(); });
+  inMonto.addEventListener('input', () => { pintarMoneda(); campoPago.refrescar(); campoViaje.refrescar(); });
+
+  /* --- Recorrido de un pasaje: de dónde a dónde (el lugar del gasto es su destino) --- */
+  const campoViaje = montarCampoViaje($('#rViaje'), {
+    inicial: existente ? viajeDe(existente) : null,
+    monto: () => enDolares() ? solesDe(aCentimos(inMonto.value)) || 0 : aCentimos(inMonto.value) || 0,
+    alCambiar: r => {
+      $('#eViaje').textContent = '';
+      if (r) {
+        if (!inDesc.value.trim()) { inDesc.value = campoViaje.nombre(r); $('#eDesc').textContent = ''; }
+        if (!inMonto.value.trim() && r.precio_cent) { inMonto.value = centimosATexto(r.precio_cent); $('#eMonto').textContent = ''; pintarMoneda(); campoPago.refrescar(); }
+      }
+      pintarViaje();
+    },
+  });
+  $('#rViaje').addEventListener('input', () => { $('#eViaje').textContent = ''; });
+  const esPasaje = () => f.tipo === 'Gasto' && f.categoria === 'Transporte';
+  const pintarViaje = () => {
+    $('#rViajeCampo').hidden = !esPasaje();
+    const conRuta = esPasaje() && campoViaje.hay();
+    $('#rLugarCampo').hidden = f.tipo !== 'Gasto' || conRuta;
+    campoLugar.mostrar(f.tipo === 'Gasto' && !conRuta);
+  };
   $('#rMoneda').addEventListener('click', e => { const b = e.target.closest('[data-moneda]'); if (b) ponerMoneda(b.dataset.moneda === 'usd'); });
 
   /* El pago mensual anotado a la antigua se contaría dos veces */
@@ -209,8 +240,6 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   /* --- Tipo --- */
   const pintarTipo = () => {
     hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.valor === f.tipo)));
-    $('#rLugarCampo').hidden = f.tipo !== 'Gasto';
-    campoLugar.mostrar(f.tipo === 'Gasto');
     campoPago.ponerTipo(f.tipo);
     $('#ePago').textContent = '';
     pintarMoneda();
@@ -225,6 +254,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
 
   /* --- Categorías: las más usadas primero --- */
   function pintarCats() {
+    pintarViaje();
     const todas = categoriasFrecuentes(estado.transacciones, f.tipo, categoriasDe(f.tipo));
     let visibles = f.todasCats ? todas : todas.slice(0, CHIPS_VISIBLES);
     if (f.categoria && !visibles.includes(f.categoria)) visibles = [f.categoria, ...visibles.slice(0, CHIPS_VISIBLES - 1)];
@@ -278,9 +308,17 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   inMonto.addEventListener('input', () => { $('#eMonto').textContent = ''; inMonto.removeAttribute('aria-invalid'); });
 
   /* --- Fecha --- */
-  inFecha.addEventListener('change', () => {
-    if (inFecha.value) { f.fecha = inFecha.value; $('#rFechaTxt').textContent = fechaBoton(f.fecha); campoPago.ponerFecha(f.fecha); $('#ePago').textContent = ''; pintarEsPago(); }
-  });
+  const ponerFecha = fecha => {
+    f.fecha = inFecha.value = fecha;
+    $('#rFechaTxt').textContent = fechaBoton(f.fecha);
+    campoPago.ponerFecha(f.fecha); $('#ePago').textContent = '';
+    campoLugar.deOtroDia(f.fecha !== hoyISO());
+    pintarEsPago();
+    rapidas?.pintar();
+  };
+  const rapidas = $('#rRapidas') ? montarRapidas($('#rRapidas'), { leer: () => f.fecha, poner: ponerFecha }) : null;
+  inFecha.addEventListener('change', () => { if (inFecha.value) ponerFecha(inFecha.value); });
+  campoLugar.deOtroDia(f.fecha !== hoyISO());
 
   /* --- Evento y notas (se despliegan) --- */
   const desplegar = (btn, campo, input) => btn.addEventListener('click', () => {
@@ -384,17 +422,21 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
     if (!f.categoria) marcar(null, $('#eCat'), 'Elige una categoría');
     const malPago = campoPago.error();
     if (malPago) marcar(null, $('#ePago'), malPago);
+    const malViaje = esPasaje() ? campoViaje.error() : '';
+    if (malViaje) marcar(null, $('#eViaje'), malViaje);
     if (primerError) { (primerError.focus ? primerError : cajaCats).scrollIntoView({ block: 'center', behavior: 'smooth' }); primerError.focus?.(); return; }
 
     const btn = $('#rGuardar');
     btn.disabled = true;
     try {
-      const ubicacion = f.tipo === 'Gasto' ? await campoLugar.valor(f.categoria) : null;
+      const conRuta = esPasaje() && campoViaje.hay();
+      const ubicacion = f.tipo !== 'Gasto' ? null : conRuta ? campoViaje.destino() : await campoLugar.valor(f.categoria);
+      const viaje = conRuta ? campoViaje.valor(monto) : esPasaje() && existente?.viaje === SIN_RUTA ? SIN_RUTA : '';
       const pago = campoPago.hay ? campoPago.valor() : {};
       // Un cobro que se repite queda unido a su pago recurrente, aunque se anote a mano
       const recurrente_id = base?.recurrente_id || (pago.tarjeta_id && recurrenteDe(descripcion, estado.recurrentes, pago.tarjeta_id)?.id) || '';
       const fila = await guardarTransaccion({
-        ubicacion, ...pago, usd_cent, recurrente_id,
+        ubicacion, viaje, ...pago, usd_cent, recurrente_id,
         id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha,
         evento: $('#rEventoCampo').hidden ? '' : campoEvento.valor(),
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,
@@ -424,5 +466,6 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
 
   pintarTipo();
   pintarCats();
-  if (!existente) setTimeout(() => inDesc.focus(), 280);
+  // Con rutas guardadas no se abre el teclado: las taparía
+  if (!existente && !(rapidas && estado.rutas.length)) setTimeout(() => inDesc.focus(), 280);
 }

@@ -12,6 +12,8 @@ import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { icono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
 import { verEnMapa } from './mapa.js';
+import { viajeDe, nombreRuta, MEDIOS } from '../rutas.js';
+import { mapaRecorrido } from './viaje-campo.js';
 
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 
@@ -41,6 +43,8 @@ export function abrirGasto(t) {
   const lugar = estado.lugares.find(l => l.id === t.lugar_id) || null;
   const otros = punto ? punto.movs.filter(m => m.id !== t.id) : [];
   const conLugar = tieneUbicacion(t);
+  const viaje = viajeDe(t);
+  const deViaje = viaje && `${MEDIOS[viaje.medio].emoji} ${MEDIOS[viaje.medio].nombre}${viaje.tramos.length > 1 ? ` · ${viaje.tramos.length} tramos: ${viaje.tramos.map(x => soles(x)).join(' + ')}` : ''}`;
 
   abrirHoja({
     titulo: 'Gasto',
@@ -54,7 +58,7 @@ export function abrirGasto(t) {
       ${conLugar ? `
         <button type="button" class="card ga-mapa" data-cerca aria-label="Ver en el mapa">
           <span class="mg-mapa" id="gaMapa"></span>
-          <span class="pie"><strong id="gaNombre">${esc(lugar?.nombre || 'Lugar sin nombre')}</strong><span id="gaDir">${esc(lugar?.direccion || '')}</span></span>
+          <span class="pie"><strong id="gaNombre">${esc(viaje ? nombreRuta(viaje.puntos, estado.lugares) : lugar?.nombre || 'Lugar sin nombre')}</strong><span id="gaDir">${esc(viaje ? deViaje : lugar?.direccion || '')}</span></span>
         </button>
         <div class="lista">
           ${otros.length ? fila('data-aqui', icono.pin(19), 'Otros gastos aquí', `${otros.length} compra${otros.length === 1 ? '' : 's'} · ${soles(otros.reduce((s, m) => s + m.monto_cent, 0))}`) : ''}
@@ -68,18 +72,19 @@ export function abrirGasto(t) {
       al('[data-poner]', () => abrirRegistro(t, null, { lugarAbierto: true }));
       al('[data-cerca]', () => verEnMapa(t));
       al('[data-aqui]', () => verEnMapa(punto, punto.clave));
-      if (conLugar) pintarMapa(hoja, t, lugar);
+      if (conLugar) pintarMapa(hoja, t, lugar, viaje);
     },
   });
 }
 
-async function pintarMapa(hoja, t, lugar) {
-  if (!lugar?.direccion) buscarDireccion(t.lat, t.lng).then(d => {
+async function pintarMapa(hoja, t, lugar, viaje) {
+  if (!viaje && !lugar?.direccion) buscarDireccion(t.lat, t.lng).then(d => {
     if (!lugar && d.nombre) hoja.querySelector('#gaNombre').textContent = d.nombre;
     hoja.querySelector('#gaDir').textContent = d.direccion;
   });
   const caja = hoja.querySelector('#gaMapa');
   try {
+    if (viaje && viaje.puntos.every(p => estado.lugares.some(l => l.id === p))) { await mapaRecorrido(caja, viaje.puntos); return; }
     const { L, mapa } = await crearMapa(caja, { centro: t, zoom: 16, interactivo: false });
     L.marker([t.lat, t.lng], { icon: L.divIcon({ className: 'mg-pin-caja', html: gota, iconSize: null }), interactive: false, keyboard: false }).addTo(mapa);
   } catch {
