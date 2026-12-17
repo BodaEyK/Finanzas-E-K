@@ -205,8 +205,9 @@ const DEF = {
       desde: fecha, notas: texto(200), archivado: bool,
       color: opcion(['verde', 'terracota', 'noche', 'grafito']),
       banco: opcional(opcion(BANCOS)), termina: opcional(cuatro), diseno: opcional(opcion(DISENOS)),
+      previo_cent: opcional(cent(0)),   // lo que ya se debía antes de `desde`
     },
-    conservar: { banco: "''", termina: "''", diseno: "''" },
+    conservar: { banco: "''", termina: "''", diseno: "''", previo_cent: '0' },
     revisar: f => f.dia_cierre === f.dia_pago ? 'el cierre y el pago no pueden ser el mismo día' : null,
   },
   tarjeta_pagos: {

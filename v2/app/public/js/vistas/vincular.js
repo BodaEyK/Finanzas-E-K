@@ -308,7 +308,7 @@ export function abrirEditarCuenta(c) {
 }
 
 /** Cómo se empieza con la tarjeta de crédito sin perder ni duplicar nada. */
-export function htmlGuia({ desde, dia_cierre, dia_pago }) {
+export function htmlGuia({ desde, dia_cierre, dia_pago }, conPrevio = false) {
   const primero = cicloDe({ dia_cierre, dia_pago }, desde), anterior = sumarMeses(primero, -1);
   const fila = (ico, tit, d, on) => `
     <div class="mov" style="cursor:default"><span class="tj-ico${on ? '' : ' apagado'}" aria-hidden="true">${ico}</span>
@@ -317,7 +317,7 @@ export function htmlGuia({ desde, dia_cierre, dia_pago }) {
     <div class="lista tj-guia">
       ${fila(icono.calendario(20), `Hasta el ${esc(fechaCorta(sumarDias(desde, -1)))}`, 'Como ahora. No anotas esas compras una por una.')}
       ${fila(icono.calendario(20), `Desde el ${esc(fechaCorta(desde))}`, 'Anotas cada compra con “Crédito”.', true)}
-      ${fila(icono.check(20), `Pago de ${esc(mesSolo(anterior))}`, 'Pagas lo anterior y lo anotas como gasto, igual que siempre.')}
+      ${fila(icono.check(20), `Pago de ${esc(mesSolo(anterior))}`, conPrevio ? 'Toca “Pagar” en esta tarjeta: se anota solo, como gasto.' : 'Pagas lo anterior y lo anotas como gasto, igual que siempre.')}
       ${fila(icono.check(20), `Pago de ${esc(mesSolo(primero))}`, 'Primer pago nuevo: ya no es un gasto, baja la deuda.', true)}
     </div>
     <div class="aviso bien">Nada se pierde ni se cuenta dos veces. En ${esc(mesSolo(anterior))} verás juntos el pago anterior y las compras nuevas: ese mes saldrá más alto, solo una vez.</div>`;

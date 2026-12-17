@@ -24,7 +24,7 @@ import { abrirPagar } from './tarjeta.js';
 import { misPersonas, personaDe, nombrePila } from '../personas.js';
 import { cajaDe } from '../negocio.js';
 import { htmlSegmento, conectarSegmento } from './negocio-comun.js';
-import { ultimoCambio, leerCambio, aSoles, recurrenteDe, parecePagoTarjeta, cicloDe } from '../tarjeta.js';
+import { ultimoCambio, leerCambio, aSoles, recurrenteDe, parecePagoTarjeta, cicloDe, previoDe } from '../tarjeta.js';
 
 const CHIPS_VISIBLES = 6;
 
@@ -242,7 +242,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   const esPago = $('#rEsPago');
   const pintarEsPago = () => {
     const t = !existente && !f.persona_id && f.tipo === 'Gasto' && parecePagoTarjeta(inDesc.value)
-      ? tarjetasActivas().find(x => f.fecha.slice(0, 7) >= cicloDe(x, x.desde)) : null;
+      ? tarjetasActivas().find(x => f.fecha.slice(0, 7) >= cicloDe(x, x.desde) || previoDe(x, estado.transacciones).resto > 0) : null;
     esPago.hidden = !t;
     esPago.dataset.tj = t?.id || '';
   };

@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = 'fa3dd63cdd';
+const VERSION = '50cd4b5c87';
 const FECHA = '2026-12-17';
-const NOVEDADES = 'Cobra con vuelto, paga con plata de tu negocio y anota las cuentas y gastos de alguien de la casa que todavía no usa la app';
+const NOVEDADES = 'Pon lo que ya debías en tu tarjeta de crédito y verás cuánto te queda de verdad';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',

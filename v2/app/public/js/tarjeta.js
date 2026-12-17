@@ -7,6 +7,8 @@
    · Deuda = compras con tarjeta − lo que cubrió cada pago.
      Cubierto = pagado − ajuste (la diferencia por tipo de cambio se
      anota aparte y no es deuda).
+   · Lo que ya se debía antes de empezar (previo_cent) también es deuda.
+     Esas compras no están anotadas: por eso su pago sí es un gasto.
    ============================================================ */
 
 import { sumarMeses, normalizar } from './formato.js';
@@ -49,10 +51,22 @@ const porFecha = (a, b) => b.fecha.localeCompare(a.fecha) || (b.actualizado_en |
 export const comprasDe = (t, transacciones) => transacciones
   .filter(x => x.tipo === 'Gasto' && x.tarjeta_id === t.id && x.fecha >= t.desde);
 
+/** Los gastos con los que se pagó lo que ya se debía. */
+const ID_PREVIO = t => `${t.id}-previo-`;
+export const idPagoPrevio = (t, algo) => `${ID_PREVIO(t)}${algo}`.slice(0, 64);
+
+/** Lo que ya se debía al empezar: { cent, pagado, resto, hasta, ciclo, limite, pagos } */
+export function previoDe(t, transacciones) {
+  const hasta = sumarDias(t.desde, -1), ciclo = cicloDe(t, hasta), cent = t.previo_cent || 0;
+  const pagos = transacciones.filter(x => x.tipo === 'Gasto' && x.id.startsWith(ID_PREVIO(t))).sort(porFecha);
+  const pagado = pagos.reduce((s, x) => s + x.monto_cent, 0);
+  return { cent, pagado, resto: Math.max(0, cent - pagado), hasta, ciclo, limite: limitePago(t, ciclo), pagos };
+}
+
 /**
- * Cómo está la tarjeta: { deuda, libre, ciclos, pagar, despues, pagos }
+ * Cómo está la tarjeta: { deuda, libre, ciclos, pagar, despues, pagos, previo }
  * ciclos: [{ ciclo, limite, cierre, compras, total, usd_cent, soles, pagado, resto }] del más antiguo al más nuevo
- * pagar : el primer ciclo con algo por pagar (o null). despues: lo que se paga más adelante.
+ * pagar : el primer ciclo con algo por pagar (o null); puede ser `previo`. despues: lo que se paga más adelante.
  */
 export function cuentaTarjeta(t, transacciones, pagosTodos = []) {
   const m = new Map();
@@ -74,10 +88,11 @@ export function cuentaTarjeta(t, transacciones, pagosTodos = []) {
   }
   const ciclos = [...m.values()].sort((a, b) => a.ciclo.localeCompare(b.ciclo));
   for (const x of ciclos) { x.resto = x.total - x.cubierto; x.compras.sort(porFecha); }
-  const deuda = ciclos.reduce((s, x) => s + x.resto, 0);
-  const pagar = ciclos.find(x => x.resto > 0) || null;
+  const previo = previoDe(t, transacciones);
+  const deuda = previo.resto + ciclos.reduce((s, x) => s + x.resto, 0);
+  const pagar = (previo.resto > 0 && previo) || ciclos.find(x => x.resto > 0) || null;
   return {
-    ciclos, pagos, deuda, libre: t.linea_cent - deuda, pagar,
+    ciclos, pagos, previo, deuda, libre: t.linea_cent - deuda, pagar,
     despues: pagar ? ciclos.filter(x => x.ciclo > pagar.ciclo && x.resto > 0) : [],
   };
 }
