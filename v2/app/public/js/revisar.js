@@ -13,6 +13,7 @@ import { cuentaDeApp, fechaDeAviso, CON_PLIN } from './cuentas.js';
 import { esMiNombre, operacionDe } from './constancia.js';
 import { normalizar } from './formato.js';
 import { diasEntre } from './tarjeta.js';
+import { esMio } from './personas.js';
 
 const CLAVE = 'revisar-separados';   // avisos que la persona dijo que son pagos distintos
 const separados = () => { try { return new Set(JSON.parse(localStorage.getItem(CLAVE)) || []); } catch { return new Set(); } };
@@ -21,7 +22,7 @@ export function separar(ids) {
   avisar();
 }
 
-export const misCuentas = () => estado.cuentas.filter(c => !c.archivado && c.creado_por === estado.usuario?.email);
+export const misCuentas = () => estado.cuentas.filter(c => !c.archivado && esMio(c));
 
 /** Trae los avisos del servidor. Solo repinta si llegó algo nuevo. */
 export async function traerAvisos() {
@@ -76,7 +77,7 @@ export function yaAnotados(x, dias = 0, conUsados = false) {
   const tipo = x.pago.sentido === 'salio' ? 'Gasto' : 'Ingreso';
   // conUsados: también los que ya se unieron a un aviso (una constancia del mismo pago)
   const usados = new Set(conUsados ? [] : estado.avisos_vistos.map(v => v.ref_id).filter(Boolean));
-  return estado.transacciones.filter(t => t.tipo === tipo && !usados.has(t.id) && t.creado_por === estado.usuario?.email
+  return estado.transacciones.filter(t => t.tipo === tipo && !usados.has(t.id) && esMio(t)
     && (x.pago.usd ? t.usd_cent === x.pago.cent : t.monto_cent === x.pago.cent)
     && Math.abs(diasEntre(t.fecha, x.fecha)) <= dias
     && (!t.cuenta_id || !x.cuenta || t.cuenta_id === x.cuenta.id))

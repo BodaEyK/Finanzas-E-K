@@ -5,20 +5,15 @@
    ajuste "le_debo" con id `<venta>-vuelto`, así se edita y se borra
    junto con la venta. */
 
-import { datosNegocio, stockPorProducto, saldosClientes, cobroDeVenta, clientesRecientes, productosPorVenta, iconoSnack } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, aCentimos, centimosATexto, normalizar } from '../formato.js';
-import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
+import { datosNegocio, stockPorProducto, saldosClientes, cobroDeVenta, clientesRecientes, productosPorVenta, iconoSnack, pagadoDeFiada } from '../negocio.js';
+import { soles, esc, hoyISO, tituloDia, aCentimos, normalizar } from '../formato.js';
+import { estado, guardarNegocio, guardarJuntos, borrarNegocio } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { abrirCuadre } from './negocio-cuadre.js';
-import { clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente } from './negocio-comun.js';
+import { clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente, rapidos, htmlConCuanto, htmlVueltoDado, SIN_VUELTO } from './negocio-comun.js';
+import { abrirCobrar } from './negocio-cobrar.js';
 
-const BILLETES = [100, 200, 500, 1000, 2000, 5000, 10000];
-/** Montos rápidos de "Pagó con": el siguiente sol entero (ej. S/ 3 para 2.70) y los billetes mayores. */
-const rapidos = tot => {
-  const entero = Math.ceil(tot / 100) * 100;
-  return [...new Set([...(entero > tot ? [entero] : []), ...BILLETES.filter(b => b > tot)])].slice(0, 3);
-};
 const PAGOS = { yape: 'Yape/Plin', efectivo: 'Efectivo', fiado: 'Fiado', saldo: 'Su saldo' };
 const idVuelto = ventaId => `${ventaId}-vuelto`;
 
@@ -30,12 +25,13 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
   if (!negocio) return;
   const ajustePrevio = previa ? estado.neg_ajustes.find(a => a.id === idVuelto(previa.id)) : null;
 
+  let yaDio = { dado: 0, falta: 0, abonos: [] }, quitar = [];   // quitar: abonos que se borran al guardar
   // Estado del formulario
   const f = {
     fecha: previa?.fecha || hoyISO(),
     cliente: previa?.cliente_id || opciones.cliente || '',
     cant: new Map((previa?.items || []).map(it => [it.producto_id, it.cantidad])),
-    pago: 'yape', con: 0, otro: false, debo: false, resto: 'yape',
+    pago: 'yape', con: 0, otro: false, debo: false, resto: 'yape', vueltoMedio: previa?.vuelto_medio || 'efectivo',
     buscar: '', buscarCli: '', nuevoCliente: false, nuevoProducto: false, cambiarFecha: false,
   };
   if (previa) {
@@ -44,8 +40,10 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     else f.pago = previa.medio || 'yape';
     if (ajustePrevio) {
       f.con = previa.pagado_cent + ajustePrevio.monto_cent; f.debo = true;
-      f.otro = !rapidos(previa.total_cent).includes(f.con);
-    }
+    } else f.con = previa.con_cent || 0;
+    f.otro = !!f.con && !rapidos(previa.total_cent).includes(f.con);
+    // Fiada y con una parte ya pagada: marcarla pagada contaría esa parte dos veces
+    if (previa.fiado_cent) yaDio = pagadoDeFiada(datosNegocio(estado, negocioId), previa);
   }
 
   if (opciones.borrador) Object.assign(f, opciones.borrador);
@@ -158,17 +156,18 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     const tot = total();
     if (f.otro && f.con && f.con < tot) return `<p class="nota-venta c-gasto">Es menos que el total: faltan ${soles(tot - f.con)}. Si quedó debiendo, usa Fiado.</p>`;
     if (!r.vuelto) return '';
-    return `
-      <div class="caja-vuelto">
-        <strong>Vuelto: ${soles(r.vuelto)}</strong>
-        <div class="segmento" role="radiogroup" aria-label="Vuelto">
-          <button type="button" role="radio" data-debo="0" aria-checked="${!r.vueltoDebido}">Se lo di</button>
-          <button type="button" role="radio" data-debo="1" aria-checked="${!!r.vueltoDebido}" ${f.cliente ? '' : 'aria-disabled="true"'}>Le debo el vuelto</button>
-        </div>
-        ${r.vueltoDebido ? `<p class="nota-venta c-ingreso">Quedan ${soles(r.vueltoDebido)} a favor de ${esc(nombreCliente(f.cliente))}.</p>`
-          : !f.cliente ? '<p class="nota-venta">Para deberle el vuelto, elige el cliente.</p>' : ''}
-      </div>`;
+    return htmlVueltoDado(r.vuelto, { debo: !!r.vueltoDebido, vueltoMedio: f.vueltoMedio }, { puedeDeber: !!f.cliente,
+      nota: r.vueltoDebido ? `<p class="nota-venta c-ingreso">Quedan ${soles(r.vueltoDebido)} a favor de ${esc(nombreCliente(f.cliente))}.</p>`
+        : !f.cliente ? '<p class="nota-venta">Para deberle el vuelto, elige el cliente.</p>' : '' });
   }
+
+  /** La venta era fiada, ya dio una parte y ahora se marca pagada: se contaría dos veces. */
+  const seRepite = () => yaDio.dado > 0 && !quitar.length && f.cliente === previa.cliente_id && (f.pago === 'yape' || f.pago === 'efectivo');
+  const htmlSeRepite = () => `
+    <div class="aviso warn" role="alert"><strong>${esc(nombreCliente(f.cliente))} ya te dio ${soles(yaDio.dado)} de esta venta.</strong> Si la marcas pagada completa, ${yaDio.dado === 100 ? 'ese sol' : 'esa plata'} se cuenta dos veces.</div>
+    ${yaDio.falta ? `<button type="button" class="btn btn-primario btn-bloque" id="vCobrarResto">Cobrar lo que falta: ${soles(yaDio.falta)}</button>` : ''}
+    ${yaDio.abonos.length ? `<button type="button" class="btn btn-borde btn-bloque" id="vQuitar">Pagó todo junto: quitar ${yaDio.abonos.length > 1 ? 'los abonos' : 'el abono'}</button>` : ''}
+    <button type="button" class="btn btn-borde btn-bloque" id="vDejar">Dejar la venta como estaba</button>`;
 
   function htmlPago() {
     const tot = total();
@@ -179,21 +178,15 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     if (!opciones.includes(f.pago)) f.pago = 'yape';
     const r = cobro();
     let extra = '';
-    if (f.pago === 'fiado') {
+    if (seRepite()) extra = htmlSeRepite();
+    else if (f.pago === 'fiado') {
       extra = f.cliente && fav && tot ? htmlDescuento(r, fav)
         : f.cliente
         ? `<p class="nota-venta c-ahorro">Se suma a lo que debe ${esc(nombreCliente(f.cliente))}.</p>`
         : '<p class="nota-venta c-gasto">Elige el cliente para anotar el fiado.</p>';
     } else if (f.pago === 'efectivo' && tot > 0) {
-      const montos = rapidos(tot);
       extra = `
-        <div class="pago-con" role="radiogroup" aria-label="Pagó con"><span>Pagó con</span>
-          <button type="button" class="chip" role="radio" data-con="0" aria-checked="${!f.otro && (!f.con || f.con <= tot)}">Exacto</button>
-          ${montos.map(b => `<button type="button" class="chip" role="radio" data-con="${b}" aria-checked="${!f.otro && f.con === b}">${soles(b).replace('.00', '')}</button>`).join('')}
-          <button type="button" class="chip" role="radio" data-otro="1" aria-checked="${f.otro}">Otro</button>
-        </div>
-        ${f.otro ? `<div class="campo con-otro"><label for="vConOtro">¿Con cuánto pagó?</label>
-          <div class="monto-grande"><span>S/</span><input id="vConOtro" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${f.con ? centimosATexto(f.con) : ''}" /></div></div>` : ''}
+        ${htmlConCuanto(tot, f.otro || f.con > tot ? f : { ...f, con: 0 }, 'vConOtro')}
         <div id="vVuelto">${htmlVuelto(r)}</div>`;
     } else if (f.pago === 'saldo') {
       const falta = tot - r.saldo_cent;
@@ -212,6 +205,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
         ${opciones.map(o => `<button type="button" role="radio" data-pago="${o}" aria-checked="${f.pago === o}"
           ${(o === 'fiado' && !f.cliente) ? 'aria-disabled="true"' : ''}>${PAGOS[o]}</button>`).join('')}
       </div>
+      ${quitar.length && (f.pago === 'yape' || f.pago === 'efectivo') ? `<p class="nota-venta">Al guardar se quita${quitar.length > 1 ? 'n los abonos' : ' el abono'} de ${soles(yaDio.dado)}: queda como un solo pago.</p>` : ''}
       ${extra}`;
   }
 
@@ -245,6 +239,7 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     const tot = total();
     const btn = $('#vGuardar');
     btn.disabled = tot === 0;
+    btn.hidden = !!previa && seRepite();
     $('#vCuadre').hidden = !sinStock().length;
     btn.textContent = tot === 0 ? 'Agrega al menos un producto' : `${previa ? 'Guardar cambios' : 'Registrar venta'} · ${soles(tot)}`;
   }
@@ -305,12 +300,21 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
           if (b.dataset.debo === '1' && !f.cliente) { $('#vErr').textContent = 'Para deberle el vuelto, elige el cliente.'; return; }
           f.debo = b.dataset.debo === '1'; pintar('pago'); return;
         }
+        if (b.dataset.vm) { f.vueltoMedio = b.dataset.vm; pintar('pago'); return; }
+        if (b.id === 'vDejar') { cerrarHojaYVolver(); return; }
+        if (b.id === 'vQuitar') { quitar = yaDio.abonos; pintar('pago'); return; }
+        if (b.id === 'vCobrarResto') {
+          const { falta } = yaDio, medio = f.pago;
+          cerrarHojaYVolver();
+          setTimeout(() => abrirCobrar(negocioId, previa.cliente_id, { monto: falta, medio }), 300);
+          return;
+        }
         if (b.dataset.resto) { f.resto = b.dataset.resto; pintar('pago'); return; }
         if (b.id === 'vGuardar') return guardar();
         if (b.id === 'vAnular') return anular();
         if (b.id === 'vCuadre') {
           // Al corregir el stock se vuelve a esta misma venta
-          const borrador = { fecha: f.fecha, cliente: f.cliente, cant: new Map(f.cant), pago: f.pago, con: f.con, otro: f.otro, debo: f.debo, resto: f.resto };
+          const borrador = { fecha: f.fecha, cliente: f.cliente, cant: new Map(f.cant), pago: f.pago, con: f.con, otro: f.otro, debo: f.debo, resto: f.resto, vueltoMedio: f.vueltoMedio };
           const id = sinStock()[0].id;
           cerrarHojaYVolver();
           setTimeout(() => abrirCuadre(negocio, id, { alTerminar: () => abrirVenta(negocioId, previa, { borrador }) }), 300);
@@ -408,18 +412,22 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
     if (!tot) return;
     if ((f.pago === 'fiado' || (f.pago === 'saldo' && f.resto === 'fiado')) && !f.cliente) { $('#vErr').textContent = 'Para fiar, primero elige el cliente.'; return; }
     if (f.pago === 'efectivo' && f.otro && f.con && f.con < tot) { $('#vErr').textContent = `Pagó menos del total: faltan ${soles(tot - f.con)}. Si quedó debiendo, usa Fiado.`; return; }
-    const r = cobro();
+    if (seRepite()) return;
+    const r = cobro(), vuelto = r.vuelto - r.vueltoDebido;
+    const quitados = f.pago === 'yape' || f.pago === 'efectivo' ? quitar : [];
     const items = [...f.cant].filter(([, c]) => c > 0).map(([pid, cantidad]) => ({
       producto_id: pid,
       nombre: d.productos.find(p => p.id === pid)?.nombre || previa?.items.find(x => x.producto_id === pid)?.nombre || 'Producto',
       cantidad, precio_cent: precioDe(pid),
     }));
-    const venta = await guardarNegocio('neg_ventas', {
+    const [venta] = await guardarJuntos([{ tabla: 'neg_ventas', datos: {
       ...(previa ? { id: previa.id } : {}),
       negocio_id: negocioId, fecha: f.fecha, cliente_id: f.cliente, items, total_cent: tot,
       pagado_cent: r.pagado_cent, medio: r.medio, fiado_cent: r.fiado_cent, saldo_cent: r.saldo_cent,
       notas: previa?.notas || '',
-    });
+      // Con cuánto pagó y el vuelto que se le dio (exacto: 0)
+      con_cent: r.vuelto ? f.con : 0, vuelto_cent: vuelto, vuelto_medio: vuelto ? f.vueltoMedio : '',
+    } }, ...quitados.map(a => ({ tabla: 'neg_ajustes', datos: { id: a.id }, borrar: true }))]);
     // Vuelto pendiente ligado a la venta
     let ajuste = null;
     if (r.vueltoDebido) {
@@ -439,7 +447,8 @@ export function abrirVenta(negocioId, previa = null, opciones = {}) {
       accion: 'Deshacer', ms: 8000,
       alAccion: async () => {
         if (previa) {
-          await guardarNegocio('neg_ventas', previa);
+          await guardarNegocio('neg_ventas', { ...SIN_VUELTO, ...previa });
+          for (const a of quitados) await guardarNegocio('neg_ajustes', a);
           if (ajustePrevio) await guardarNegocio('neg_ajustes', ajustePrevio);
           else if (ajuste) await borrarNegocio('neg_ajustes', ajuste.id);
         } else {

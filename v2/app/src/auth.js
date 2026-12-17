@@ -50,7 +50,7 @@ function normalizarEmail(e) {
   return typeof e === 'string' ? e.trim().toLowerCase() : '';
 }
 
-function emailsPermitidos(env) {
+export function emailsPermitidos(env) {
   return String(env.EMAILS_PERMITIDOS || '')
     .split(',').map(normalizarEmail).filter(Boolean);
 }

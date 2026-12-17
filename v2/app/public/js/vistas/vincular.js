@@ -13,6 +13,7 @@ import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 import { htmlDisenos, ponerDiseno, disenoElegido, logoApp, logoCuenta, logoEfectivo } from './plastico.js';
 import { ordenarCuentas } from './pago-campo.js';
+import { nombrePila } from '../personas.js';
 
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 const limpio = t => t.trim().replace(/\s+/g, ' ');
@@ -28,21 +29,22 @@ const filaOpcion = (attr, logo, titulo, meta) => `
     <span class="der c-muted">${icono.der(18)}</span></button>`;
 
 /* ---------- Qué agregar ---------- */
-export function abrirAgregar() {
-  const ya = new Set(misCuentas().map(c => c.clase === 'efectivo' ? 'efectivo' : c.banco));
+/** persona: si la cuenta es de alguien por quien se anota (personas.js) */
+export function abrirAgregar(persona = null) {
+  const ya = new Set((persona ? estado.cuentas.filter(c => !c.archivado && c.persona_id === persona.id) : misCuentas()).map(c => c.clase === 'efectivo' ? 'efectivo' : c.banco));
   abrirHoja({
-    titulo: 'Agregar cuenta o tarjeta',
+    titulo: persona ? `Agregar cuenta de ${nombrePila(persona)}` : 'Agregar cuenta o tarjeta',
     cuerpo: `
       <div class="lista">
-        ${Object.entries(CUENTAS).filter(([k]) => !ya.has(k)).map(([k, c]) => filaOpcion(`data-cuenta="${k}"`, k === 'efectivo' ? logoEfectivo() : logoApp(k), c.nombre, c.sub)).join('')}
-        ${filaOpcion('data-tarjeta', logoIcono(icono.tarjeta(19)), 'Tarjeta de débito o crédito', 'De Interbank, BCP, BBVA u otro banco')}
+        ${Object.entries(CUENTAS).filter(([k]) => !ya.has(k)).map(([k, c]) => filaOpcion(`data-cuenta="${k}"`, k === 'efectivo' ? logoEfectivo() : logoApp(k), c.nombre, persona && k === 'efectivo' ? 'Lo que tiene en la mano' : c.sub)).join('')}
+        ${persona ? '' : filaOpcion('data-tarjeta', logoIcono(icono.tarjeta(19)), 'Tarjeta de débito o crédito', 'De Interbank, BCP, BBVA u otro banco')}
         ${filaOpcion('data-banco', logoIcono(icono.billetera(19)), 'Otra cuenta', 'De un banco u otra app, sin tarjeta')}
       </div>
-      <p class="ayuda">Los bancos no dejan leer tu saldo desde otra app. Lo escribes una vez y desde ahí se suma y resta con cada pago.${puedeCompartir() ? ' O toma una captura donde se vea tu saldo y compártela con Finanzas E&amp;K.' : ''}</p>`,
+      <p class="ayuda">Los bancos no dejan leer tu saldo desde otra app. Lo escribes una vez y desde ahí se suma y resta con cada pago.${!persona && puedeCompartir() ? ' O toma una captura donde se vea tu saldo y compártela con Finanzas E&amp;K.' : ''}</p>`,
     alMontar: hoja => {
-      hoja.querySelectorAll('[data-cuenta]').forEach(b => b.addEventListener('click', () => luego(() => abrirCuentaNueva(b.dataset.cuenta))));
-      hoja.querySelector('[data-tarjeta]').addEventListener('click', () => luego(() => abrirVincular()));
-      hoja.querySelector('[data-banco]').addEventListener('click', () => luego(() => abrirCuentaNueva('')));
+      hoja.querySelectorAll('[data-cuenta]').forEach(b => b.addEventListener('click', () => luego(() => abrirCuentaNueva(b.dataset.cuenta, null, persona))));
+      hoja.querySelector('[data-tarjeta]')?.addEventListener('click', () => luego(() => abrirVincular()));
+      hoja.querySelector('[data-banco]').addEventListener('click', () => luego(() => abrirCuentaNueva('', null, persona)));
     },
   });
 }
@@ -51,7 +53,7 @@ const nuevaCuenta = datos => {
   const ahora = new Date().toISOString();
   return {
     banco: '', desde: hoyISO(), abierta_en: ahora, comprobado_en: ahora,
-    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, tarjeta_de: '', ...datos,
+    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, tarjeta_de: '', persona_id: '', ...datos,
   };
 };
 const campoSaldo = (etiqueta, id) => `
@@ -61,20 +63,20 @@ const campoSaldo = (etiqueta, id) => `
 const leerSaldo = input => input.value.trim() ? aCentimos(input.value) : null;
 
 /** Crea Yape, Sip, efectivo o la cuenta de un banco, con el saldo de ahora. */
-export function crearCuenta(tipo, saldo_cent) {
+export function crearCuenta(tipo, saldo_cent, persona_id = '') {
   const c = CUENTAS[tipo];
-  return guardarNegocio('cuentas', nuevaCuenta({ nombre: c?.nombre || BANCOS[tipo], clase: c?.clase || 'banco', banco: tipo === 'efectivo' ? '' : tipo, saldo_cent }));
+  return guardarNegocio('cuentas', nuevaCuenta({ nombre: c?.nombre || BANCOS[tipo], clase: c?.clase || 'banco', banco: tipo === 'efectivo' ? '' : tipo, saldo_cent, persona_id }));
 }
 
 /** saldo: el que se leyó de una captura, para corregirlo */
-export function abrirCuentaNueva(tipo, saldo = null) {
+export function abrirCuentaNueva(tipo, saldo = null, persona = null) {
   const c = CUENTAS[tipo] || (BANCOS[tipo] ? { nombre: BANCOS[tipo] } : null);
   abrirHoja({
-    titulo: c ? c.nombre : 'Otra cuenta',
+    titulo: persona ? (c ? `${c.nombre} de ${nombrePila(persona)}` : `Otra cuenta de ${nombrePila(persona)}`) : c ? c.nombre : 'Otra cuenta',
     cuerpo: `
       <form id="fCta" novalidate autocomplete="off">
         ${c ? '' : '<div class="campo"><label for="cNombre">Nombre</label><input id="cNombre" class="entrada" maxlength="40" placeholder="Ej: ahorros, otra app" /></div>'}
-        ${campoSaldo(tipo === 'efectivo' ? '¿Cuánto tienes en la mano ahora?' : c ? `¿Cuánto dice ${c.nombre} ahora?` : '¿Cuánto tienes ahora?', 'cSaldo')}
+        ${campoSaldo(persona ? (tipo === 'efectivo' ? `¿Cuánto tiene ${nombrePila(persona)} en la mano ahora?` : c ? `¿Cuánto dice su ${c.nombre} ahora?` : '¿Cuánto tiene ahora?') : tipo === 'efectivo' ? '¿Cuánto tienes en la mano ahora?' : c ? `¿Cuánto dice ${c.nombre} ahora?` : '¿Cuánto tienes ahora?', 'cSaldo')}
         <p class="ayuda" style="text-align:left">Cuenta desde este momento. Lo que ya anotaste antes no cambia este saldo.</p>
         <div id="cErr" class="error-campo" aria-live="polite"></div>
       </form>`,
@@ -88,8 +90,8 @@ export function abrirCuentaNueva(tipo, saldo = null) {
         const nombre = c ? c.nombre : limpio($('#cNombre').value), saldo_cent = leerSaldo($('#cSaldo'));
         if (!nombre) { $('#cErr').textContent = 'Escribe un nombre'; $('#cNombre').focus(); return; }
         if (saldo_cent === null) { $('#cErr').textContent = 'Escribe cuánto hay (0 si está vacía)'; $('#cSaldo').focus(); return; }
-        if (c) await crearCuenta(tipo, saldo_cent);
-        else await guardarNegocio('cuentas', nuevaCuenta({ nombre, clase: 'banco', banco: 'otro', saldo_cent }));
+        if (c) await crearCuenta(tipo, saldo_cent, persona?.id || '');
+        else await guardarNegocio('cuentas', nuevaCuenta({ nombre, clase: 'banco', banco: 'otro', saldo_cent, persona_id: persona?.id || '' }));
         cerrarHojaYVolver();
         aviso(`${nombre}: empieza con ${soles(saldo_cent)}`);
       });
@@ -280,7 +282,7 @@ export function abrirEditarCuenta(c) {
           <input id="cNombre" class="entrada" maxlength="40" value="${esc(c.nombre)}" /></div>
         <div id="cErr" class="error-campo" aria-live="polite"></div>
       </form>
-      ${c.clase === 'efectivo' ? '' : `<div class="lista">${filaOpcion('data-tj', logoIcono(icono.tarjeta(19)),
+      ${c.clase === 'efectivo' || c.persona_id ? '' : `<div class="lista">${filaOpcion('data-tj', logoIcono(icono.tarjeta(19)),
         c.tarjeta ? c.tarjeta_nombre : 'Vincular una tarjeta', c.tarjeta ? 'Cambiar color, nombre o los últimos 4 números' : 'Si tienes una de débito de esta cuenta')}</div>`}`,
     pie: `<button type="submit" form="fCta" class="btn btn-primario btn-bloque">Guardar</button>
       <button type="button" class="btn-texto" id="cDejar">Ya no uso esta cuenta</button>`,

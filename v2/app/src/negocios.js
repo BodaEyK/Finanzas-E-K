@@ -67,6 +67,18 @@ const coord = max => v => typeof v === 'number' && Number.isFinite(v) && Math.ab
 const puntosDeRuta = v => Array.isArray(v) && v.length >= 2 && v.length <= MAX_PUNTOS
   && v.every((p, i) => typeof p === 'string' && ID_RE.test(p) && p !== v[i - 1]) ? [...v] : FALLA;
 
+/* A qué cuenta entra el Yape de un negocio y desde cuándo (la última vale) */
+const yapeCuentas = v => Array.isArray(v) && v.length <= 50 && v.every(x => x && typeof x === 'object'
+  && typeof x.cuenta_id === 'string' && (x.cuenta_id === '' || ID_RE.test(x.cuenta_id)) && instante(x.desde) !== FALLA)
+  ? v.map(x => ({ cuenta_id: x.cuenta_id, desde: x.desde })) : FALLA;
+
+/* El vuelto no puede ser más de lo que dio de más */
+const vueltoMal = (f, pagado) => {
+  if (!f.vuelto_cent) return null;
+  if (!f.vuelto_medio) return 'falta por dónde se dio el vuelto';
+  return f.con_cent === pagado + f.vuelto_cent ? null : 'el vuelto no cuadra';
+};
+
 function items(v) {
   if (!Array.isArray(v) || v.length < 1 || v.length > MAX_ITEMS) return FALLA;
   const lista = [];
@@ -86,11 +98,13 @@ function items(v) {
 // json: columnas guardadas como texto JSON
 const DEF = {
   negocios: {
+    json: ['yape_cuentas'],
     campos: {
       nombre: texto(60, true), icono, usa_stock: bool, permite_fiado: bool, archivado: bool,
       yape_numero: opcional(celular), yape_nombre: opcional(texto(40)),
+      yape_cuentas: opcional(yapeCuentas),
     },
-    conservar: { yape_numero: "''", yape_nombre: "''" },
+    conservar: { yape_numero: "''", yape_nombre: "''", yape_cuentas: "'[]'" },
   },
   neg_productos: {
     campos: {
@@ -108,7 +122,9 @@ const DEF = {
       negocio_id: idRef(), fecha, cliente_id: idRef(false), items,
       total_cent: cent(0), pagado_cent: cent(0), medio: opcion(MEDIOS),
       fiado_cent: cent(0), saldo_cent: cent(0), notas: texto(200),
+      con_cent: opcional(cent(0)), vuelto_cent: opcional(cent(0)), vuelto_medio: opcional(opcion(MEDIOS)),
     },
+    conservar: { con_cent: '0', vuelto_cent: '0', vuelto_medio: "''" },
     revisar: f => {
       const suma = f.items.reduce((s, it) => s + it.cantidad * it.precio_cent, 0);
       if (suma !== f.total_cent) return 'el total no coincide con los productos';
@@ -116,7 +132,7 @@ const DEF = {
       if ((f.fiado_cent || f.saldo_cent) && !f.cliente_id) return 'fiado o saldo sin cliente';
       if (f.pagado_cent > 0 && !f.medio) return 'falta el medio de pago';
       if (f.pagado_cent === 0 && f.medio) return 'medio de pago sin monto';
-      return null;
+      return vueltoMal(f, f.pagado_cent);
     },
   },
   neg_compras: {
@@ -219,10 +235,13 @@ const DEF = {
       saldo_cent: entero(-MAX_CENT, MAX_CENT), desde: fecha, abierta_en: instante, comprobado_en: instante,
       tarjeta: bool, tarjeta_nombre: texto(40), tarjeta_banco: opcion(BANCOS), termina: cuatro, diseno: opcion(DISENOS), archivado: bool,
       tarjeta_de: opcional(idRef(false)),   // otra cuenta suya: la dueña de la tarjeta de débito
+      persona_id: opcional(idRef(false)),   // de quién es, si no es de quien la creó
     },
-    conservar: { tarjeta_de: "''" },
+    conservar: { tarjeta_de: "''", persona_id: "''" },
     revisar: f => f.tarjeta_de && (f.tarjeta || f.tarjeta_de === f.id) ? 'una cuenta con tarjeta no va dentro de otra' : null,
   },
+  // No es de negocios: alguien de la casa que todavía no usa la app
+  personas: { soloDueno: true, campos: { nombre: texto(40, true) } },
   cuenta_movs: {
     soloDueno: true,
     campos: {
@@ -245,8 +264,10 @@ const DEF = {
     campos: {
       negocio_id: idRef(), cliente_id: idRef(), fecha, tipo: opcion(TIPOS_AJUSTE),
       monto_cent: cent(1), medio: opcion(MEDIOS), notas: texto(200),
+      con_cent: opcional(cent(0)), vuelto_cent: opcional(cent(0)), vuelto_medio: opcional(opcion(MEDIOS)),
     },
-    revisar: f => f.tipo === '' ? 'tipo inválido' : null,
+    conservar: { con_cent: '0', vuelto_cent: '0', vuelto_medio: "''" },
+    revisar: f => f.tipo === '' ? 'tipo inválido' : vueltoMal(f, f.monto_cent),
   },
 };
 
@@ -303,7 +324,7 @@ function escritor(tabla) {
        modificado_por = excluded.modificado_por, rev = excluded.rev
      ${soloDueno ? `WHERE ${tabla}.creado_por = excluded.modificado_por` : ''}`;
   return (env, f, email, ahora) => env.DB.prepare(sql).bind(
-    f.id, ...cols.map(c => json.includes(c) ? JSON.stringify(f[c]) : f[c]),
+    f.id, ...cols.map(c => json.includes(c) && f[c] !== null ? JSON.stringify(f[c]) : f[c]),
     f.borrado, email, anotadoEn(f.creado_en, ahora), f.actualizado_en);
 }
 

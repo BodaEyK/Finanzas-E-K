@@ -2,7 +2,7 @@
 
 import { resumenMes, gastoPorCategoria, presupuestoVigente, compararConMesAnterior } from '../calculos.js';
 import { soles, solesConSigno, fechaCorta, esc, nombreMes, mesActual, mesCorto, sumarMeses, hoyISO } from '../formato.js';
-import { estado, nombreDe, estaPendiente, avisar } from '../estado.js';
+import { estado, estaPendiente, avisar } from '../estado.js';
 import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { textoHora, masNuevo } from '../momento.js';
@@ -10,9 +10,12 @@ import { conQue } from '../cuentas.js';
 import { viajeDe, nombreRuta } from '../rutas.js';
 import { icono, iconoCategoria, iconoMovimiento, chipIcono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
+import { esMio, dueno } from '../personas.js';
+import { cajaDe, gastoDeCaja, nombreCortoNegocio } from '../negocio.js';
 import { abrirMovimiento } from './gasto.js';
 import { htmlCuentasInicio, conectarCuentasInicio } from './cuentas.js';
 import { htmlRevisarInicio, conectarRevisarInicio } from './por-revisar.js';
+import { htmlPasar, conectarPasar } from './persona.js';
 
 const MAX_BARRAS = 5;
 const MESES = 6;
@@ -57,7 +60,7 @@ export function vistaInicio(cont) {
       </button>`;
   };
 
-  const ultimos = [...r.txMes].sort(masNuevo).slice(0, 4);
+  const ultimos = [...r.txMes].filter(t => !gastoDeCaja(t, estado.transacciones)).sort(masNuevo).slice(0, 4);
   const esteMes = estado.mes === mesActual();
 
   cont.innerHTML = `
@@ -76,6 +79,7 @@ export function vistaInicio(cont) {
       </div>
     </section>
 
+    ${htmlPasar()}
     ${htmlRevisarInicio()}
     ${htmlCuentasInicio()}
     ${avisoMensual()}
@@ -106,6 +110,7 @@ export function vistaInicio(cont) {
     </div>`;
 
   conectarRevisarInicio(cont);
+  conectarPasar(cont);
   conectarCuentasInicio(cont);
   cont.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.id);
@@ -236,16 +241,17 @@ function abrirOtras(resto) {
 }
 
 export function filaMovimiento(t, { fecha = true } = {}) {
-  const quien = t.creado_por && t.creado_por !== estado.usuario?.email ? nombreDe(t.creado_por) : '';
+  const caja = cajaDe(t, estado.transacciones);
+  const con = caja ? nombreCortoNegocio(estado.negocios.find(n => n.id === caja.negocio_id), false) : conQue(t, estado.cuentas).corto;
   const viaje = viajeDe(t), ruta = viaje ? nombreRuta(viaje.puntos, estado.lugares) : '';
-  const meta = [t.categoria, t.evento, conQue(t, estado.cuentas).corto, textoHora(t), quien].filter(Boolean).map(esc).join(' · ');
+  const meta = [t.categoria, t.evento, con, textoHora(t)].filter(Boolean).map(esc).join(' · ');
   return `
     <button type="button" class="mov mov-tx" data-id="${esc(t.id)}">
       ${chipIcono(iconoMovimiento(t), t.tipo === 'Ingreso' ? 'ingreso' : '')}
       <span class="izq">
         <span class="linea"><span class="desc">${esc(t.descripcion)}</span><span class="monto${t.tipo === 'Ingreso' ? ' c-ingreso' : ''}">${solesConSigno(t.monto_cent, t.tipo)}</span></span>
         ${ruta && ruta !== t.descripcion ? `<span class="recorrido">${esc(ruta)}</span>` : ''}
-        <span class="linea"><span class="meta completa">${meta}</span>${estaPendiente('transacciones', t.id) ? '<span class="pend">Pendiente</span>' : fecha ? `<span class="meta dia-tx">${esc(fechaCorta(t.fecha))}</span>` : ''}</span>
+        <span class="linea"><span class="meta completa">${meta}${esMio(t) ? '' : ` <span class="pildora persona">${esc(dueno(t))}</span>`}</span>${estaPendiente('transacciones', t.id) ? '<span class="pend">Pendiente</span>' : fecha ? `<span class="meta dia-tx">${esc(fechaCorta(t.fecha))}</span>` : ''}</span>
       </span>
     </button>`;
 }

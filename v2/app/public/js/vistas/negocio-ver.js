@@ -3,7 +3,7 @@
    Las ventas se pueden buscar por cliente o producto y filtrar por pago. */
 
 import { conHora, masNuevo } from '../momento.js';
-import { datosNegocio, resumenNegocio, resumenDia, pendientePorVenta } from '../negocio.js';
+import { datosNegocio, resumenNegocio, resumenDia, pendientePorVenta, gastoDeCaja, textoVuelto } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, mesCorto, nombreMes, normalizar } from '../formato.js';
 import { estado } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
@@ -12,6 +12,7 @@ import { rutaNegocio, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, 
 import { htmlCasa, htmlListaCasa, abrirPasarCasa } from './negocio-casa.js';
 import { abrirExcelNegocio } from './negocio-excel.js';
 import { abrirDatosNegocio } from './negocio-cobro.js';
+import { abrirMovimiento } from './gasto.js';
 
 const MEDIO = { yape: 'Yape/Plin', efectivo: 'Efectivo' };
 const FILTROS_PAGO = [['', 'Todas'], ['fiado', 'Fiado'], ['yape', 'Yape/Plin'], ['efectivo', 'Efectivo'], ['saldo', 'Con saldo']];
@@ -132,7 +133,8 @@ function pintarResumen(cont, negocio) {
   a.querySelector('#nDatos').addEventListener('click', () => abrirDatosNegocio(estado.negocios.find(n => n.id === negocioId) || negocio));
   a.querySelectorAll('[data-casa]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.casa);
-    if (t) abrirPasarCasa(negocio, t);
+    if (!t) return;
+    if (gastoDeCaja(t, estado.transacciones)) abrirMovimiento(t); else abrirPasarCasa(negocio, t);
   }));
 }
 
@@ -192,6 +194,7 @@ function pintarVentas(cont, negocio) {
     if (v.pagado_cent) pagos.push(mixta ? `<span class="parte ${v.medio}">${soles(v.pagado_cent)} ${v.medio === 'yape' ? 'Yape/Plin' : 'efectivo'}</span>` : MEDIO[v.medio] || 'Pagado');
     if (v.saldo_cent) pagos.push(mixta ? `<span class="parte saldo">${soles(v.saldo_cent)} con su saldo</span>` : 'con su saldo');
     if (v.fiado_cent) pagos.push(etiquetaFiado(v, pendiente.get(v.id), soles));
+    if (v.con_cent) pagos.push(esc(textoVuelto(v, soles).replace(/^P/, 'p')));
     const vuelto = estado.neg_ajustes.find(a => a.id === `${v.id}-vuelto`);
     if (vuelto) pagos.push(`<span class="c-ingreso">le debes ${soles(vuelto.monto_cent)}</span>`);
     const prod = d.productos.find(p => p.id === v.items[0]?.producto_id);

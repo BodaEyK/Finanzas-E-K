@@ -16,11 +16,16 @@ import { abrirRegistro } from './registro.js';
 import { verEnMapa } from './mapa.js';
 import { viajeDe, nombreRuta, MEDIOS } from '../rutas.js';
 import { mapaRecorrido } from './viaje-campo.js';
+import { esMio, dueno } from '../personas.js';
+import { cajaDe, gastoDeCaja, nombreCortoNegocio } from '../negocio.js';
 
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 
 /** Un gasto se abre con su detalle; un ingreso, directo para editar. */
-export const abrirMovimiento = t => t.tipo === 'Gasto' ? abrirGasto(t) : abrirRegistro(t);
+export const abrirMovimiento = t => {
+  const gasto = gastoDeCaja(t, estado.transacciones) || (t.tipo === 'Gasto' ? t : null);   // un "A la casa" unido a su gasto
+  return gasto ? abrirGasto(gasto) : abrirRegistro(t);
+};
 
 /** "sábado 12 dic" o, corto, "sáb 12 dic" */
 function diaLargo(iso, weekday = 'long') {
@@ -30,15 +35,17 @@ function diaLargo(iso, weekday = 'long') {
 
 /** Los datos del gasto, uno por línea: [nombre, valor] */
 function datosDe(t, viaje) {
-  const mio = !t.creado_por || t.creado_por === estado.usuario?.email, anotado = anotadoEn(t);
+  const mio = esMio(t), ajeno = !!t.creado_por && t.creado_por !== estado.usuario?.email, anotado = anotadoEn(t), caja = cajaDe(t, estado.transacciones);
+  const negocio = caja && estado.negocios.find(n => n.id === caja.negocio_id);
   const notas = canalDe(t) === 'plin' ? (t.notas || '').replace(/^plin\s*(·\s*)?/i, '') : t.notas;
   return [
     viaje && ['Recorrido', nombreRuta(viaje.puntos, estado.lugares)],
     viaje && ['En qué', `${MEDIOS[viaje.medio].emoji} ${MEDIOS[viaje.medio].nombre}${viaje.tramos.length > 1 ? ` · ${viaje.tramos.map(centimosATexto).join(' + ')}` : ''}`],
-    [mio ? 'Con qué pagaste' : 'Con qué pagó', conQue(t, estado.cuentas, mio ? 'tu' : 'su').largo],
+    !mio && ['Quién pagó', dueno(t)],
+    [mio ? 'Con qué pagaste' : 'Con qué pagó', caja ? `Plata de ${nombreCortoNegocio(negocio)}, ${caja.medio === 'yape' ? 'por Yape' : 'en efectivo'}` : conQue(t, estado.cuentas, mio ? 'tu' : 'su').largo],
     ['Evento', t.evento],
     ['Notas', notas],
-    (anotado || !mio) && ['Anotado', [anotado && `${diaLargo(anotado.dia, 'short')}, ${hora12(anotado.hm)}`, !mio && `por ${nombreDe(t.creado_por)}`].filter(Boolean).join(' ')],
+    (anotado || ajeno) && ['Anotado', [anotado && `${diaLargo(anotado.dia, 'short')}, ${hora12(anotado.hm)}`, ajeno && `por ${nombreDe(t.creado_por)}`].filter(Boolean).join(' ')],
   ].filter(x => x && x[1]);
 }
 

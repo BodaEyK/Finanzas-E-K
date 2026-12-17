@@ -30,6 +30,49 @@ export function datosNegocio(fuente, negocioId) {
   };
 }
 
+/* ---------- Un gasto de la casa pagado con la caja del negocio ----------
+   El gasto y su "A la casa" van juntos: el segundo lleva el id del primero. */
+export const idCaja = gastoId => `${gastoId}-caja`;
+/** El "A la casa" de un gasto (null si no se pagó con la plata de un negocio). */
+export const cajaDe = (t, transacciones) => t.tipo === 'Gasto' && transacciones.find(x => x.id === idCaja(t.id)) || null;
+/** El gasto al que acompaña un "A la casa" (null si se pasó la plata sin más). */
+export const gastoDeCaja = (t, transacciones) => t.tipo === 'Ingreso' && t.id.endsWith('-caja') && transacciones.find(x => x.id === t.id.slice(0, -5)) || null;
+/** "la Tiendita" si el nombre empieza así; si no, el nombre completo. */
+export function nombreCortoNegocio(n, conArticulo = true) {
+  const tienda = /^(tiendita|tienda|bodeguita|bodega)\b/i.exec(n?.nombre || '')?.[0];
+  return tienda ? `${conArticulo ? 'la ' : ''}${tienda}` : n?.nombre || 'negocio';
+}
+
+/** La cuenta a la que entra hoy el Yape del negocio ('' = no se eligió). */
+export const yapeActual = n => n?.yape_cuentas?.at(-1)?.cuenta_id || '';
+/** Lo que movió el Yape del negocio en esta cuenta: [{ fila, texto, monto, negocio }]
+    Solo lo anotado después de elegirla: lo anterior ya estaba en el saldo que se escribió. */
+export function yapeEnCuenta(c, datos) {
+  const xs = [];
+  for (const n of datos.negocios || []) {
+    if (!n.yape_cuentas?.some(y => y.cuenta_id === c.id)) continue;
+    const d = datosNegocio(datos, n.id), nombres = Object.fromEntries(d.clientes.map(x => [x.id, x.nombre]));
+    for (const p of d.productos) nombres[p.id] = p.nombre;
+    // Un pago que ya entró a otra cuenta (se confirmó desde su aviso) no se cuenta aquí
+    const aparte = new Set((datos.cuenta_movs || []).filter(m => m.id.endsWith('-cta')).map(m => m.id.slice(0, -4)));
+    for (const m of movimientosCaja(d, nombres)) {
+      const anotado = m.ref.creado_en || m.ref.actualizado_en || '';
+      if (m.medio !== 'yape' || aparte.has(m.ref.id) || anotado < c.abierta_en) continue;
+      if (n.yape_cuentas.findLast(y => y.desde <= anotado)?.cuenta_id !== c.id) continue;
+      xs.push({ fila: m.ref, texto: textoCaja(m, nombres), monto: m.monto, negocio: n });
+    }
+  }
+  return xs;
+}
+function textoCaja(m, nombres) {
+  if (m.tipo === 'venta') return `Venta: ${m.ref.items.map(it => `${it.cantidad} ${it.nombre}`).join(', ')}`;
+  if (m.tipo === 'a_casa') return `A la casa${m.ref.notas ? `: ${m.ref.notas}` : ''}`;
+  return m.texto;
+}
+
+/** "Pagó con S/ 5.00 · vuelto S/ 3.50" ('' si pagó exacto o no se anotó) */
+export const textoVuelto = (f, soles) => f.con_cent ? `Pagó con ${soles(f.con_cent)}${f.vuelto_cent ? ` · vuelto ${soles(f.vuelto_cent)}` : ''}` : '';
+
 const enMes = (fecha, mes) => !mes || fecha.slice(0, 7) === mes;
 
 /** Por producto: comprado, vendido, ajustado (pérdidas y conteos), stock,
@@ -292,6 +335,17 @@ export function pendientePorVenta(d) {
   return res;
 }
 
+/** Lo que el cliente ya dio de una venta fiada: { dado, falta, abonos }
+    abonos: los que cubren justo eso ([] si no se puede saber cuáles son). */
+export function pagadoDeFiada(d, venta) {
+  const falta = pendientePorVenta(d).get(venta.id) ?? 0, dado = venta.fiado_cent - falta;
+  if (dado <= 0) return { dado: 0, falta, abonos: [] };
+  const despues = d.ajustes.filter(a => a.tipo === 'abono' && a.cliente_id === venta.cliente_id && a.fecha >= venta.fecha);
+  const justo = despues.find(a => a.monto_cent === dado);
+  const suma = despues.reduce((s, a) => s + a.monto_cent, 0);
+  return { dado, falta, abonos: justo ? [justo] : suma === dado ? despues : [] };
+}
+
 /* ============================================================
    Caja del negocio: cuánta plata debería haber en efectivo y en Yape.
 
@@ -311,11 +365,17 @@ export function movimientosCaja(d, nombres = {}) {
   const poner = (fecha, orden, medio, monto, tipo, texto, ref) => {
     if (monto) mov.push({ fecha, orden: orden || '', medio: medioCaja(medio), monto, tipo, texto, ref });
   };
-  for (const v of d.ventas) if (v.pagado_cent) poner(v.fecha, v.actualizado_en, v.medio, v.pagado_cent, 'venta', 'Venta', v);
+  // El vuelto que salió por otro lado (pagó en efectivo y se le yapeó el vuelto) son dos movimientos
+  const conVuelto = (f, tipo, texto, cli) => {
+    const aparte = f.vuelto_cent && f.vuelto_medio && medioCaja(f.vuelto_medio) !== medioCaja(f.medio) ? f.vuelto_cent : 0;
+    poner(f.fecha, f.actualizado_en, f.medio, (tipo === 'venta' ? f.pagado_cent : f.monto_cent) + aparte, tipo, texto, f);
+    poner(f.fecha, f.actualizado_en, f.vuelto_medio, -aparte, 'vuelto', `Vuelto a ${cli}`, f);
+  };
+  for (const v of d.ventas) if (v.pagado_cent) conVuelto(v, 'venta', 'Venta', nombres[v.cliente_id] || 'cliente');
   for (const a of d.ajustes) {
     const cli = nombres[a.cliente_id] || 'cliente';
     if (a.tipo === 'le_devolvi') poner(a.fecha, a.actualizado_en, a.medio, -a.monto_cent, 'ajuste', `Le devolviste a ${cli}`, a);
-    else poner(a.fecha, a.actualizado_en, a.medio, a.monto_cent, 'ajuste', a.tipo === 'abono' ? `Cobro a ${cli}` : `Adelanto de ${cli}`, a);
+    else conVuelto(a, 'ajuste', a.tipo === 'abono' ? `Cobro a ${cli}` : `Adelanto de ${cli}`, cli);
   }
   for (const c of d.compras) if (c.pago === 'efectivo' || c.pago === 'yape')
     poner(c.fecha, c.actualizado_en, c.pago, -c.costo_cent, 'compra', `Compra: ${nombres[c.producto_id] || 'producto'}`, c);

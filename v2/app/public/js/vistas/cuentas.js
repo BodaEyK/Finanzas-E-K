@@ -1,10 +1,11 @@
 /* ============================================================
    Cuentas y tarjetas: cuánto hay en cada una, sus movimientos con el
    saldo después de cada uno, y comprobar el saldo real.
-   Los dos ven todas; cada persona corrige solo las suyas.
+   Los dos ven todas; cada persona corrige solo las suyas (y las de
+   quien todavía no usa la app, si las anota por ella: personas.js).
    ============================================================ */
 
-import { estado, guardarNegocio, guardarJuntos, nombreDe } from '../estado.js';
+import { estado, guardarNegocio, guardarJuntos } from '../estado.js';
 import { movimientosCuenta, saldoCuenta, mesDeCuenta, comprobacion, nombreCorto, tienePlin, tarjetaDeCuenta, canalDe } from '../cuentas.js';
 import { conHora, horaDeIso } from '../momento.js';
 import { misCuentas } from '../revisar.js';
@@ -13,25 +14,28 @@ import { soles, aCentimos, centimosATexto, hoyISO, mesActual, mesSolo, fechaCort
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 import { htmlPlastico, miniPlastico, logoCuenta, logoLetra, colorCuenta, logoApp } from './plastico.js';
-import { tarjetasActivas, nombrePila, ordenarCuentas } from './pago-campo.js';
+import { tarjetasActivas, ordenarCuentas } from './pago-campo.js';
 import { abrirAgregar, abrirEditarCuenta } from './vincular.js';
 import { abrirRegistro } from './registro.js';
 import { abrirMovimiento as abrirGastoOIngreso } from './gasto.js';
 import { cuentaDe } from './tarjeta.js';
+import { otras, esMio, esDe, dueno, nombreCuenta, misPersonas } from '../personas.js';
+import { yapeActual, datosNegocio, cajaNegocio, nombreCortoNegocio } from '../negocio.js';
+import { rutaNegocio } from './negocio-comun.js';
+import { abrirPersona, htmlPasar, conectarPasar } from './persona.js';
 
 const PRIMEROS = 40;
 const CLAVE_NOTA = 'cuentas-nota-vista';
-let filtro = 'mias';            // 'mias' · 'todas' · email de la otra persona
+let filtro = 'mias';            // 'mias' · 'todas' · id de la otra persona
 let mostrados = PRIMEROS, abierta = '';
 
 const activas = () => ordenarCuentas(estado.cuentas.filter(c => !c.archivado));
-const esMia = c => c.creado_por === estado.usuario?.email;
-/** "Débito", "Yape"… como la llama su dueño. */
-const corta = c => nombreCorto(c, activas().filter(x => x.creado_por === c.creado_por));
+const puedo = c => c.creado_por === estado.usuario?.email;   // corregirla: quien la anota
+/** "Débito", "Yape"… como la llama su dueño; "Yape de Ana" si la anotas por ella. */
+const corta = c => c.persona_id ? nombreCuenta(c) : nombreCorto(c, activas().filter(x => !x.persona_id && x.creado_por === c.creado_por));
 const conSigno = cent => `${cent < 0 ? '− ' : ''}${soles(Math.abs(cent))}`;
 const masMenos = cent => `${cent < 0 ? '−' : '+'} ${soles(Math.abs(cent))}`;
 const numero = cent => `${cent < 0 ? '− ' : ''}${soles(Math.abs(cent)).replace(/^S\/\s*/, '')}`;
-const pila = email => nombreDe(email).split(' ')[0];
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 const diaMes = iso => `${Number(iso.slice(8))} de ${mesSolo(iso.slice(0, 7))}`;
 const rutaCuenta = c => `#/cuentas?c=${encodeURIComponent(c.id)}`;
@@ -80,22 +84,23 @@ export function vistaCuentas(cont) {
     return;
   }
   abierta = '';
-  const otros = estado.miembros.filter(m => m.email !== estado.usuario?.email);
-  if (filtro !== 'mias' && filtro !== 'todas' && !otros.some(m => m.email === filtro)) filtro = 'mias';
-  const ajenas = filtro !== 'mias' && filtro !== 'todas';
-  const deEsta = x => filtro === 'todas' || x.creado_por === (ajenas ? filtro : estado.usuario?.email);
+  const otros = otras(), otra = otros.find(o => o.id === filtro) || null;   // otra: la persona que se está viendo
+  if (filtro !== 'mias' && filtro !== 'todas' && !otra) filtro = 'mias';
+  const anoto = !!otra?.persona && misPersonas().includes(otra.persona);       // sus cuentas las lleva este usuario
+  const conUsuario = otros.filter(o => !o.persona);
+  const deEsta = x => filtro === 'todas' || (otra ? esDe(x, otra) : esMio(x));
   const cuentas = activas().filter(deEsta), tarjetas = tarjetasActivas().filter(deEsta);
   const total = cuentas.reduce((s, x) => s + saldoCuenta(x, estado), 0);
   const chip = (v, n) => `<button type="button" class="chip" role="radio" data-filtro="${esc(v)}" aria-checked="${filtro === v}">${esc(n)}</button>`;
-  const de = x => filtro === 'todas' && !esMia(x) ? `${pila(x.creado_por)} · ` : '';
+  const de = x => filtro === 'todas' && !esMio(x) && !x.persona_id ? `${dueno(x)} · ` : '';
 
   const fila = x => {
     const comp = comprobacion(x);
-    const que = x.clase === 'efectivo' ? 'Lo que tienes en la mano' : x.tarjeta ? `Para pagar: tarjeta${tienePlin(x) ? ' y Plin' : ''}` : tarjetaDeCuenta(x, cuentas) ? 'Tu ahorro, aparte' : '';
+    const que = x.persona_id ? (puedo(x) ? 'Lo anotas tú' : 'Lo anota otra persona') : x.clase === 'efectivo' ? 'Lo que tienes en la mano' : x.tarjeta ? `Para pagar: tarjeta${tienePlin(x) ? ' y Plin' : ''}` : tarjetaDeCuenta(x, cuentas) ? 'Tu ahorro, aparte' : '';
     const sub = que || (comp.vigente ? comp.texto : 'Solo cuenta');
     return `
       <a class="mov" href="${rutaCuenta(x)}">${logoCuenta(x)}
-        <span class="izq"><span class="desc" style="display:block">${esc(x.nombre)}</span><span class="meta completa" style="display:block">${esc(de(x) + sub)}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(x.persona_id ? nombreCuenta(x) : x.nombre)}</span><span class="meta completa" style="display:block">${esc(de(x) + sub)}</span>
           ${comp.vigente ? '' : `<span class="pildora pendiente">${esc(comp.texto)}</span>`}</span>
         <span class="der"><span class="monto">${conSigno(saldoCuenta(x, estado))}</span></span></a>`;
   };
@@ -113,19 +118,43 @@ export function vistaCuentas(cont) {
         <span class="der"><span class="monto">${soles(k.deuda)}</span></span></a>`;
   };
   cont.innerHTML = `
-    ${otros.length ? `<div class="chips" role="radiogroup" aria-label="De quién">${chip('mias', 'Mías')}${otros.map(m => chip(m.email, nombrePila(m))).join('')}${chip('todas', otros.length > 1 ? 'Todas' : 'Los dos')}</div>` : ''}
+    ${otros.length ? `<div class="chips" role="radiogroup" aria-label="De quién">${chip('mias', 'Mías')}${otros.map(o => chip(o.id, o.nombre)).join('')}${chip('todas', otros.length > 1 ? 'Todas' : 'Los dos')}</div>`
+      : `<div class="chips"><button type="button" class="chip chip-nuevo" id="ctaPersona">${icono.mas(16)}Anotar por otra persona</button></div>`}
+    ${anoto ? htmlPasar({ id: otra.persona.id, siempre: true }) : filtro === 'mias' ? htmlPasar() : ''}
     ${cuentas.length ? `
-      <section class="card cta-total"><p class="et">Total hoy</p><p class="total">${conSigno(total)}</p><p class="ayuda">Sin contar lo que debes en la tarjeta de crédito</p></section>
+      <section class="card cta-total"><p class="et">${otra ? `Total de ${esc(otra.nombre)} hoy` : 'Total hoy'}</p><p class="total">${conSigno(total)}</p><p class="ayuda">${otra ? 'No se suma a tu total' : 'Sin contar lo que debes en la tarjeta de crédito'}</p></section>
       ${conTarjeta.map(bloqueTarjeta).join('')}
-      ${sueltas.length ? `${conTarjeta.length ? '<div class="sm-tit">OTRAS CUENTAS</div>' : ''}<div class="lista">${sueltas.map(fila).join('')}</div>` : ''}` : `
+      ${sueltas.length ? `${conTarjeta.length ? '<div class="sm-tit">OTRAS CUENTAS</div>' : ''}<div class="lista">${sueltas.map(fila).join('')}</div>` : ''}
+      ${filtro === 'todas' ? '' : cuentas.map(x => htmlEnSuYape(x, otra)).join('')}` : `
       <div class="card vacio">${icono.billetera(44)}
-        <h3>${ajenas ? `${esc(pila(filtro))} todavía no agregó cuentas` : 'Cuánto tienes en cada app, sin entrar a ellas'}</h3>
-        <p>${ajenas ? 'Cada persona agrega las suyas desde su celular.' : 'Los bancos no dejan leer tu saldo. Lo escribes una vez y desde ahí se suma y resta con cada pago.'}</p></div>`}
-    ${tarjetas.length ? `<div class="sm-tit">${ajenas ? 'LO QUE DEBE' : 'LO QUE DEBES'}</div><div class="lista">${tarjetas.map(filaTarjeta).join('')}</div>` : ''}
-    ${ajenas ? '' : `<button type="button" class="btn ${cuentas.length ? 'btn-borde' : 'btn-primario'} btn-bloque" id="ctaMas">${icono.mas(18)}Agregar cuenta o tarjeta</button>`}
-    ${otros.length ? `<p class="ayuda tj-nota">${esc(otros.map(nombrePila).join(' y '))} agrega las suyas desde su celular. Los dos pueden ver ambas, pero cada quien corrige solo las suyas.</p>` : ''}`;
+        <h3>${anoto ? `Agrega el Yape o el efectivo de ${esc(otra.nombre)}` : otra ? `${esc(otra.nombre)} todavía no agregó cuentas` : 'Cuánto tienes en cada app, sin entrar a ellas'}</h3>
+        <p>${anoto ? 'Escribes cuánto tiene ahora y desde ahí se suma y resta con cada gasto que anotes por esta persona.' : otra ? 'Cada persona agrega las suyas desde su celular.' : 'Los bancos no dejan leer tu saldo. Lo escribes una vez y desde ahí se suma y resta con cada pago.'}</p></div>`}
+    ${tarjetas.length ? `<div class="sm-tit">${otra ? 'LO QUE DEBE' : 'LO QUE DEBES'}</div><div class="lista">${tarjetas.map(filaTarjeta).join('')}</div>` : ''}
+    ${otra && !anoto ? '' : `<button type="button" class="btn ${cuentas.length ? 'btn-borde' : 'btn-primario'} btn-bloque" id="ctaMas">${icono.mas(18)}${anoto ? `Agregar cuenta de ${esc(otra.nombre)}` : 'Agregar cuenta o tarjeta'}</button>`}
+    ${anoto ? `<button type="button" class="btn-texto" id="ctaPersonaDatos">Datos de ${esc(otra.nombre)}</button>` : ''}
+    ${conUsuario.length ? `<p class="ayuda tj-nota">${esc(conUsuario.map(o => o.nombre).join(' y '))} agrega las suyas desde su celular. Los dos pueden ver ambas, pero cada quien corrige solo las suyas.</p>` : ''}`;
   cont.querySelectorAll('[data-filtro]').forEach(b => b.addEventListener('click', () => { filtro = b.dataset.filtro; vistaCuentas(cont); }));
-  cont.querySelector('#ctaMas')?.addEventListener('click', abrirAgregar);
+  cont.querySelector('#ctaMas')?.addEventListener('click', () => abrirAgregar(anoto ? otra.persona : null));
+  const elegir = p => { filtro = p.id; vistaCuentas(cont); };
+  cont.querySelector('#ctaPersona')?.addEventListener('click', () => abrirPersona(null, elegir));
+  cont.querySelector('#ctaPersonaDatos')?.addEventListener('click', () => abrirPersona(otra.persona));
+  conectarPasar(cont);
+}
+
+/** En el Yape que recibe las ventas hay plata del negocio y de su dueño: cuánto es de cada quien. */
+function htmlEnSuYape(c, otra) {
+  const n = estado.negocios.find(x => !x.archivado && yapeActual(x) === c.id);
+  if (!n) return '';
+  const caja = cajaNegocio(datosNegocio(estado, n.id)), saldo = saldoCuenta(c, estado), negocio = nombreCortoNegocio(n);
+  return `
+    <div class="sm-tit">${otra ? 'En su Yape hay' : 'En tu Yape hay'}</div>
+    ${caja.empieza ? `
+      <div class="cuenta-bloque">
+        <div><span>De ${esc(negocio)}</span><span>${conSigno(caja.yape)}</span></div>
+        <div><span>${otra ? `De ${esc(otra.nombre)}` : 'Tuyo'}</span><span>${conSigno(saldo - caja.yape)}</span></div>
+        <div class="fin"><span>Saldo</span><span>${conSigno(saldo)}</span></div>
+      </div>` : `
+      <a class="aviso info en-yape" href="${rutaNegocio(n.id, 'caja')}">Para saber cuánto es de ${esc(negocio)}, primero <strong>cuenta su caja</strong>.</a>`}`;
 }
 
 const plasticoDebito = (c, etiqueta) => htmlPlastico({ nombre: c.tarjeta_nombre, banco: c.tarjeta_banco, termina: c.termina, diseno: c.diseno },
@@ -145,6 +174,7 @@ function describir(c, m) {
     };
   }
   if (m.clase === 'traspaso') return { ico: ico(icono.cambio(19), 'azul'), titulo: m.cent > 0 ? `Desde ${otra(m.fila.de_id)}` : `A ${otra(m.fila.a_id)}`, meta: 'Entre tus cuentas' };
+  if (m.clase === 'caja') return { ico: ico(icono.tienda(19), m.cent > 0 ? 'bien' : ''), titulo: m.texto, meta: `De ${nombreCortoNegocio(m.negocio)}` };
   if (m.clase === 'negocio') return { ico: ico(icono.tienda(19), 'bien'), titulo: m.fila.notas || 'Pago de un cliente', meta: 'Del negocio' };
   if (m.clase === 'tarjeta') return { ico: ico(icono.tarjeta(19)), titulo: 'Pago de la tarjeta de crédito', meta: 'No es otro gasto' };
   return { ico: ico(icono.lapiz(19), 'apagado'), titulo: 'Corrección de saldo', meta: 'Para igualar con el real' };
@@ -157,7 +187,7 @@ function textoComprobado(c, comp) {
 }
 
 function vistaCuenta(cont, c) {
-  const movs = movimientosCuenta(c, estado), saldo = movs[0]?.quedo ?? c.saldo_cent, mia = esMia(c);
+  const movs = movimientosCuenta(c, estado), saldo = movs[0]?.quedo ?? c.saldo_cent, mia = puedo(c);
   const r = mesDeCuenta(c, estado, mesActual()), comp = comprobacion(c), comprobado = esc(textoComprobado(c, comp));
   const grupos = new Map();
   for (const m of movs.slice(0, mostrados)) {
@@ -181,26 +211,27 @@ function vistaCuenta(cont, c) {
         <div><span>Salió</span><span>− ${soles(r.salio)}</span></div>
         <div class="fin"><span>Queda</span><span>${conSigno(r.queda)}</span></div>
       </div>` : `
-      <section class="card cta-total"><p class="et">${esc(c.nombre)}</p><p class="total">${conSigno(saldo)}</p><p class="ayuda${comp.vigente ? '' : ' c-ahorro'}">${comprobado}</p></section>`}
+      <section class="card cta-total"><p class="et">${esc(c.persona_id ? nombreCuenta(c) : c.nombre)}</p><p class="total">${conSigno(saldo)}</p><p class="ayuda${comp.vigente ? '' : ' c-ahorro'}">${comprobado}</p></section>`}
     ${[...grupos].map(([f, ms]) => `<div class="sm-tit">${esc(fechaCorta(f).toUpperCase())}</div><div class="lista">${ms.map(fila).join('')}</div>`).join('')}
     ${movs.length ? '' : '<p class="ayuda tj-nota">Todavía no hay movimientos. Al anotar un gasto o un ingreso, elige esta cuenta y aparecerá aquí.</p>'}
     ${movs.length > mostrados ? '<button type="button" class="btn-texto" id="ctaVer">Ver anteriores</button>' : ''}
     ${mia ? `
       <button type="button" class="btn btn-borde btn-bloque" id="ctaComprobar">Comprobar saldo</button>
-      <p class="ayuda tj-nota">${c.tarjeta ? `${comprobado.replace(/\.$/, '')}. Aquí entra todo lo que sale de esa cuenta: compras, Plin y transferencias.` : 'Pasar plata entre tus cuentas no es gasto ni ingreso: solo cambia de lugar.'}</p>
+      <p class="ayuda tj-nota">${c.tarjeta ? `${comprobado.replace(/\.$/, '')}. Aquí entra todo lo que sale de esa cuenta: compras, Plin y transferencias.` : `Pasar plata entre ${c.persona_id ? 'las cuentas' : 'tus cuentas'} no es gasto ni ingreso: solo cambia de lugar.`}</p>
       <div class="cta-acciones">
-        ${misCuentas().length > 1 ? `<button type="button" class="btn-texto tj-mas" id="ctaPasar">${icono.cambio(17)}Pasar plata</button>` : ''}
+        ${paraPasar(c).length > 1 ? `<button type="button" class="btn-texto tj-mas" id="ctaPasar">${icono.cambio(17)}Pasar plata</button>` : ''}
         <button type="button" class="btn-texto tj-mas" id="ctaEditar">${icono.lapiz(17)}Datos de la cuenta</button>
-      </div>` : `<p class="ayuda tj-nota">Es de ${esc(pila(c.creado_por))}: solo esa persona puede corregirla.</p>`}`;
+      </div>` : `<p class="ayuda tj-nota">Es de ${esc(dueno(c))}: ${c.persona_id ? 'la corrige quien la anota' : 'solo esa persona puede corregirla'}.</p>`}`;
 
   cont.querySelector('#ctaComprobar')?.addEventListener('click', () => abrirComprobar(c));
   cont.querySelector('#ctaEditar')?.addEventListener('click', () => abrirEditarCuenta(c));
-  cont.querySelector('#ctaPasar')?.addEventListener('click', () => abrirTraspaso({ de: c.id }));
+  cont.querySelector('#ctaPasar')?.addEventListener('click', () => abrirTraspaso({ de: c.id, cuentas: paraPasar(c) }));
   cont.querySelector('#ctaVer')?.addEventListener('click', () => { mostrados += PRIMEROS; vistaCuentas(cont); });
   cont.querySelectorAll('[data-mov]').forEach(b => b.addEventListener('click', () => {
     const m = movs.find(x => x.fila.id === b.dataset.mov && x.clase === b.dataset.clase);
     if (!m) return;
     if (m.clase === 'tarjeta') location.hash = '#/tarjeta';
+    else if (m.clase === 'caja') location.hash = rutaNegocio(m.negocio.id, 'caja');
     else if (m.clase === 'tx') abrirGastoOIngreso(m.fila);
     else abrirMovimiento(c, m);
   }));
@@ -218,7 +249,7 @@ function abrirMovimiento(c, m) {
         <div class="fin"><span>Quedó en ${esc(corta(c))}</span><span>${conSigno(m.quedo)}</span></div>
       </div>
       <p class="ayuda" style="text-align:left">No cuenta como gasto ni como ingreso.${m.clase === 'negocio' ? ' Si lo eliminas, lo anotado en el negocio no cambia.' : ''}</p>`,
-    pie: esMia(c) ? `<button type="button" class="btn btn-peligro btn-bloque" id="mvBorrar">${icono.basura(18)}Eliminar</button>` : '',
+    pie: puedo(c) ? `<button type="button" class="btn btn-peligro btn-bloque" id="mvBorrar">${icono.basura(18)}Eliminar</button>` : '',
     alMontar: hoja => hoja.querySelector('#mvBorrar')?.addEventListener('click', async () => {
       await guardarJuntos([{ tabla: 'cuenta_movs', datos: { id: m.fila.id }, borrar: true }]);
       cerrarHojaYVolver();
@@ -228,14 +259,17 @@ function abrirMovimiento(c, m) {
 }
 
 /* ---------- Pasar plata entre cuentas propias ---------- */
+/** Entre cuáles se puede pasar: las propias y, desde una de otra persona, también las suyas. */
+const paraPasar = c => c.persona_id ? [...misCuentas(), ...activas().filter(x => x.persona_id === c.persona_id)] : misCuentas();
+
 /** alGuardar(datos): si viene, guarda quien llama (ej. al revisar un aviso). */
-export function abrirTraspaso({ de = '', a = '', monto_cent = 0, fecha = hoyISO(), alGuardar = null } = {}) {
-  const mias = ordenarCuentas(misCuentas());
+export function abrirTraspaso({ de = '', a = '', monto_cent = 0, fecha = hoyISO(), cuentas = misCuentas(), alGuardar = null } = {}) {
+  const mias = ordenarCuentas(cuentas);
   if (mias.length < 2) { aviso('Primero agrega tu otra cuenta en Más » Cuentas y tarjetas'); return; }
   const deId = de || mias.find(x => x.id !== a).id, aId = a || mias.find(x => x.id !== deId).id;
   const opciones = elegido => mias.map(x => `<option value="${esc(x.id)}"${x.id === elegido ? ' selected' : ''}>${esc(corta(x))} · ${conSigno(saldoCuenta(x, estado))}</option>`).join('');
   abrirHoja({
-    titulo: 'Pasar plata entre mis cuentas',
+    titulo: mias.some(x => x.persona_id) ? 'Pasar plata' : 'Pasar plata entre mis cuentas',
     cuerpo: `
       <form id="fTras" novalidate autocomplete="off">
         <div class="campo"><label for="trMonto">Monto</label>
@@ -308,7 +342,7 @@ export function abrirComprobar(c, { real: leido = null, captura = false } = {}) 
           cerrarHojaYVolver();
           aviso(`${nombre} comprobado`);
         } else if ('anotar' in b.dataset) {
-          luego(() => abrirRegistro(null, { tipo: dif > 0 ? 'Gasto' : 'Ingreso', monto_cent: Math.abs(dif), cuenta_id: c.id }, {
+          luego(() => abrirRegistro(null, { tipo: dif > 0 ? 'Gasto' : 'Ingreso', monto_cent: Math.abs(dif), cuenta_id: c.id, persona_id: c.persona_id || '' }, {
             yaPaso: true,
             // Solo queda comprobado si con eso el saldo ya coincide
             alGuardar: () => saldoCuenta(c, estado) === real ? guardarJuntos([comprobado()]) : null,

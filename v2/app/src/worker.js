@@ -8,6 +8,7 @@
    Datos   (sync.js): /api/cambios   (requiere sesión)
    Escáner (escaner.js): /api/escanear (requiere sesión)
    Constancias (constancia.js): /api/constancia (requiere sesión)
+   Personas (personas.js): /api/personas/pasar (requiere sesión)
    Avisos  (avisos.js): /api/avisos   (requiere sesión; app Android)
    Mapa    (direccion.js): /api/direccion, /api/buscar-lugar (requieren sesión)
    Respaldo diario (respaldo.js): tarea programada (cron)
@@ -19,7 +20,10 @@ import { escanear } from './escaner.js';
 import { leerConstancia } from './constancia.js';
 import { respaldar } from './respaldo.js';
 import { recibirAvisos, leerAvisos } from './avisos.js';
+import { pasarPersona } from './personas.js';
 import { direccion, buscarLugar } from './direccion.js';
+
+const RUTAS_POST = { '/api/escanear': escanear, '/api/constancia': leerConstancia, '/api/personas/pasar': pasarPersona };
 
 export default {
   async fetch(request, env, ctx) {
@@ -51,11 +55,11 @@ export default {
         return res;
       }
 
-      if (url.pathname === '/api/escanear' || url.pathname === '/api/constancia') {
+      if (RUTAS_POST[url.pathname]) {
         if (request.method !== 'POST') return json({ error: 'Método no permitido' }, 405);
         const usuario = await usuarioDeSesion(request, env);
         if (!usuario) return json({ error: 'Sin sesión' }, 401);
-        const res = await (url.pathname === '/api/escanear' ? escanear : leerConstancia)(request, env, usuario, json);
+        const res = await RUTAS_POST[url.pathname](request, env, usuario, json);
         if (usuario.setCookie) res.headers.append('Set-Cookie', usuario.setCookie);
         return res;
       }

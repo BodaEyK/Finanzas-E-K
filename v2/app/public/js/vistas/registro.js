@@ -21,6 +21,9 @@ import { viajeDe, SIN_RUTA } from '../rutas.js';
 import { montarCampoEvento } from './evento-campo.js';
 import { montarCampoPago, tarjetasActivas } from './pago-campo.js';
 import { abrirPagar } from './tarjeta.js';
+import { misPersonas, personaDe, nombrePila } from '../personas.js';
+import { cajaDe } from '../negocio.js';
+import { htmlSegmento, conectarSegmento } from './negocio-comun.js';
 import { ultimoCambio, leerCambio, aSoles, recurrenteDe, parecePagoTarjeta, cicloDe } from '../tarjeta.js';
 
 const CHIPS_VISIBLES = 6;
@@ -45,6 +48,8 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
     // '' = no se puso: vale la hora en que se anota, si es del mismo día
     hora: base?.hora || '',
     notas: base?.notas || '',
+    // '' = yo. Siempre empieza en "Yo": lo de otra persona se elige cada vez
+    persona_id: base?.persona_id || '',
     todasCats: false,
     mostrarEvento: !!base?.evento,
     mostrarNotas: !!base?.notas,
@@ -54,6 +59,8 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
     puedeProducto: !existente?.boleta_id && estado.productos.length > 0,
   };
 
+  const personas = misPersonas();
+  if (f.persona_id && !personas.some(p => p.id === f.persona_id)) { const p = personaDe(f.persona_id); if (p) personas.push(p); }
   const sugerencias = sugerenciasDescripcion(estado.transacciones);
 
   const autor = editando && existente.creado_por
@@ -71,6 +78,8 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
           <button type="button" role="radio" data-valor="Gasto">Gasto</button>
           <button type="button" role="radio" data-valor="Ingreso">Ingreso</button>
         </div>
+        ${personas.length ? `<div class="campo"><span class="etiqueta" id="rQuienEt"></span>
+          ${htmlSegmento('rQuien', 'De quién es', [['', 'Yo'], ...personas.map(p => [p.id, nombrePila(p)])], f.persona_id)}</div>` : ''}
 
         <div class="campo">
           <label for="rDesc">Descripción</label>
@@ -197,7 +206,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   };
   const ponerMoneda = usd => { f.usd = usd; inMonto.placeholder = '0.00'; pintarMoneda(); inMonto.focus(); };
   const campoPago = montarCampoPago($('#rPago'), {
-    inicial: base || {}, nuevo: !existente, fecha: f.fecha, tipo: f.tipo,
+    inicial: base ? { ...base, caja: existente ? cajaDe(existente, estado.transacciones) : null } : {}, nuevo: !existente, persona: f.persona_id, fecha: f.fecha, tipo: f.tipo,
     monto: () => f.usd ? 0 : aCentimos(inMonto.value) || 0,
     alCambiar: () => { $('#ePago').textContent = ''; pintarMoneda(); },
     alDolares: puedeDolares ? () => { ponerMoneda(true); $('#rMoneda').scrollIntoView({ block: 'center' }); } : null,
@@ -232,7 +241,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   /* El pago mensual anotado a la antigua se contaría dos veces */
   const esPago = $('#rEsPago');
   const pintarEsPago = () => {
-    const t = !existente && f.tipo === 'Gasto' && parecePagoTarjeta(inDesc.value)
+    const t = !existente && !f.persona_id && f.tipo === 'Gasto' && parecePagoTarjeta(inDesc.value)
       ? tarjetasActivas().find(x => f.fecha.slice(0, 7) >= cicloDe(x, x.desde)) : null;
     esPago.hidden = !t;
     esPago.dataset.tj = t?.id || '';
@@ -247,6 +256,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   /* --- Tipo --- */
   const pintarTipo = () => {
     hoja.querySelectorAll('.segmento.tipo button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.valor === f.tipo)));
+    if ($('#rQuienEt')) $('#rQuienEt').textContent = f.tipo === 'Gasto' ? '¿Quién pagó?' : '¿Quién lo recibió?';
     campoPago.ponerTipo(f.tipo);
     $('#ePago').textContent = '';
     pintarMoneda();
@@ -258,6 +268,8 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
     if (f.categoria && !categoriasDe(f.tipo).includes(f.categoria)) f.categoria = null;
     pintarTipo(); pintarCats();
   }));
+
+  conectarSegmento(hoja, 'rQuien', id => { f.persona_id = id; campoPago.ponerPersona(id); $('#ePago').textContent = ''; pintarMoneda(); pintarEsPago(); });
 
   /* --- Categorías: las más usadas primero --- */
   function pintarCats() {
@@ -450,11 +462,12 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
       const conRuta = esPasaje() && campoViaje.hay();
       const ubicacion = f.tipo !== 'Gasto' ? null : conRuta ? campoViaje.destino() : await campoLugar.valor(f.categoria);
       const viaje = conRuta ? campoViaje.valor(monto) : esPasaje() && existente?.viaje === SIN_RUTA ? SIN_RUTA : '';
-      const pago = campoPago.hay ? campoPago.valor() : {};
+      const pago = campoPago.hay ? campoPago.valor() : f.persona_id !== (base?.persona_id || '') ? { cuenta_id: '', tarjeta_id: '', canal: '', caja: null } : {};
       // Un cobro que se repite queda unido a su pago recurrente, aunque se anote a mano
       const recurrente_id = base?.recurrente_id || (pago.tarjeta_id && recurrenteDe(descripcion, estado.recurrentes, pago.tarjeta_id)?.id) || '';
       const fila = await guardarTransaccion({
         ubicacion, viaje, ...pago, usd_cent, recurrente_id,
+        persona_id: f.persona_id,
         id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha, hora: f.hora,
         evento: $('#rEventoCampo').hidden ? '' : campoEvento.valor(),
         notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,

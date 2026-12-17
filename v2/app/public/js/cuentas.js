@@ -8,6 +8,7 @@
 
 import { hoyISO } from './formato.js';
 import { diasEntre } from './tarjeta.js';
+import { yapeEnCuenta } from './negocio.js';
 
 export const BANCOS = { interbank: 'Interbank', bcp: 'BCP', bbva: 'BBVA', scotiabank: 'Scotiabank', otro: 'Otro' };
 export const CON_PLIN = ['interbank', 'bbva', 'scotiabank'];
@@ -18,12 +19,14 @@ const orden = (a, b) => a.fecha.localeCompare(b.fecha) || a.cuando.localeCompare
 /**
  * Todo lo que movió el saldo, del más nuevo al más viejo:
  * [{ clase, fecha, cent (con signo), quedo, fila }]
- * clase: 'tx' · 'traspaso' · 'ajuste' · 'negocio' · 'tarjeta' (pago de la tarjeta de crédito)
+ * clase: 'caja' (el Yape de un negocio que entra a esta cuenta) ·
+ *        'tx' · 'traspaso' · 'ajuste' · 'negocio' · 'tarjeta' (pago de la tarjeta de crédito)
  */
-export function movimientosCuenta(c, { transacciones = [], cuenta_movs = [], tarjeta_pagos = [] }) {
+export function movimientosCuenta(c, datos) {
+  const { transacciones = [], cuenta_movs = [], tarjeta_pagos = [] } = datos;
   const xs = [], hoy = hoyISO();   // lo anotado con fecha futura todavía no mueve la plata
-  const poner = (clase, fila, cent) => {
-    if (fila.fecha >= c.desde && fila.fecha <= hoy && cent) xs.push({ clase, fila, fecha: fila.fecha, cent, cuando: fila.creado_en || fila.actualizado_en || '' });
+  const poner = (clase, fila, cent, extra) => {
+    if (fila.fecha >= c.desde && fila.fecha <= hoy && cent) xs.push({ clase, fila, fecha: fila.fecha, cent, cuando: fila.creado_en || fila.actualizado_en || '', ...extra });
   };
   for (const t of transacciones) if (t.cuenta_id === c.id) poner('tx', t, t.tipo === 'Ingreso' ? t.monto_cent : -t.monto_cent);
   for (const m of cuenta_movs) {
@@ -31,6 +34,7 @@ export function movimientosCuenta(c, { transacciones = [], cuenta_movs = [], tar
     if (m.de_id === c.id) poner(m.tipo, m, -m.monto_cent);
   }
   for (const p of tarjeta_pagos) if (p.cuenta_id === c.id) poner('tarjeta', p, -(p.soles_cent + p.dolares_cent));
+  for (const y of yapeEnCuenta(c, datos)) poner('caja', y.fila, y.monto, { texto: y.texto, negocio: y.negocio });
   xs.sort(orden);
   let saldo = c.saldo_cent;
   for (const x of xs) { saldo += x.cent; x.quedo = saldo; }

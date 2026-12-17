@@ -14,7 +14,7 @@ import { sumarDias } from '../tarjeta.js';
 import { soles, dolares, fechaCorta, esc } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
-import { datosNegocio, saldosClientes } from '../negocio.js';
+import { datosNegocio, saldosClientes, yapeActual } from '../negocio.js';
 import { logoApp } from './plastico.js';
 import { abrirRegistro } from './registro.js';
 import { abrirTraspaso } from './cuentas.js';
@@ -245,11 +245,14 @@ export function abrirCliente(x, negocios) {
     return d.clientes.map(c => ({ n, c, saldo: saldos.get(c.id)?.saldo || 0 })).filter(y => y.saldo > 0);
   }).sort((a, b) => Math.abs(a.saldo - x.pago.cent) - Math.abs(b.saldo - x.pago.cent) || b.saldo - a.saldo);
   let devolver = null;
-  const sumar = async (nombre, creados) => {
-    const id = nuevoId(), notas = [nombre, x.nota].filter(Boolean).join(' · ');
+  // ajuste: el abono que se acaba de anotar. Si el Yape del negocio entra a esta misma cuenta,
+  // ese abono (o la venta) ya la sube solo; si entra a otra, el "-cta" dice que esta vez llegó aquí
+  const sumar = async (nombre, creados, ajuste = null, negocio = null) => {
+    const entraSola = x.cuenta && (negocio ? yapeActual(negocio) === x.cuenta.id : negocios.some(n => yapeActual(n) === x.cuenta.id));
+    const id = ajuste ? `${ajuste.id}-cta` : nuevoId(), notas = [nombre, x.nota].filter(Boolean).join(' · ');
     devolver = await x.alDecidir?.();
-    return decidir(avisosDe(x), 'negocio', id, x.cuenta ? [{ tabla: 'cuenta_movs', datos: { id, tipo: 'negocio', fecha: x.fecha, monto_cent: x.pago.cent, de_id: '', a_id: x.cuenta.id, notas } }] : [])
-      .then(() => [...creados, { tabla: 'cuenta_movs', id }]);
+    return decidir(avisosDe(x), 'negocio', entraSola ? '' : id, x.cuenta && !entraSola ? [{ tabla: 'cuenta_movs', datos: { id, tipo: 'negocio', fecha: x.fecha, monto_cent: x.pago.cent, de_id: '', a_id: x.cuenta.id, notas } }] : [])
+      .then(() => [...creados, ...(x.cuenta && !entraSola ? [{ tabla: 'cuenta_movs', id }] : [])]);
   };
   const atras = async creados => { await deshacer(avisosDe(x), creados); await devolver?.(); };
   abrirHoja({
@@ -265,7 +268,7 @@ export function abrirCliente(x, negocios) {
       hoja.querySelectorAll('[data-cli]').forEach(b => b.addEventListener('click', () => {
         const { n, c } = deudas[Number(b.dataset.cli)];
         luego(() => abrirAjuste(n.id, c.id, { tipo: 'abono', monto: x.pago.cent, medio: 'yape', fecha: x.fecha,
-          alGuardar: fila => sumar(`Pago de ${c.nombre}`, [{ tabla: 'neg_ajustes', id: fila.id }]).then(creados => () => atras(creados)) }));
+          alGuardar: fila => sumar(`Pago de ${c.nombre}`, [{ tabla: 'neg_ajustes', id: fila.id }], fila, n).then(creados => () => atras(creados)) }));
       }));
       hoja.querySelector('[data-suelto]').addEventListener('click', async () => {
         cerrarHojaYVolver();

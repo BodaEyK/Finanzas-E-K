@@ -4,6 +4,8 @@ import { estado, nombreDe } from './estado.js';
 import { delMes, resumenMes, filasPresupuesto, compras } from './calculos.js';
 import { nombreMes } from './formato.js';
 import { crearXlsx, descargar } from './excel.js';
+import { dueno } from './personas.js';
+import { cajaDe, nombreCortoNegocio } from './negocio.js';
 import { viajeDe, nombreRuta, MEDIOS } from './rutas.js';
 
 const COL_MOV = [
@@ -19,9 +21,11 @@ const COL_MOV = [
   { titulo: 'Dólares', ancho: 10, tipo: 'numero' },
   { titulo: 'Ruta', ancho: 30 },
   { titulo: 'Viajó en', ancho: 12 },
+  { titulo: 'De quién', ancho: 12 },
 ];
+const conCaja = t => { const c = cajaDe(t, estado.transacciones); return c ? `Plata de ${nombreCortoNegocio(estado.negocios.find(n => n.id === c.negocio_id))}` : ''; };
 const filaMov = t => [t.fecha, t.tipo, t.categoria, t.descripcion, t.monto_cent, t.evento, t.notas, nombreDe(t.creado_por),
-  t.tarjeta_id ? 'Crédito' : estado.cuentas.find(c => c.id === t.cuenta_id)?.nombre || (t.tipo === 'Gasto' ? 'Efectivo o cuenta' : ''), t.usd_cent ? t.usd_cent / 100 : null, ...columnasViaje(t)];
+  t.tarjeta_id ? 'Crédito' : conCaja(t) || estado.cuentas.find(c => c.id === t.cuenta_id)?.nombre || (t.tipo === 'Gasto' ? 'Efectivo o cuenta' : ''), t.usd_cent ? t.usd_cent / 100 : null, ...columnasViaje(t), dueno(t)];
 function columnasViaje(t) {
   const v = viajeDe(t);
   return v ? [nombreRuta(v.puntos, estado.lugares), MEDIOS[v.medio].nombre] : ['', ''];

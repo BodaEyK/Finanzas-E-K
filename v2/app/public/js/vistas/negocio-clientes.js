@@ -4,15 +4,16 @@
    Los ajustes son los de la hoja: abono, le debo (vuelto o adelanto) y le devolví. */
 
 import { textoHora, conHora } from '../momento.js';
-import { datosNegocio, saldosClientes, cuentaCliente, efectoAjuste, pendientePorVenta } from '../negocio.js';
+import { datosNegocio, saldosClientes, cuentaCliente, efectoAjuste, pendientePorVenta, textoVuelto } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado, clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente } from './negocio-comun.js';
+import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado, clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente, SIN_VUELTO } from './negocio-comun.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 import { abrirCobroWhatsApp, abrirHistorialWhatsApp, icoWhatsApp, htmlCelular, leerCelular } from './negocio-cobro.js';
 import { celularTexto } from '../cobro.js';
+import { abrirCobrar } from './negocio-cobrar.js';
 
 /* ---------- Clientes (antes "Fiados") ---------- */
 const filtroCli = { texto: '', opcion: 'az' };
@@ -309,7 +310,7 @@ function pintarAjustes(cont, negocio) {
       <button type="button" class="mov" data-ajuste="${esc(a.id)}">
         <span class="avatar" aria-hidden="true">${inicial(nombreDe(a.cliente_id))}</span>
         <span class="izq"><span class="desc" style="display:block">${esc(nombreDe(a.cliente_id))}</span>
-          <span class="meta completa" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.medio && a.tipo !== 'le_debo' ? ' · ' + esc(MEDIOS[a.medio]) : ''}${a.notas ? ' · ' + esc(a.notas) : ''}${esc(conHora(a))}</span>
+          <span class="meta completa" style="display:block">${esc(TIPOS_AJUSTE[a.tipo].nombre)}${a.medio && a.tipo !== 'le_debo' ? ' · ' + esc(MEDIOS[a.medio]) : ''}${a.con_cent ? ' · ' + esc(textoVuelto(a, soles)) : ''}${a.notas ? ' · ' + esc(a.notas) : ''}${esc(conHora(a))}</span>
           ${pildora(estadoAjuste(lineas.get(a.id)))}</span>
         <span class="der"><span class="monto">${soles(a.monto_cent)}</span></span>
       </button>`;
@@ -338,6 +339,7 @@ export function vistaCliente(cont, negocio, clienteId) {
   // Cada línea: fecha, qué pasó, cuánto movió y cómo quedó su saldo
   const filaHist = h => {
     const v = h.fila;
+    const vuelto = textoVuelto(v, soles);
     let que, como, monto, dato;
     if (h.tipo === 'venta') {
       const fiado = h.efecto - h.conSaldo, partes = [];
@@ -349,7 +351,7 @@ export function vistaCliente(cont, negocio, clienteId) {
       monto = h.efecto ? `+ ${soles(h.efecto)}` : soles(v.total_cent);
       dato = `data-venta="${esc(v.id)}"`;
     } else {
-      que = TIPOS_AJUSTE[h.tipo].nombre;
+      que = h.tipo !== 'abono' ? TIPOS_AJUSTE[h.tipo].nombre : h.saldo > 0 ? 'Pagó una parte' : 'Pagó su deuda';
       como = [h.tipo !== 'le_debo' && v.medio ? MEDIOS[v.medio] : '', v.notas].filter(Boolean).map(esc).join(' · ');
       monto = `${h.efecto < 0 ? '−' : '+'} ${soles(v.monto_cent)}`;
       dato = `data-ajuste="${esc(v.id)}"`;
@@ -358,7 +360,7 @@ export function vistaCliente(cont, negocio, clienteId) {
     return `
       <button type="button" class="hist" ${dato}>
         <span class="f">${esc(fechaCorta(v.fecha))}</span>
-        <span class="q"><strong>${esc(que)}</strong>${como || textoHora(v) ? `<span>${[como, esc(textoHora(v))].filter(Boolean).join(' · ')}</span>` : ''}</span>
+        <span class="q"><strong>${esc(que)}</strong>${vuelto ? `<span>${esc(vuelto)}</span>` : ''}${como || textoHora(v) ? `<span>${[como, esc(textoHora(v))].filter(Boolean).join(' · ')}</span>` : ''}</span>
         <span class="m"><strong>${monto}</strong>
           <span class="${h.saldo > 0 ? 'c-ahorro' : h.saldo < 0 ? 'c-ingreso' : ''}">${h.saldo > 0 ? `Debe ${num}` : h.saldo < 0 ? `A favor ${num}` : 'Al día'}</span></span>
       </button>`;
@@ -405,7 +407,7 @@ export function vistaCliente(cont, negocio, clienteId) {
   cont.querySelector('#cWhatsApp')?.addEventListener('click', () => abrirCobroWhatsApp(negocio.id, clienteId));
   cont.querySelector('#cDevolver')?.addEventListener('click', () => abrirAjuste(negocio.id, clienteId, { tipo: 'le_devolvi' }));
   cont.querySelector('#cVender')?.addEventListener('click', () => abrirVenta(negocio.id, null, { cliente: clienteId }));
-  cont.querySelector('#cAjuste').addEventListener('click', () => abrirAjuste(negocio.id, clienteId, { tipo: debe ? 'abono' : 'le_debo' }));
+  cont.querySelector('#cAjuste').addEventListener('click', () => abrirAjuste(negocio.id, clienteId, { tipo: debe ? 'abono' : 'le_debo', elegirTipo: true }));
   cont.querySelectorAll('[data-venta]').forEach(b => b.addEventListener('click', () => {
     const v = estado.neg_ventas.find(x => x.id === b.dataset.venta);
     if (v) abrirVenta(negocio.id, v);
@@ -420,10 +422,15 @@ export function vistaCliente(cont, negocio, clienteId) {
 }
 
 /* ---------- Anotar o corregir un ajuste (abono / le debo / le devolví) ---------- */
-export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = null, monto = null, medio = 'yape', fecha = hoyISO(), alGuardar = null } = {}) {
+export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = null, monto = null, medio = 'yape', fecha = hoyISO(), alGuardar = null, elegirTipo = false } = {}) {
   const d = datosNegocio(estado, negocioId);
   // Sin cliente (desde la lista de ajustes) se elige en el formulario
   if (clienteId && !d.clientes.some(c => c.id === clienteId)) return;
+  // Cobrar (o corregir un cobro) lo que debe: con cuánto pagó y su vuelto. elegirTipo: "Anotar ajuste"
+  if (clienteId && !elegirTipo && (previo?.tipo || tipo) === 'abono') {
+    const sin = previo ? { ...d, ajustes: d.ajustes.filter(a => a.id !== previo.id) } : d;
+    if ((saldosClientes(sin).get(clienteId)?.saldo || 0) > 0) { abrirCobrar(negocioId, clienteId, { previo, monto, medio, fecha, alGuardar }); return; }
+  }
   const elegir = !clienteId;
   let cli = clienteId || '';
   const clientes = d.clientes.filter(c => !c.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -519,6 +526,8 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
         const fila = await guardarNegocio('neg_ajustes', {
           ...(previo ? { id: previo.id } : {}),
           negocio_id: negocioId, cliente_id: cli, fecha, tipo: f.tipo, monto_cent: monto,
+          // Aquí solo va el monto: el vuelto se anota en Cobrar
+          con_cent: 0, vuelto_cent: 0, vuelto_medio: '',
           medio: f.medio, notas: $('#aNotas').value.trim().replace(/\s+/g, ' '),
         });
         // alGuardar(fila) puede devolver cómo deshacer todo junto
@@ -529,7 +538,7 @@ export function abrirAjuste(negocioId, clienteId, { tipo = 'abono', previo = nul
           accion: 'Deshacer', ms: 8000,
           alAccion: async () => {
             if (atras) await atras();
-            else if (previo) await guardarNegocio('neg_ajustes', previo);
+            else if (previo) await guardarNegocio('neg_ajustes', { ...SIN_VUELTO, ...previo });
             else await borrarNegocio('neg_ajustes', fila.id);
             aviso('Se deshizo el ajuste');
           },

@@ -4,7 +4,7 @@
 
 import { textoHora } from '../momento.js';
 import {
-  datosNegocio, movimientosCaja, cajaNegocio, diferenciaConteo, prestamosNegocio, aportesCasa,
+  datosNegocio, movimientosCaja, cajaNegocio, diferenciaConteo, prestamosNegocio, aportesCasa, gastoDeCaja,
 } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, nombreMes, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio, guardarTransaccion, borrarTransaccion } from '../estado.js';
@@ -13,6 +13,7 @@ import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { rutaNegocio, cabecera, hayQueMontar, MEDIOS, htmlSegmento, conectarSegmento, valorSegmento } from './negocio-comun.js';
 import { abrirPasarCasa } from './negocio-casa.js';
 import { abrirCompra } from './negocio-catalogo.js';
+import { abrirMovimiento as abrirGasto } from './gasto.js';
 
 const OPC_MEDIO = Object.entries(MEDIOS);
 const campoMonto = (id, etiqueta, valor) => `
@@ -160,6 +161,9 @@ function pintarCaja(cont, negocio) {
     del(c.fecha).filas.push({ fecha: c.fecha, orden: c.actualizado_en, tipo: 'conteo', ref: c,
       texto: inicio ? 'Caja contada · punto de partida' : 'Cierre de caja', monto: inicio ? 0 : dif.efectivo + dif.yape, conteo: true, inicio });
   }
+  // Lo que entró y salió en un cobro con vuelto (si el vuelto salió por otro lado, va en su propia línea)
+  const conVuelto = m => m.tipo === 'ajuste' && m.ref.vuelto_cent && m.monto === m.ref.monto_cent
+    ? `<span class="meta completa" style="display:block">Entró ${soles(m.ref.con_cent)} · salió ${soles(m.ref.vuelto_cent)}</span>` : '';
   const fila = m => {
     const entra = m.monto > 0;
     const medio = m.inicio ? `efectivo ${soles(m.ref.efectivo_cent)} · Yape ${soles(m.ref.yape_cent)}`
@@ -172,7 +176,7 @@ function pintarCaja(cont, negocio) {
     return `
       <button type="button" class="mov" data-tipo="${esc(m.tipo)}" data-id="${esc(m.ref.id)}">
         ${chipIcono(ico, m.conteo || m.neutro ? 'neutro' : entra ? 'ingreso' : '')}
-        <span class="izq"><span class="desc" style="display:block">${esc(m.texto)}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(m.texto)}</span>${conVuelto(m)}
           <span class="meta completa" style="display:block">${esc([medio, m.ref.notas, textoHora(m.ref)].filter(Boolean).join(' · '))}</span></span>
         <span class="der">${monto}</span>
       </button>`;
@@ -199,13 +203,14 @@ function pintarCaja(cont, negocio) {
 function abrirMovimiento(negocio, tipo, id) {
   const de = t => estado[t].find(x => x.id === id);
   if (tipo === 'compra') return abrirCompra(negocio, de('neg_compras'));
+  if (tipo === 'a_casa' && gastoDeCaja(de('transacciones') || { id: '' }, estado.transacciones)) return abrirGasto(de('transacciones'));
   if (tipo === 'a_casa') return abrirPasarCasa(negocio, de('transacciones'));
   if (tipo === 'aporte') return abrirAporte(negocio, de('transacciones'));
   if (tipo === 'prestamo') return abrirPrestamo(negocio, de('neg_prestamos'));
   if (tipo === 'traspaso') return abrirTraspaso(negocio, de('neg_caja'));
   if (tipo === 'pago_prestamo') return abrirPagoPrestamo(negocio, de('neg_caja'));
   if (tipo === 'conteo') return abrirConteo(negocio, de('neg_caja'));
-  if (tipo === 'ajuste') { const a = de('neg_ajustes'); if (a) location.hash = rutaNegocio(negocio.id, 'cliente', { c: a.cliente_id }); }
+  if (tipo === 'ajuste' || tipo === 'vuelto') { const a = de('neg_ajustes') || de('neg_ventas'); if (a?.cliente_id) location.hash = rutaNegocio(negocio.id, 'cliente', { c: a.cliente_id }); }
 }
 
 /** Borrar una fila de la caja con deshacer. */

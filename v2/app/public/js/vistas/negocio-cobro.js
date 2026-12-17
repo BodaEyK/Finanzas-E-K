@@ -8,6 +8,9 @@ import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { deudaCliente, mensajeCobro, mensajeHistorial, enlaceWhatsApp, celularTexto } from '../cobro.js';
 import { htmlSegmento, conectarSegmento } from './negocio-comun.js';
+import { yapeActual } from '../negocio.js';
+import { esMio, nombreCuenta } from '../personas.js';
+import { logoCuenta } from './plastico.js';
 
 /** Icono de WhatsApp (globo de chat). */
 export const icoWhatsApp = (t = 18) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8A9 9 0 1 1 8.4 20.3L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg>`;
@@ -110,6 +113,12 @@ export function abrirHistorialWhatsApp(negocioId, clienteId) {
 
 /* ---------- Datos del negocio ---------- */
 export function abrirDatosNegocio(negocio) {
+  const yapes = estado.cuentas.filter(c => !c.archivado && c.banco === 'yape').sort((a, b) => esMio(a) - esMio(b));
+  let elegida = yapeActual(negocio);
+  const htmlYapes = () => yapes.map(c => `
+    <button type="button" class="mov" role="radio" data-yape="${esc(c.id)}" aria-checked="${c.id === elegida}">${logoCuenta(c)}
+      <span class="izq"><span class="desc" style="display:block">${esc(esMio(c) ? 'Mi Yape' : nombreCuenta(c))}</span><span class="meta" style="display:block">${c.id === elegida ? 'Elegido' : elegida ? 'Solo si cambian' : 'Tócalo para elegirlo'}</span></span>
+      <span class="der c-ingreso">${c.id === elegida ? icono.check(18) : ''}</span></button>`).join('');
   abrirHoja({
     titulo: 'Datos del negocio',
     cuerpo: `
@@ -121,17 +130,30 @@ export function abrirDatosNegocio(negocio) {
             <input id="dYapeNombre" class="entrada" maxlength="40" autocomplete="off" value="${esc(negocio.yape_nombre || '')}" placeholder="Como sale en Yape" /></div>
         </div>
         <p class="ayuda" style="margin:0 2px">Se guarda una vez y sale en todos los mensajes de cobro por WhatsApp.</p>
+        <div class="campo" style="margin-top:14px"><span class="etiqueta" id="dYapeEt">¿A qué Yape entran las ventas?</span>
+          ${yapes.length ? `<div class="lista" id="dYapes" role="radiogroup" aria-labelledby="dYapeEt">${htmlYapes()}</div>
+            <p class="ayuda" style="margin:8px 2px 0">Cada venta o cobro por Yape sube ese saldo, y cada vuelto por Yape lo baja.</p>`
+            : '<p class="ayuda" style="margin:0 2px">Primero agrega ese Yape en <strong>Más » Cuentas y tarjetas</strong>.</p>'}</div>
         <p id="dErr" class="msg-error" role="alert"></p>
       </form>`,
     pie: '<button type="submit" form="fDatos" class="btn btn-primario btn-bloque">Guardar</button>',
     alMontar: hoja => {
       const $ = s => hoja.querySelector(s);
+      $('#dYapes')?.addEventListener('click', e => {
+        const b = e.target.closest('[data-yape]');
+        if (!b) return;
+        elegida = b.dataset.yape === elegida ? '' : b.dataset.yape;
+        $('#dYapes').innerHTML = htmlYapes();
+        $(`[data-yape="${CSS.escape(b.dataset.yape)}"]`).focus({ preventScroll: true });
+      });
       $('#fDatos').addEventListener('submit', async e => {
         e.preventDefault();
         const numero = leerCelular($('#dYape'));
         if (numero === null) { $('#dErr').textContent = 'El Yape debe tener 9 dígitos y empezar con 9.'; return; }
         const nombre = $('#dYapeNombre').value.trim().replace(/\s+/g, ' ');
-        await guardarNegocio('negocios', { id: negocio.id, yape_numero: numero, yape_nombre: numero ? nombre : '' });
+        await guardarNegocio('negocios', { id: negocio.id, yape_numero: numero, yape_nombre: numero ? nombre : '',
+          // Vale desde ahora: lo anterior ya está en el saldo que se escribió en esa cuenta
+          ...(elegida === yapeActual(negocio) ? {} : { yape_cuentas: [...(negocio.yape_cuentas || []), { cuenta_id: elegida, desde: new Date().toISOString() }].slice(-50) }) });
         cerrarHojaYVolver();
         aviso('Datos del negocio guardados');
       });

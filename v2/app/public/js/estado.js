@@ -8,6 +8,7 @@
 
 import { leerTodo, guardarLocal, nuevoId, TABLAS_NEGOCIO, TABLAS_GENERICAS } from './db.js';
 import { mesActual } from './formato.js';
+import { idCaja } from './negocio.js';
 
 export const estado = {
   usuario: null,            // { email, nombre }
@@ -24,6 +25,7 @@ export const estado = {
   eventos: [],              // eventos creados a mano (los demás salen de los movimientos)
   tarjetas: [], tarjeta_pagos: [], recurrentes: [],   // tarjeta de crédito: ver tarjeta.js
   cuentas: [], cuenta_movs: [], avisos_vistos: [],    // cuentas de cada persona: ver cuentas.js
+  personas: [],             // de la casa y todavía sin usuario: ver personas.js
   rutas: [],                // viajes de siempre: ver rutas.js
   avisos: [],               // avisos de pago de esta persona (los trae avisos.js; no se sincronizan)
   constancias: [],          // constancias leídas sin señal que esperan en Por revisar (compartir.js; solo este teléfono)
@@ -70,10 +72,29 @@ async function aplicar(cambios) {
   _alGuardar();
 }
 
-/** Crea o edita un movimiento. Devuelve la fila guardada. */
+/** Crea o edita un movimiento. Devuelve la fila guardada.
+    datos.caja: { negocio_id, medio, nombre } si se pagó con la plata de un negocio
+    (se guarda junto con su "A la casa") · null = no · undefined = no cambia. */
 export async function guardarTransaccion(datos) {
+  const fila = filaTransaccion(datos), cambios = [{ tabla: 'transacciones', fila }];
+  if (datos.caja && fila.tipo === 'Gasto') {
+    const { negocio_id, medio, nombre } = datos.caja;
+    cambios.push({ tabla: 'transacciones', fila: filaTransaccion({
+      id: idCaja(fila.id), fecha: fila.fecha, hora: fila.hora, tipo: 'Ingreso', categoria: 'Negocio/Emprendimiento', monto_cent: fila.monto_cent,
+      descripcion: `De ${nombre}: ${fila.descripcion}`.slice(0, 120), notas: fila.descripcion, evento: fila.evento,
+      negocio_id, medio, persona_id: fila.persona_id, cuenta_id: '', canal: '',
+    }) });
+  } else if (datos.caja !== undefined || fila.tipo !== 'Gasto') {
+    const caja = estado.transacciones.find(t => t.id === idCaja(fila.id));
+    if (caja) cambios.push({ tabla: 'transacciones', fila: { ...caja, borrado: 1, actualizado_en: fila.actualizado_en } });
+  }
+  await aplicar(cambios);
+  return fila;
+}
+
+function filaTransaccion(datos) {
   const previa = datos.id ? estado.transacciones.find(t => t.id === datos.id) : null;
-  const fila = {
+  return {
     ...(previa || {}),
     id: datos.id || nuevoId(),
     fecha: datos.fecha,
@@ -100,12 +121,12 @@ export async function guardarTransaccion(datos) {
     viaje: datos.tipo === 'Gasto' ? (datos.viaje ?? previa?.viaje ?? '') : '',
     // Hora del pago, si se sabe ('' = la hora en que se anotó; ver momento.js)
     hora: datos.hora ?? previa?.hora ?? '',
+    // Quién pagó o recibió, si no fue quien lo anota (ver personas.js)
+    persona_id: datos.persona_id ?? previa?.persona_id ?? '',
     creado_en: previa ? previa.creado_en : new Date().toISOString(),
     creado_por: previa ? previa.creado_por : estado.usuario?.email,
     actualizado_en: new Date().toISOString(),
   };
-  await aplicar([{ tabla: 'transacciones', fila }]);
-  return fila;
 }
 
 function cuentaDeFila(datos, previa) {
@@ -136,12 +157,16 @@ function ubicacionDeFila(datos, previa) {
 export async function borrarTransaccion(id) {
   const previa = estado.transacciones.find(t => t.id === id);
   if (!previa) return null;
-  await aplicar([{ tabla: 'transacciones', fila: { ...previa, borrado: 1, actualizado_en: new Date().toISOString() } }]);
-  return previa;
+  // Con el gasto se va su "A la casa"
+  const caja = estado.transacciones.find(t => t.id === idCaja(id)), ahora = new Date().toISOString();
+  await aplicar([previa, caja].filter(Boolean).map(f => ({ tabla: 'transacciones', fila: { ...f, borrado: 1, actualizado_en: ahora } })));
+  return caja ? { ...previa, _caja: caja } : previa;
 }
 
-export async function restaurarTransaccion(fila) {
-  await aplicar([{ tabla: 'transacciones', fila: { ...fila, borrado: 0, actualizado_en: new Date().toISOString() } }]);
+/** fila: lo que devolvió borrarTransaccion */
+export async function restaurarTransaccion({ _caja, ...fila }) {
+  const ahora = new Date().toISOString();
+  await aplicar([fila, _caja].filter(Boolean).map(f => ({ tabla: 'transacciones', fila: { ...f, borrado: 0, actualizado_en: ahora } })));
 }
 
 /** Guarda varios montos de presupuesto de un mes: { categoria: cent } */

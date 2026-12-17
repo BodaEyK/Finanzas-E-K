@@ -1,6 +1,6 @@
 /* Piezas comunes de las pantallas de un negocio. */
 
-import { esc, normalizar, soles, fechaCorta } from '../formato.js';
+import { esc, normalizar, soles, fechaCorta, centimosATexto } from '../formato.js';
 import { icono } from '../iconos.js';
 
 /** Enlace a una pantalla del negocio: #/negocios?id=…&ver=…&c=… */
@@ -32,6 +32,41 @@ export const TIPOS_AJUSTE = {
   le_debo: { nombre: 'Le debo', ayuda: 'Vuelto pendiente o pago adelantado: queda a favor del cliente.' },
   le_devolvi: { nombre: 'Le devolví', ayuda: 'Le entregaste un vuelto o saldo que le debías.' },
 };
+
+/** Para volver atrás un cobro o una venta que se guardó sin estos datos: si no, se mezclarían
+    con los del cambio que se deshace y el servidor lo rechazaría. */
+export const SIN_VUELTO = { con_cent: 0, vuelto_cent: 0, vuelto_medio: '' };
+
+/* ---------- Con cuánto pagó y el vuelto (Nueva venta y Cobrar) ---------- */
+const BILLETES = [100, 200, 500, 1000, 2000, 5000, 10000];
+/** Montos rápidos: el siguiente sol entero (ej. S/ 3 para 2.70) y los billetes mayores. */
+export const rapidos = tot => {
+  const entero = Math.ceil(tot / 100) * 100;
+  return [...new Set([...(entero > tot ? [entero] : []), ...BILLETES.filter(b => b > tot)])].slice(0, 3);
+};
+/** Chips Exacto · S/ 2 · S/ 5 · Otro. f: { con, otro } · idOtro: el campo para escribirlo */
+export const htmlConCuanto = (tot, f, idOtro) => `
+  <div class="campo con-cuanto"><span class="etiqueta" id="${idOtro}Et">¿Con cuánto pagó?</span>
+    <div class="chips" role="radiogroup" aria-labelledby="${idOtro}Et">
+      <button type="button" class="chip" role="radio" data-con="0" aria-checked="${!f.otro && !f.con}">Exacto</button>
+      ${rapidos(tot).map(b => `<button type="button" class="chip" role="radio" data-con="${b}" aria-checked="${!f.otro && f.con === b}">${soles(b).replace('.00', '')}</button>`).join('')}
+      <button type="button" class="chip" role="radio" data-otro="1" aria-checked="${f.otro}">Otro</button>
+    </div>
+    ${f.otro ? `<div class="con-otro"><div class="monto-grande"><span>S/</span><input id="${idOtro}" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Con cuánto pagó" value="${f.con ? centimosATexto(f.con) : ''}" /></div></div>` : ''}</div>`;
+/** "Vuelto: S/ 3.50": se lo di (¿cómo?) o se lo debo. f: { debo, vueltoMedio } */
+export const htmlVueltoDado = (vuelto, f, { puedeDeber = true, nota = '' } = {}) => `
+  <div class="caja-vuelto">
+    <strong>Vuelto: ${soles(vuelto)}</strong>
+    <div class="segmento" role="radiogroup" aria-label="Vuelto">
+      <button type="button" role="radio" data-debo="0" aria-checked="${!f.debo}">Se lo di</button>
+      <button type="button" role="radio" data-debo="1" aria-checked="${!!f.debo}" ${puedeDeber ? '' : 'aria-disabled="true"'}>Se lo debo</button>
+    </div>
+    ${f.debo ? '' : `
+    <span class="etiqueta">¿Cómo se lo diste?</span>
+    <div class="chips" role="radiogroup" aria-label="Cómo se lo diste">
+      ${[['efectivo', 'Efectivo'], ['yape', 'Yape']].map(([v, n]) => `<button type="button" class="chip" role="radio" data-vm="${v}" aria-checked="${f.vueltoMedio === v}">${n}</button>`).join('')}
+    </div>`}${nota}
+  </div>`;
 
 /** Etiqueta del fiado de una venta: "fiado", "fiado · falta S/ x" o "✓ fiado · pagado". */
 export function etiquetaFiado(v, falta, soles) {

@@ -1506,3 +1506,24 @@ div.mg-rank-fila { cursor: default; }
 .cu-fila { cursor: text; }
 .cu-hay { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; }
 .cu-hay .entrada { width: 58px; min-height: 40px; padding: 0 8px; text-align: center; font-weight: 700; color: inherit; }
+
+/* Cobrar con vuelto, y anotar por otra persona */
+:root { --persona-bg: rgba(168, 150, 230, .2); --persona-text: #CDC1F2; }
+@media (prefers-color-scheme: light) { :root:not([data-tema="oscuro"]) { --persona-bg: #E6E1F5; --persona-text: #4B3A8C; } }
+:root[data-tema="claro"] { --persona-bg: #E6E1F5; --persona-text: #4B3A8C; }
+.pildora.persona { background: var(--persona-bg); color: var(--persona-text); font-size: 11px; padding: 1px 8px; margin-top: 0; white-space: nowrap; }
+.avatar.persona { background: var(--persona-bg); color: var(--persona-text); }
+.cobrar { display: flex; flex-direction: column; gap: 12px; }
+.cobrar:empty, .cobrar .msg-error:empty { display: none; }
+.cobrar .mov { cursor: default; }
+.caja-vuelto strong { font-size: 15px; }
+.caja-vuelto .etiqueta { margin: 2px 0 -2px; }
+.caja-vuelto .segmento { background: var(--surface-3); }
+.pasar { display: flex; flex-direction: column; gap: 10px; }
+.pasar-cab { display: flex; gap: 10px; align-items: center; padding: 13px 14px; }
+.pasar-cab .t { font-size: 14px; font-weight: 700; }
+.pasar-cab .d { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.en-yape { display: block; text-decoration: none; }
+#movQuien[hidden], #oMasCampos[hidden], #oMas[hidden] { display: none; }
+.con-cuanto .chips { gap: 6px; }
+.con-cuanto .chip { padding: 0 11px; }
