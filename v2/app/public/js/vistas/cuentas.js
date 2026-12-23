@@ -186,7 +186,9 @@ function describir(c, m) {
       meta: `${{ plin: 'Plin · ', debito: 'Débito · ', transferencia: 'Transferencia · ' }[canal] || ''}${m.fila.tipo === 'Ingreso' ? 'Ingreso' : m.fila.categoria}`,
     };
   }
-  if (m.clase === 'traspaso') return { ico: ico(icono.cambio(19), 'azul'), titulo: m.cent > 0 ? `Desde ${otra(m.fila.de_id)}` : `A ${otra(m.fila.a_id)}`, meta: 'Entre tus cuentas' };
+  // Si la plata entró o salió de una alcancía, el mismo cerdito de Inicio y Movimientos
+  const deAlcancia = m.clase === 'traspaso' && [m.fila.de_id, m.fila.a_id].some(id => { const x = estado.cuentas.find(y => y.id === id); return x && madreDe(x, estado.cuentas); });
+  if (m.clase === 'traspaso') return { ico: deAlcancia ? `<span class="logo-l rosa" aria-hidden="true">${icono.cerdito(19)}</span>` : ico(icono.cambio(19), 'azul'), titulo: m.cent > 0 ? `Desde ${otra(m.fila.de_id)}` : `A ${otra(m.fila.a_id)}`, meta: 'Entre tus cuentas' };
   if (m.clase === 'caja') return { ico: ico(icono.tienda(19), m.cent > 0 ? 'bien' : ''), titulo: m.texto, meta: `De ${nombreCortoNegocio(m.negocio)}` };
   if (m.clase === 'negocio') return { ico: ico(icono.tienda(19), 'bien'), titulo: m.fila.notas || 'Pago de un cliente', meta: 'Del negocio' };
   if (m.clase === 'tarjeta') return { ico: ico(icono.tarjeta(19)), titulo: 'Pago de la tarjeta de crédito', meta: 'No es otro gasto' };

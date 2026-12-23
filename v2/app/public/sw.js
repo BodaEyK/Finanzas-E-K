@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '4e0a5c900e';
+const VERSION = 'e76f6e44f1';
 const FECHA = '2026-12-23';
-const NOVEDADES = 'Adjunta la boleta (foto o PDF) a un pago que ya anotaste, y paga desde tu alcancía con sus dos pasos';
+const NOVEDADES = 'Un cerdito que se reconoce para tu alcancía, igual en Inicio, Movimientos y dentro de la cuenta';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',

@@ -75,7 +75,7 @@ function pasosAlcancia(q, elegida) {
     .filter(x => !q || normalizar(`${x.titulo} alcancia`).includes(q));
 }
 const filaPaso = x => `
-  <button type="button" class="mov mov-tx" data-paso="${esc(x.m.id)}"><span class="logo-l arena" aria-hidden="true">${icono.unir(19)}</span>
+  <button type="button" class="mov mov-tx" data-paso="${esc(x.m.id)}"><span class="logo-l rosa" aria-hidden="true">${icono.cerdito(19)}</span>
     <span class="izq"><span class="linea"><span class="desc">${esc(x.titulo)}</span><span class="monto">${soles(x.m.monto_cent)}</span></span>
       <span class="linea"><span class="meta completa">${[textoHora(x.m), 'no es gasto'].filter(Boolean).map(esc).join(' · ')}</span></span></span></button>`;
 
