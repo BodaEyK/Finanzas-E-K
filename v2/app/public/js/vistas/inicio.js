@@ -244,7 +244,8 @@ export function filaMovimiento(t, { fecha = true } = {}) {
   const caja = cajaDe(t, estado.transacciones);
   const con = caja ? nombreCortoNegocio(estado.negocios.find(n => n.id === caja.negocio_id), false) : conQue(t, estado.cuentas).corto;
   const viaje = viajeDe(t), ruta = viaje ? nombreRuta(viaje.puntos, estado.lugares) : '';
-  const meta = [t.categoria, t.evento, con, textoHora(t)].filter(Boolean).map(esc).join(' · ');
+  const boleta = t.boleta_id && estado.boletas.find(b => b.id === t.boleta_id);
+  const meta = [t.categoria, t.evento, con, textoHora(t), boleta && (boleta.hora && boleta.hora === t.hora ? 'de la boleta' : 'con boleta')].filter(Boolean).map(esc).join(' · ');
   return `
     <button type="button" class="mov mov-tx" data-id="${esc(t.id)}">
       ${chipIcono(iconoMovimiento(t), t.tipo === 'Ingreso' ? 'ingreso' : '')}

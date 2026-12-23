@@ -96,7 +96,7 @@ function abrirPrevio(t) {
 function abrirPagarPrevio(t) {
   const { previo } = cuentaDe(t), propias = ordenarCuentas(misCuentas());
   const { fijas, otras } = formasDePago(propias);
-  const opciones = fijas.map(x => ({ ...leerClave(x.clave), texto: x.texto })).filter(x => x.canal !== 'plin');
+  const opciones = fijas.filter(x => x.clase !== 'alcancia').map(x => ({ ...leerClave(x.clave), texto: x.texto })).filter(x => x.canal !== 'plin');
   let cuenta = (opciones.find(o => { const c = propias.find(x => x.id === o.cuenta_id); return t.banco && c?.banco === t.banco; }) || opciones[0])?.cuenta_id || '';
   let verOtras = false, porque = 'parte';
   abrirHoja({

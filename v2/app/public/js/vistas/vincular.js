@@ -5,7 +5,8 @@
 
 import { estado, guardarNegocio, guardarJuntos } from '../estado.js';
 import { cicloDe, inicioSugerido, sumarDias, comprasDe, cuentaTarjeta } from '../tarjeta.js';
-import { BANCOS } from '../cuentas.js';
+import { BANCOS, nombreCorto, tienePlin, madreDe } from '../cuentas.js';
+import { htmlSegmento, conectarSegmento } from './negocio-comun.js';
 import { misCuentas } from '../revisar.js';
 import { puedeCompartir } from '../compartir.js';
 import { aCentimos, centimosATexto, hoyISO, fechaCorta, mesSolo, sumarMeses, soles, esc } from '../formato.js';
@@ -53,7 +54,7 @@ const nuevaCuenta = datos => {
   const ahora = new Date().toISOString();
   return {
     banco: '', desde: hoyISO(), abierta_en: ahora, comprobado_en: ahora,
-    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, tarjeta_de: '', persona_id: '', ...datos,
+    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, tarjeta_de: '', persona_id: '', alcancia: 0, ...datos,
   };
 };
 const campoSaldo = (etiqueta, id) => `
@@ -242,7 +243,7 @@ export function abrirVincular({ t = null, c = null } = {}) {
             notas: t ? $('#tNotas').value.trim() : '', color: t?.color || 'verde', archivado: 0,
           });
         } else {
-          const tarjeta = { tarjeta: 1, tarjeta_nombre: nombre, tarjeta_banco: f.banco, termina, diseno, tarjeta_de: '' };
+          const tarjeta = { tarjeta: 1, tarjeta_nombre: nombre, tarjeta_banco: f.banco, termina, diseno, tarjeta_de: '', alcancia: 0 };
           const otras = posibles();
           let id = f.cuenta;
           if (f.cuenta) await guardarNegocio('cuentas', { id: f.cuenta, ...tarjeta });
@@ -252,7 +253,7 @@ export function abrirVincular({ t = null, c = null } = {}) {
             id = (await guardarNegocio('cuentas', nuevaCuenta({ nombre, clase: 'banco', banco: f.banco, saldo_cent, ...tarjeta }))).id;
           }
           const cambian = otras.filter(x => dentro.has(x.id) !== (x.tarjeta_de === id));
-          if (cambian.length) await guardarJuntos(cambian.map(x => ({ tabla: 'cuentas', datos: { id: x.id, tarjeta_de: dentro.has(x.id) ? id : '' } })));
+          if (cambian.length) await guardarJuntos(cambian.map(x => ({ tabla: 'cuentas', datos: { id: x.id, tarjeta_de: dentro.has(x.id) ? id : '', ...(dentro.has(x.id) ? {} : { alcancia: 0 }) } })));
         }
         cerrarHojaYVolver();
         aviso(editando ? 'Tarjeta guardada' : `${nombre} vinculada`);
@@ -274,12 +275,19 @@ export function abrirVincular({ t = null, c = null } = {}) {
 
 /* ---------- Datos de una cuenta ---------- */
 export function abrirEditarCuenta(c) {
+  // Una alcancía vive dentro de una cuenta con la que sí se paga
+  const mias = misCuentas(), paga = mias.filter(x => x.id !== c.id && x.clase === 'banco' && !x.tarjeta_de && (x.tarjeta || tienePlin(x)));
+  const puede = c.clase === 'banco' && !c.tarjeta && !c.persona_id && paga.length > 0;
+  let guarda = madreDe(c, mias)?.id || '';
   abrirHoja({
     titulo: 'Datos de la cuenta',
     cuerpo: `
       <form id="fCta" novalidate autocomplete="off">
         <div class="campo"><label for="cNombre">Nombre</label>
           <input id="cNombre" class="entrada" maxlength="40" value="${esc(c.nombre)}" /></div>
+        ${puede ? `<div class="campo"><span class="etiqueta">¿Es una alcancía?</span>
+          ${htmlSegmento('cAlc', '¿Es una alcancía?', [['', 'No'], ...paga.map(x => [x.id, paga.length > 1 ? `Sí, de ${nombreCorto(x, mias)}` : 'Sí'])], guarda)}
+          <p class="ayuda" style="text-align:left">Guarda tu ahorro y no paga directo: la plata pasa primero a ${esc(paga.length > 1 ? 'su cuenta' : nombreCorto(paga[0], mias))} y sale desde ahí.</p></div>` : ''}
         <div id="cErr" class="error-campo" aria-live="polite"></div>
       </form>
       ${c.clase === 'efectivo' || c.persona_id ? '' : `<div class="lista">${filaOpcion('data-tj', logoIcono(icono.tarjeta(19)),
@@ -289,11 +297,12 @@ export function abrirEditarCuenta(c) {
     alMontar: hoja => {
       const $ = s => hoja.querySelector(s);
       $('[data-tj]')?.addEventListener('click', () => luego(() => abrirVincular({ c })));
+      if (puede) conectarSegmento(hoja, 'cAlc', v => { guarda = v; });
       $('#fCta').addEventListener('submit', async e => {
         e.preventDefault();
         const nombre = limpio($('#cNombre').value);
         if (!nombre) { $('#cErr').textContent = 'Escribe un nombre'; return; }
-        await guardarNegocio('cuentas', { id: c.id, nombre });
+        await guardarNegocio('cuentas', { id: c.id, nombre, ...(puede ? { alcancia: guarda ? 1 : 0, ...(guarda ? { tarjeta_de: guarda } : {}) } : {}) });
         cerrarHojaYVolver();
         aviso('Cuenta guardada');
       });

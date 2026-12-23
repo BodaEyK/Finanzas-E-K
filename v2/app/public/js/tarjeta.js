@@ -174,11 +174,13 @@ function subida(cobros, hoy) {
 
 /** El pago recurrente que nombra una descripción ("youtube premium dic" → YouTube Premium). */
 export function recurrenteDe(descripcion, recurrentes, tarjetaId) {
-  const q = normalizar(descripcion);
+  // "Seguro desgravamen" es "Seguro de desgravamen"
+  const sinEnlaces = t => normalizar(t).split(/\s+/).filter(p => p && !['de', 'del', 'la', 'el', 'los', 'las'].includes(p)).join(' ');
+  const q = sinEnlaces(descripcion);
   if (q.length < 3) return null;
   return recurrentes.find(r => {
     if (r.archivado || r.tarjeta_id !== tarjetaId) return false;
-    const n = normalizar(r.nombre);
+    const n = sinEnlaces(r.nombre);
     return n === q || (n.length >= 4 && q.includes(n));
   }) || null;
 }

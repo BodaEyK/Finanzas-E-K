@@ -13,6 +13,7 @@ import { conQue, canalDe } from '../cuentas.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { icono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
+import { puedeAdjuntar, adjuntarA } from './adjuntar.js';
 import { verEnMapa } from './mapa.js';
 import { viajeDe, nombreRuta, MEDIOS } from '../rutas.js';
 import { mapaRecorrido } from './viaje-campo.js';
@@ -82,10 +83,12 @@ export function abrirGasto(t) {
           ${fila('data-cerca', icono.buscar(19), 'Ver los gastos cercanos', 'Abre el mapa en este punto')}
         </div>`
       : `${htmlDatos}<div class="lista">${fila('data-poner', icono.pin(19), 'Poner lugar', t.lugar_id === SIN_LUGAR ? 'Dijiste que este gasto no tiene lugar' : 'Todavía no aparece en el mapa')}</div>`}`,
-    pie: '<button type="button" class="btn btn-primario btn-bloque" data-editar>Editar</button>',
+    pie: `<button type="button" class="btn btn-primario btn-bloque" data-editar>Editar</button>
+      ${puedeAdjuntar(t) ? `<button type="button" class="btn btn-secundario btn-bloque" data-adjuntar>${icono.recibo(18)}Adjuntar boleta</button>` : ''}`,
     alMontar: hoja => {
       const al = (sel, fn) => hoja.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => luego(fn)));
       al('[data-editar]', () => abrirRegistro(estado.transacciones.find(x => x.id === t.id) || t));
+      al('[data-adjuntar]', () => adjuntarA(t));
       al('[data-poner]', () => abrirRegistro(t, null, { lugarAbierto: true }));
       al('[data-cerca]', () => verEnMapa(t));
       al('[data-aqui]', () => verEnMapa(punto, punto.clave));

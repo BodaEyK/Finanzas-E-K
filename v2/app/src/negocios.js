@@ -52,6 +52,8 @@ const opcion = lista => v => lista.includes(v ?? '') ? (v ?? '') : FALLA;
 const opcional = validar => v => (v === undefined || v === null) ? null : validar(v);
 /* Celular de Perú: 9 dígitos que empiezan con 9, o vacío */
 const celular = v => (typeof v === 'string' && /^(9\d{8})?$/.test(v)) ? v : FALLA;
+/* 'HH:MM' o vacío */
+const hora = v => (typeof v === 'string' && /^(([01]\d|2[0-3]):[0-5]\d)?$/.test(v)) ? v : FALLA;
 const icono = v => (v === undefined || v === null) ? '' : (typeof v === 'string' && ICONO_RE.test(v) ? v : FALLA);
 /* Un emoji (con sus modificadores) o vacío */
 const EMOJI_RE = /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f){1,8}$/u;
@@ -237,8 +239,9 @@ const DEF = {
       tarjeta: bool, tarjeta_nombre: texto(40), tarjeta_banco: opcion(BANCOS), termina: cuatro, diseno: opcion(DISENOS), archivado: bool,
       tarjeta_de: opcional(idRef(false)),   // otra cuenta suya: la dueña de la tarjeta de débito
       persona_id: opcional(idRef(false)),   // de quién es, si no es de quien la creó
+      alcancia: opcional(bool),             // guarda ahorro dentro de `tarjeta_de`: no paga directo
     },
-    conservar: { tarjeta_de: "''", persona_id: "''" },
+    conservar: { tarjeta_de: "''", persona_id: "''", alcancia: '0' },
     revisar: f => f.tarjeta_de && (f.tarjeta || f.tarjeta_de === f.id) ? 'una cuenta con tarjeta no va dentro de otra' : null,
   },
   // No es de negocios: alguien de la casa que todavía no usa la app
@@ -247,8 +250,9 @@ const DEF = {
     soloDueno: true,
     campos: {
       tipo: opcion(['traspaso', 'ajuste', 'negocio']), fecha, monto_cent: entero(-MAX_CENT, MAX_CENT),
-      de_id: idRef(false), a_id: idRef(false), notas: texto(200),
+      de_id: idRef(false), a_id: idRef(false), notas: texto(200), hora: opcional(hora),
     },
+    conservar: { hora: "''" },
     revisar: f => {
       if (!f.monto_cent) return 'monto en cero';
       if (f.tipo !== 'ajuste' && f.monto_cent < 0) return 'monto inválido';

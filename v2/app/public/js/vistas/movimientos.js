@@ -9,6 +9,9 @@ import { filaMovimiento } from './inicio.js';
 import { abrirMovimiento } from './gasto.js';
 import { otras, esMio, esDe } from '../personas.js';
 import { gastoDeCaja } from '../negocio.js';
+import { madreDe, pasoDe } from '../cuentas.js';
+import { textoHora } from '../momento.js';
+import { abrirPaso, nombreDeCuenta } from './cuentas.js';
 
 const filtro = { tipo: 'Todos', texto: '', quien: '' };   // quien: '' = todos · 'mios' · id de otra persona
 
@@ -50,6 +53,8 @@ export function vistaMovimientos(cont) {
       t = setTimeout(() => { filtro.texto = e.target.value; pintarLista(cont); }, 120);
     });
     cont.querySelector('#movLista').addEventListener('click', e => {
+      const paso = e.target.closest('[data-paso]');
+      if (paso) { abrirPaso(paso.dataset.paso); return; }
       const b = e.target.closest('[data-id]');
       if (!b) return;
       const tx = estado.transacciones.find(x => x.id === b.dataset.id);
@@ -58,6 +63,21 @@ export function vistaMovimientos(cont) {
   }
   pintarLista(cont);
 }
+
+/** Lo que entró o salió de una alcancía ese mes: se ve, pero no es gasto ni ingreso. */
+function pasosAlcancia(q, elegida) {
+  if (filtro.tipo !== 'Todos') return [];
+  const cuenta = id => estado.cuentas.find(c => c.id === id);
+  return estado.cuenta_movs.filter(m => m.tipo === 'traspaso' && m.fecha.startsWith(estado.mes)).map(m => ({ m, de: cuenta(m.de_id), a: cuenta(m.a_id) }))
+    .filter(x => x.de && x.a && [x.de, x.a].some(c => madreDe(c, estado.cuentas)))
+    .filter(x => !filtro.quien || (elegida ? esDe(x.de, elegida) : esMio(x.de)))
+    .map(x => ({ ...x, titulo: `${nombreDeCuenta(x.de)} » ${nombreDeCuenta(x.a)}` }))
+    .filter(x => !q || normalizar(`${x.titulo} alcancia`).includes(q));
+}
+const filaPaso = x => `
+  <button type="button" class="mov mov-tx" data-paso="${esc(x.m.id)}"><span class="logo-l arena" aria-hidden="true">${icono.unir(19)}</span>
+    <span class="izq"><span class="linea"><span class="desc">${esc(x.titulo)}</span><span class="monto">${soles(x.m.monto_cent)}</span></span>
+      <span class="linea"><span class="meta completa">${[textoHora(x.m), 'no es gasto'].filter(Boolean).map(esc).join(' · ')}</span></span></span></button>`;
 
 function pintarLista(cont) {
   cont.querySelectorAll('[data-tipo]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.tipo === filtro.tipo)));
@@ -88,8 +108,8 @@ function pintarLista(cont) {
       + (aho && filtro.tipo !== 'Ingresos' ? celda('Ahorro', aho, 'c-ahorro') : '')
     : '';
 
-  const lista = cont.querySelector('#movLista');
-  if (!txs.length) {
+  const lista = cont.querySelector('#movLista'), pasos = pasosAlcancia(q, elegida);
+  if (!txs.length && !pasos.length) {
     lista.innerHTML = `
       <div class="card vacio">
         ${icono.lista(40)}
@@ -99,8 +119,14 @@ function pintarLista(cont) {
     return;
   }
 
+  // El paso que se anotó con un pago va justo encima de él; los demás, por su hora
+  const conPago = new Map(), sueltos = [];
+  for (const x of pasos) {
+    const t = txs.find(y => pasoDe(y, estado.cuenta_movs) === x.m);
+    if (t) conPago.set(t.id, x); else sueltos.push(x);
+  }
   const porDia = new Map();
-  for (const t of txs) {
+  for (const t of [...txs, ...sueltos.map(x => ({ ...x.m, _paso: x }))].sort(masNuevo)) {
     if (!porDia.has(t.fecha)) porDia.set(t.fecha, []);
     porDia.get(t.fecha).push(t);
   }
@@ -114,6 +140,6 @@ function pintarLista(cont) {
   };
   lista.innerHTML = [...porDia.entries()].map(([fecha, items]) => `
     <h2 class="dia"><span>${esc(tituloDia(fecha))}</span><span class="dia-total">${totalDia(items)}</span></h2>
-    <div class="lista">${items.map(t => filaMovimiento(t, { fecha: false })).join('')}</div>`).join('')
+    <div class="lista">${items.map(t => t._paso ? filaPaso(t._paso) : (conPago.has(t.id) ? filaPaso(conPago.get(t.id)) : '') + filaMovimiento(t, { fecha: false })).join('')}</div>`).join('')
     + `<p class="ayuda" style="text-align:center;margin-top:4px">${txs.length} movimiento${txs.length > 1 ? 's' : ''}</p>`;
 }

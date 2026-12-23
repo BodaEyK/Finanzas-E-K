@@ -6,7 +6,7 @@
    ============================================================ */
 
 import { estado, guardarNegocio, guardarJuntos } from '../estado.js';
-import { movimientosCuenta, saldoCuenta, mesDeCuenta, comprobacion, nombreCorto, tienePlin, tarjetaDeCuenta, canalDe } from '../cuentas.js';
+import { movimientosCuenta, saldoCuenta, mesDeCuenta, comprobacion, nombreCorto, tienePlin, tarjetaDeCuenta, madreDe, canalDe } from '../cuentas.js';
 import { conHora, horaDeIso } from '../momento.js';
 import { misCuentas } from '../revisar.js';
 import { puedeCompartir } from '../compartir.js';
@@ -31,14 +31,21 @@ let mostrados = PRIMEROS, abierta = '';
 
 const activas = () => ordenarCuentas(estado.cuentas.filter(c => !c.archivado));
 const puedo = c => c.creado_por === estado.usuario?.email;   // corregirla: quien la anota
-/** "Débito", "Yape"… como la llama su dueño; "Yape de Ana" si la anotas por ella. */
+/** "Cuenta Interbank", "Yape"… como la llama su dueño; "Yape de Ana" si la anotas por ella. */
 const corta = c => c.persona_id ? nombreCuenta(c) : nombreCorto(c, activas().filter(x => !x.persona_id && x.creado_por === c.creado_por));
+export const nombreDeCuenta = c => corta(c);
+/** Para qué sirve una cuenta de banco, en una línea ('' si no es de pagar ni alcancía). */
+const paraQue = (c, cuentas) => madreDe(c, cuentas) ? 'Ahorro guardado · no paga directo'
+  : c.tarjeta ? `Para pagar · ${tienePlin(c) ? 'Plin y débito' : 'débito'}` : '';
 const conSigno = cent => `${cent < 0 ? '− ' : ''}${soles(Math.abs(cent))}`;
 const masMenos = cent => `${cent < 0 ? '−' : '+'} ${soles(Math.abs(cent))}`;
 const numero = cent => `${cent < 0 ? '− ' : ''}${soles(Math.abs(cent)).replace(/^S\/\s*/, '')}`;
 const luego = fn => { cerrarHojaYVolver(); setTimeout(fn, 300); };
 const diaMes = iso => `${Number(iso.slice(8))} de ${mesSolo(iso.slice(0, 7))}`;
 const rutaCuenta = c => `#/cuentas?c=${encodeURIComponent(c.id)}`;
+
+/** Cuenta de pagar (azul), alcancía (cerdito) u otra. */
+const logoUso = c => madreDe(c, estado.cuentas) ? logoCuenta(c) : `<span class="logo-l ${c.tarjeta ? 'azul' : 'arena'}" aria-hidden="true">${icono.billetera(19)}</span>`;
 
 /* ---------- Inicio ---------- */
 export function htmlCuentasInicio() {
@@ -56,12 +63,18 @@ export function htmlCuentasInicio() {
       <span class="izq"><span class="t">Mis cuentas</span><span class="d">Cuánto tienes en Yape, débito y efectivo</span></span>
       <span class="enlace">Empezar</span></a>${tarjetas}`;
   const xs = mias.map(c => ({ c, saldo: saldoCuenta(c, estado) }));
+  // Con alcancía, las cuentas de banco van en lista: la de pagar, lo guardado y las otras
+  const lista = mias.some(c => madreDe(c, mias)) ? xs.filter(x => x.c.clase === 'banco') : [], grilla = xs.filter(x => !lista.includes(x));
+  const puesto = c => madreDe(c, mias) ? 1 : c.tarjeta ? 0 : 2;
+  lista.sort((a, b) => puesto(a.c) - puesto(b.c));
   let vista = false;
   try { vista = !!localStorage.getItem(CLAVE_NOTA); } catch { /* sin almacenamiento */ }
   return `
     <section class="card cta-inicio" aria-label="En mis cuentas">
       <div class="cta-cab"><div><p class="et">En mis cuentas</p><p class="total">${conSigno(xs.reduce((s, x) => s + x.saldo, 0))}</p></div><a class="enlace" href="#/cuentas">Ver</a></div>
-      <div class="cta-grilla">${xs.map(({ c, saldo }) => `
+      ${lista.length ? `<div class="cta-lista">${lista.map(({ c, saldo }) => `
+        <a href="${rutaCuenta(c)}">${logoUso(c)}<span class="izq"><span class="t">${esc(corta(c))}</span><span class="d">${esc(paraQue(c, mias) || 'Otras cuentas')}</span></span><strong>${conSigno(saldo)}</strong></a>`).join('')}</div>` : ''}
+      <div class="cta-grilla">${grilla.map(({ c, saldo }) => `
         <a href="${rutaCuenta(c)}"><span class="n"><i style="background:${colorCuenta(c)}"></i>${esc(corta(c))}</span><strong>${numero(saldo)}</strong></a>`).join('')}</div>
     </section>${tarjetas}
     ${vista ? '' : `<div class="aviso bien cta-nota">El <strong>saldo acumulado</strong> no cambia: es ingresos menos gastos desde que usas la app. <strong>En mis cuentas</strong> es la plata que hay hoy en cada una.
@@ -96,18 +109,18 @@ export function vistaCuentas(cont) {
 
   const fila = x => {
     const comp = comprobacion(x);
-    const que = x.persona_id ? (puedo(x) ? 'Lo anotas tú' : 'Lo anota otra persona') : x.clase === 'efectivo' ? 'Lo que tienes en la mano' : x.tarjeta ? `Para pagar: tarjeta${tienePlin(x) ? ' y Plin' : ''}` : tarjetaDeCuenta(x, cuentas) ? 'Tu ahorro, aparte' : '';
+    const que = x.persona_id ? (puedo(x) ? 'Lo anotas tú' : 'Lo anota otra persona') : x.clase === 'efectivo' ? 'Lo que tienes en la mano' : paraQue(x, cuentas) || (tarjetaDeCuenta(x, cuentas) ? 'Tu ahorro, aparte' : '');
     const sub = que || (comp.vigente ? comp.texto : 'Solo cuenta');
     return `
       <a class="mov" href="${rutaCuenta(x)}">${logoCuenta(x)}
-        <span class="izq"><span class="desc" style="display:block">${esc(x.persona_id ? nombreCuenta(x) : x.nombre)}</span><span class="meta completa" style="display:block">${esc(de(x) + sub)}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(corta(x))}</span><span class="meta completa" style="display:block">${esc(de(x) + sub)}</span>
           ${comp.vigente ? '' : `<span class="pildora pendiente">${esc(comp.texto)}</span>`}</span>
         <span class="der"><span class="monto">${conSigno(saldoCuenta(x, estado))}</span></span></a>`;
   };
   // Cada tarjeta de débito, con las cuentas que tiene dentro
   const conTarjeta = cuentas.filter(x => x.tarjeta), sueltas = cuentas.filter(x => !x.tarjeta && !tarjetaDeCuenta(x, cuentas));
   const bloqueTarjeta = c => `
-    <a class="pl-enlace" href="${rutaCuenta(c)}">${plasticoDebito(c, `Disponible en ${c.nombre}`)}</a>
+    <a class="pl-enlace" href="${rutaCuenta(c)}">${plasticoDebito(c, `Disponible en ${corta(c)}`)}</a>
     <div class="sm-tit">CUENTAS DE ESTA TARJETA</div>
     <div class="lista">${[c, ...cuentas.filter(x => tarjetaDeCuenta(x, cuentas) === c)].map(fila).join('')}</div>`;
   const filaTarjeta = t => {
@@ -170,7 +183,7 @@ function describir(c, m) {
     return {
       ico: c.tarjeta ? (plin ? logoApp('plin') : logoLetra('D', '#00A545')) : m.cent > 0 ? ico(icono.venida(19), 'bien') : ico(icono.ida(19)),
       titulo: m.fila.descripcion,
-      meta: `${plin ? 'Plin · ' : canal ? 'Débito · ' : ''}${m.fila.tipo === 'Ingreso' ? 'Ingreso' : m.fila.categoria}`,
+      meta: `${{ plin: 'Plin · ', debito: 'Débito · ', transferencia: 'Transferencia · ' }[canal] || ''}${m.fila.tipo === 'Ingreso' ? 'Ingreso' : m.fila.categoria}`,
     };
   }
   if (m.clase === 'traspaso') return { ico: ico(icono.cambio(19), 'azul'), titulo: m.cent > 0 ? `Desde ${otra(m.fila.de_id)}` : `A ${otra(m.fila.a_id)}`, meta: 'Entre tus cuentas' };
@@ -211,7 +224,7 @@ function vistaCuenta(cont, c) {
         <div><span>Salió</span><span>− ${soles(r.salio)}</span></div>
         <div class="fin"><span>Queda</span><span>${conSigno(r.queda)}</span></div>
       </div>` : `
-      <section class="card cta-total"><p class="et">${esc(c.persona_id ? nombreCuenta(c) : c.nombre)}</p><p class="total">${conSigno(saldo)}</p><p class="ayuda${comp.vigente ? '' : ' c-ahorro'}">${comprobado}</p></section>`}
+      <section class="card cta-total"><p class="et">${esc(corta(c))}</p><p class="total">${conSigno(saldo)}</p><p class="ayuda${comp.vigente ? '' : ' c-ahorro'}">${comprobado}</p></section>`}
     ${[...grupos].map(([f, ms]) => `<div class="sm-tit">${esc(fechaCorta(f).toUpperCase())}</div><div class="lista">${ms.map(fila).join('')}</div>`).join('')}
     ${movs.length ? '' : '<p class="ayuda tj-nota">Todavía no hay movimientos. Al anotar un gasto o un ingreso, elige esta cuenta y aparecerá aquí.</p>'}
     ${movs.length > mostrados ? '<button type="button" class="btn-texto" id="ctaVer">Ver anteriores</button>' : ''}
@@ -235,6 +248,14 @@ function vistaCuenta(cont, c) {
     else if (m.clase === 'tx') abrirGastoOIngreso(m.fila);
     else abrirMovimiento(c, m);
   }));
+}
+
+/** Un paso de la alcancía, desde Movimientos. */
+export function abrirPaso(id) {
+  const fila = estado.cuenta_movs.find(m => m.id === id), c = fila && estado.cuentas.find(x => x.id === fila.de_id);
+  if (!c) return;
+  const m = movimientosCuenta(c, estado).find(x => x.fila.id === id && x.cent < 0);
+  abrirMovimiento(c, m || { clase: 'traspaso', fila, fecha: fila.fecha, cent: -fila.monto_cent, quedo: saldoCuenta(c, estado) });
 }
 
 /** Traspaso, corrección o pago del negocio: ver y borrar. */

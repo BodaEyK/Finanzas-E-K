@@ -5,7 +5,7 @@
    · Al guardar: un gasto por categoría + productos al catálogo.
    ============================================================ */
 
-import { estado, guardarBoleta, actualizarBoleta, deshacerEdicionBoleta, avisar } from '../estado.js';
+import { estado, guardarBoleta, adjuntarBoleta, actualizarBoleta, deshacerEdicionBoleta, pagadoDe, avisar } from '../estado.js';
 import { CATEGORIAS_GASTO } from '../categorias.js';
 import { soles, aCentimos, centimosATexto, hoyISO, fechaBoton, esc, normalizar, cantidadTexto } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
@@ -13,7 +13,9 @@ import { ubicacionAdelantada } from '../ubicacion.js';
 import { lugarEn } from '../lugares.js';
 import { crearLugar, nombreBonito } from '../lugar-acciones.js';
 import { icono } from '../iconos.js';
-import { codigoValido, conPorPaquete, noCuadra } from '../boletas.js';
+import { codigoValido, conPorPaquete, noCuadra, repartirPago } from '../boletas.js';
+import { pasoDe } from '../cuentas.js';
+import { hora12 } from '../momento.js';
 import { montarCampoEvento } from './evento-campo.js';
 import { montarCampoPago } from './pago-campo.js';
 import { ofrecerCompraDeGasto } from './negocio-catalogo.js';
@@ -36,25 +38,32 @@ export function editarBoleta(id) {
   const g = estado.boletas.find(x => x.id === id);
   if (!g) { aviso('Esa boleta ya no existe'); return; }
   abrirRevision(null, null, {
-    tienda: g.tienda, ruc: g.ruc, comprobante: g.comprobante, fecha: g.fecha, total_cent: g.total_cent,
+    tienda: g.tienda, ruc: g.ruc, comprobante: g.comprobante, fecha: g.fecha, hora: g.hora || '', total_cent: g.total_cent,
     items: g.items.map(it => ({ ...it, dudoso: false })),
   }, { editar: g });
 }
 
+/**
+ * opciones.pago: la boleta se une a un pago que ya se sabe, sin crear otro gasto:
+ * { titulo, cent, como ('pago de Plin'), base (el gasto o sus datos), avisos }. Ver adjuntarBoleta.
+ */
 export function abrirRevision(leida, qr, previo = null, opciones = {}) {
   const original = opciones.editar || null;   // boleta guardada que se está editando
+  const pagoYa = opciones.pago || null;
   const b = previo || {
     tienda: leida.tienda,
     ruc: leida.ruc || qr?.ruc || '',
     comprobante: leida.comprobante || qr?.comprobante || '',
     fecha: leida.fecha || qr?.fecha || hoyISO(),
+    hora: leida.hora || '',
     total_cent: leida.total_cent || qr?.total_cent || 0,
-    items: leida.items.map(it => ({ ...it })),
+    // Lo que no se conoce va a la categoría que ya tenía el gasto
+    items: leida.items.map(it => ({ ...it, ...(pagoYa?.base.categoria && !it.producto_id ? { categoria: pagoYa.base.categoria } : {}) })),
   };
   // Con qué se pagó: al editar, lo que ya tenían sus gastos
   if (!b.pago) {
     const g = original ? estado.transacciones.find(t => t.boleta_id === original.id) : {};
-    b.pago = { tarjeta_id: g?.tarjeta_id, usado_por: g?.usado_por, cuenta_id: g?.cuenta_id, canal: g?.canal };
+    b.pago = { tarjeta_id: g?.tarjeta_id, usado_por: g?.usado_por, cuenta_id: g?.cuenta_id, canal: g?.canal, alcancia: g?.id ? pasoDe(g, estado.cuenta_movs) : null };
   }
   let campoPago;
   let guardada = false;
@@ -86,6 +95,8 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
   const productoPorNombre = nombre => estado.productos.find(p => normalizar(p.nombre) === normalizar(nombre));
   const esNuevo = it => !it.producto_id && !productoPorNombre(it.nombre);
   const suma = () => b.items.reduce((s, it) => s + it.total_cent, 0);
+  // Al editar una boleta adjuntada a un pago de otro monto, ese monto se respeta
+  const pagado = original ? pagadoDe(original, estado.transacciones.filter(t => t.boleta_id === original.id)) : 0;
   const qrCuadra = () => !!qr && qr.total_cent === b.total_cent && (!qr.fecha || qr.fecha === b.fecha);
   const porCategoria = () => {
     const m = new Map();
@@ -107,7 +118,7 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
     hoja.querySelector('#hoja-titulo').textContent = original ? 'Editar boleta' : 'Revisar boleta';
     const dudosos = b.items.filter(it => it.dudoso).length;
     const dif = suma() - b.total_cent;
-    const reparto = porCategoria();
+    const reparto = repartirPago(porCategoria(), pagado);
 
     let lineaQr = '';
     if (qr) {
@@ -121,13 +132,16 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
         <button type="button" class="boleta-cab-btn" data-cab aria-label="Corregir datos de la boleta">
           <span class="izq">
             <span class="tienda">${esc(b.tienda)}</span>
-            <span class="meta">${b.comprobante ? `Boleta ${esc(b.comprobante)} · ` : ''}${esc(fechaBoton(b.fecha))}</span>
+            <span class="meta">${b.comprobante ? `Boleta ${esc(b.comprobante)} · ` : ''}${esc(fechaBoton(b.fecha))}${b.hora ? `, ${esc(hora12(b.hora))}` : ''}</span>
           </span>
           <span class="total">${soles(b.total_cent)}</span>
         </button>
         ${lineaQr}
+        ${pagoYa ? (suma() === pagoYa.cent ? `<div class="linea-ok">${icono.check(14)}<span>Cuadra con el ${esc(pagoYa.como)} de ${soles(pagoYa.cent)}</span></div>`
+          : `<div class="linea-warn">${icono.alerta(14)}<span>El ${esc(pagoYa.como)} fue de ${soles(pagoYa.cent)} y la boleta suma ${soles(suma())}. Al guardar eliges cuál vale.</span></div>`) : ''}
+        ${pagoYa && pagoYa.base.fecha !== b.fecha ? `<div class="linea-warn">${icono.alerta(14)}<span>El pago es del ${esc(fechaBoton(pagoYa.base.fecha))}: esa fecha se queda.</span></div>` : ''}
       </section>
-      ${b.items.length && dif !== 0 ? `<div class="aviso warn">Los productos suman <strong>${soles(suma())}</strong> y el total de la boleta es <strong>${soles(b.total_cent)}</strong>. Se registrará lo que suman los productos; corrige el que esté mal.</div>` : ''}
+      ${b.items.length && dif !== 0 ? `<div class="aviso warn">Los productos suman <strong>${soles(suma())}</strong> y el total de la boleta es <strong>${soles(b.total_cent)}</strong>. ${pagado ? `El pago fue de <strong>${soles(pagado)}</strong> y así se queda.` : 'Se registrará lo que suman los productos; corrige el que esté mal.'}</div>` : ''}
       ${htmlFoto()}
       <div class="fila-info"><span>${b.items.length} producto${b.items.length === 1 ? '' : 's'}</span><span>Toca uno para corregirlo</span></div>
       <section class="lista" aria-label="Productos de la boleta">
@@ -145,11 +159,12 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       </section>
       <button type="button" class="btn-texto" data-agregar style="align-self:flex-start">${icono.mas(18)} Agregar un producto que falta</button>
       <div id="vPago"></div>
+      ${pagoYa ? `<p class="ayuda" style="text-align:left">Se une a tu pago, sin crear otro gasto. ${pagoYa.base.hora ? `Se queda la hora del pago (${esc(hora12(pagoYa.base.hora))}).` : 'Como el pago no tiene hora, se usa la de la boleta.'}</p>` : ''}
       <div id="vPagoErr" class="error-campo" aria-live="polite"></div>
-      ${original ? '' : '<div class="campo"><span class="etiqueta">Evento</span><div id="vEvento"></div></div>'}`);
-    campoPago = montarCampoPago(hoja.querySelector('#vPago'), { inicial: b.pago, nuevo: !original, fecha: b.fecha, monto: () => original ? 0 : b.total_cent });
-    hoja.querySelector('#vPago').addEventListener('click', () => { b.pago = campoPago.valor(); hoja.querySelector('#vPagoErr').textContent = ''; });
-    if (!original) montarCampoEvento(hoja.querySelector('#vEvento'), b.evento || '', v => { b.evento = v; });
+      ${original || pagoYa ? '' : '<div class="campo"><span class="etiqueta">Evento</span><div id="vEvento"></div></div>'}`);
+    campoPago = pagoYa ? { hay: false, error: () => '' } : montarCampoPago(hoja.querySelector('#vPago'), { inicial: b.pago, nuevo: !original, fecha: b.fecha, monto: () => original ? 0 : b.total_cent });
+    if (!pagoYa) hoja.querySelector('#vPago').addEventListener('click', () => { b.pago = campoPago.valor(); hoja.querySelector('#vPagoErr').textContent = ''; });
+    if (!original && !pagoYa) montarCampoEvento(hoja.querySelector('#vEvento'), b.evento || '', v => { b.evento = v; });
     conectarFoto();
     hoja.querySelectorAll('[data-son]').forEach(x => x.addEventListener('click', () => {
       const it = b.items[Number(x.dataset.son)], n = Number(x.dataset.n);
@@ -268,9 +283,11 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
         <div class="dos-col">
           <div class="campo"><label for="cFecha">Fecha</label>
             <input id="cFecha" class="entrada" type="date" value="${esc(b.fecha)}" max="2100-12-31" /></div>
+          <div class="campo"><label for="cHora">Hora impresa</label>
+            <input id="cHora" class="entrada" type="time" value="${esc(b.hora || '')}" /></div>
+        </div>
           <div class="campo"><label for="cComp">Comprobante</label>
             <input id="cComp" class="entrada" maxlength="30" value="${esc(b.comprobante)}" placeholder="B001-000123" /></div>
-        </div>
         <div class="campo"><label for="cTotal">Total de la boleta</label>
           <div class="monto-grande"><span aria-hidden="true">S/</span><input id="cTotal" inputmode="decimal" value="${centimosATexto(b.total_cent)}" /></div></div>
         <div id="cErr" class="error-campo" aria-live="polite"></div>
@@ -287,14 +304,55 @@ export function abrirRevision(leida, qr, previo = null, opciones = {}) {
       if (!tienda) { mal('Escribe el nombre de la tienda'); return; }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { mal('Elige la fecha'); return; }
       if (total === null) { mal('Escribe el total (ej: 86.40)'); return; }
-      Object.assign(b, { tienda, fecha, total_cent: total, comprobante: hoja.querySelector('#cComp').value.trim() });
+      Object.assign(b, { tienda, fecha, hora: hoja.querySelector('#cHora').value.slice(0, 5), total_cent: total, comprobante: hoja.querySelector('#cComp').value.trim() });
       vistaLista();
     });
+  }
+
+  /* ---------- Unirla a un pago que ya se sabe ---------- */
+  /** La boleta y el pago no suman igual: ¿cuál vale? */
+  function vistaCualVale() {
+    const s = suma();
+    hoja.querySelector('#hoja-titulo').textContent = '¿Cuál vale?';
+    cuerpo(`
+      <div class="cuenta-bloque">
+        <div><span>El ${esc(pagoYa.como)}</span><strong>${soles(pagoYa.cent)}</strong></div>
+        <div><span>La boleta</span><strong>${soles(s)}</strong></div>
+        <div class="fin c-ahorro"><span>Diferencia</span><span>${soles(Math.abs(s - pagoYa.cent))}</span></div>
+      </div>
+      <p class="ayuda" style="text-align:left">Si te hicieron un descuento o redondearon, vale el pago. Si falta un producto o se leyó mal, vuelve y corrígelo.</p>`);
+    pie(`<button type="button" class="btn btn-primario btn-bloque" data-vale="${pagoYa.cent}">Vale el pago: ${soles(pagoYa.cent)}</button>
+      <button type="button" class="btn btn-secundario btn-bloque" data-vale="${s}">Vale la boleta: ${soles(s)}</button>
+      <button type="button" class="btn-texto" id="vVolver">Volver a los productos</button>`);
+    hoja.querySelector('#vVolver').addEventListener('click', vistaLista);
+    hoja.querySelectorAll('[data-vale]').forEach(x => x.addEventListener('click', () => {
+      hoja.querySelectorAll('[data-vale]').forEach(y => { y.disabled = true; });
+      adjuntar(Number(x.dataset.vale));
+    }));
+  }
+  async function adjuntar(cent) {
+    let r;
+    try { r = await adjuntarBoleta({ ...b, qr_ok: qrCuadra() }, { base: pagoYa.base, pagado: cent, avisos: pagoYa.avisos }); }
+    catch (e) { console.error(e); aviso(e.message || 'No se pudo guardar'); vistaLista(); return; }
+    guardada = true;
+    estado.mes = pagoYa.base.fecha.slice(0, 7);
+    cerrarHojaYVolver();
+    avisar();
+    const listo = () => aviso(`Boleta unida: un solo pago de ${soles(cent)}`, { accion: 'Deshacer', ms: 8000, alAccion: r.deshacer });
+    const negocio = r.gastos.find(g => g.categoria === 'Negocio');
+    if (negocio) setTimeout(() => { if (ofrecerCompraDeGasto(negocio) === false) listo(); }, 500);
+    else listo();
   }
 
   /* ---------- Guardar ---------- */
   async function guardar() {
     const btn = hoja.querySelector('#vGuardar');
+    if (pagoYa) {
+      if (suma() !== pagoYa.cent) { vistaCualVale(); return; }
+      btn.disabled = true;
+      await adjuntar(pagoYa.cent);
+      return;
+    }
     if (campoPago.error()) {
       const err = hoja.querySelector('#vPagoErr');
       err.textContent = campoPago.error();

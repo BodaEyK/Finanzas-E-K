@@ -23,6 +23,8 @@ import { montarCampoPago, tarjetasActivas } from './pago-campo.js';
 import { abrirPagar } from './tarjeta.js';
 import { misPersonas, personaDe, nombrePila } from '../personas.js';
 import { cajaDe } from '../negocio.js';
+import { pasoDe } from '../cuentas.js';
+import { puedeAdjuntar, adjuntarA, preguntarPaso } from './adjuntar.js';
 import { htmlSegmento, conectarSegmento } from './negocio-comun.js';
 import { ultimoCambio, leerCambio, aSoles, recurrenteDe, parecePagoTarjeta, cicloDe, previoDe } from '../tarjeta.js';
 
@@ -74,6 +76,7 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
         ${editando || previo ? '' : `<div id="rRapidas" class="rt-rapidas"></div><button type="button" class="btn btn-secundario btn-bloque" id="rEscanear">${icono.camara(20)}Escanear una boleta</button>`}
         ${editando && existente.boleta_id && estado.boletas.some(b => b.id === existente.boleta_id)
           ? `<button type="button" class="aviso info" id="rVerBoleta" style="text-align:left;display:flex;align-items:center;gap:8px">${icono.recibo(18)}<span>Viene de una boleta escaneada. <strong>Ver o editar la boleta</strong></span></button>` : ''}
+        ${editando && puedeAdjuntar(existente) ? `<button type="button" class="btn btn-secundario btn-bloque" id="rAdjuntar">${icono.recibo(20)}Adjuntar boleta</button>` : ''}
         <div class="segmento tipo" role="radiogroup" aria-label="Tipo de movimiento">
           <button type="button" role="radio" data-valor="Gasto">Gasto</button>
           <button type="button" role="radio" data-valor="Ingreso">Ingreso</button>
@@ -176,6 +179,7 @@ export function abrirRegistro(existente = null, previo = null, opciones = {}) {
 function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   const $ = sel => hoja.querySelector(sel);
   $('#rEscanear')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(abrirEscaner, 300); });
+  $('#rAdjuntar')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(() => adjuntarA(existente), 300); });
   $('#rVerBoleta')?.addEventListener('click', () => { cerrarHojaYVolver(); setTimeout(() => abrirBoleta(existente.boleta_id), 300); });
   const form = $('#fReg');
   const inDesc = $('#rDesc'), inMonto = $('#rMonto'), inFecha = $('#rFecha');
@@ -206,7 +210,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   };
   const ponerMoneda = usd => { f.usd = usd; inMonto.placeholder = '0.00'; pintarMoneda(); inMonto.focus(); };
   const campoPago = montarCampoPago($('#rPago'), {
-    inicial: base ? { ...base, caja: existente ? cajaDe(existente, estado.transacciones) : null } : {}, nuevo: !existente, persona: f.persona_id, fecha: f.fecha, tipo: f.tipo,
+    inicial: base ? { ...base, caja: existente ? cajaDe(existente, estado.transacciones) : null, alcancia: existente ? pasoDe(existente, estado.cuenta_movs) : base.alcancia || null } : {}, nuevo: !existente, persona: f.persona_id, fecha: f.fecha, tipo: f.tipo,
     monto: () => f.usd ? 0 : aCentimos(inMonto.value) || 0,
     alCambiar: () => { $('#ePago').textContent = ''; pintarMoneda(); },
     alDolares: puedeDolares ? () => { ponerMoneda(true); $('#rMoneda').scrollIntoView({ block: 'center' }); } : null,
@@ -462,7 +466,7 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
       const conRuta = esPasaje() && campoViaje.hay();
       const ubicacion = f.tipo !== 'Gasto' ? null : conRuta ? campoViaje.destino() : await campoLugar.valor(f.categoria);
       const viaje = conRuta ? campoViaje.valor(monto) : esPasaje() && existente?.viaje === SIN_RUTA ? SIN_RUTA : '';
-      const pago = campoPago.hay ? campoPago.valor() : f.persona_id !== (base?.persona_id || '') ? { cuenta_id: '', tarjeta_id: '', canal: '', caja: null } : {};
+      const pago = campoPago.hay ? campoPago.valor() : f.persona_id !== (base?.persona_id || '') ? { cuenta_id: '', tarjeta_id: '', canal: '', caja: null, alcancia: null } : {};
       // Un cobro que se repite queda unido a su pago recurrente, aunque se anote a mano
       const recurrente_id = base?.recurrente_id || (pago.tarjeta_id && recurrenteDe(descripcion, estado.recurrentes, pago.tarjeta_id)?.id) || '';
       const fila = await guardarTransaccion({
@@ -490,8 +494,10 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   /* --- Eliminar (con deshacer) --- */
   const btnBorrar = $('#rBorrar');
   if (btnBorrar) btnBorrar.addEventListener('click', async () => {
-    const borrada = await borrarTransaccion(existente.id);
     cerrarHojaYVolver();
+    const paso = pasoDe(existente, estado.cuenta_movs) ? await preguntarPaso(pasoDe(existente, estado.cuenta_movs)) : true;
+    if (paso === null) return;
+    const borrada = await borrarTransaccion(existente.id, { paso });
     if (borrada) aviso('Movimiento eliminado', { accion: 'Deshacer', alAccion: () => restaurarTransaccion(borrada), ms: 6000 });
   });
 

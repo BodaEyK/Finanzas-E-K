@@ -49,7 +49,7 @@ export async function leerCambios(url, env, json) {
 const SELECTS = [
   `SELECT 'transacciones' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'descripcion', descripcion, 'categoria', categoria, 'tipo', tipo, 'monto_cent', monto_cent, 'notas', notas, 'evento', evento, 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev, 'boleta_id', boleta_id, 'producto_id', producto_id, 'cantidad', cantidad, 'negocio_id', negocio_id, 'medio', medio, 'lat', lat, 'lng', lng, 'lugar_id', lugar_id, 'tarjeta_id', tarjeta_id, 'usd_cent', usd_cent, 'usado_por', usado_por, 'recurrente_id', recurrente_id, 'cuenta_id', cuenta_id, 'viaje', viaje, 'hora', hora, 'canal', canal, 'persona_id', persona_id) AS fila FROM transacciones WHERE 1`,
   `SELECT 'presupuestos' AS tabla, rev, json_object( 'id', id, 'mes', mes, 'categoria', categoria, 'monto_cent', monto_cent, 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM presupuestos WHERE 1`,
-  `SELECT 'boletas' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'tienda', tienda, 'ruc', ruc, 'comprobante', comprobante, 'total_cent', total_cent, 'qr_ok', qr_ok, 'items', json(items), 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM boletas WHERE 1`,
+  `SELECT 'boletas' AS tabla, rev, json_object( 'id', id, 'fecha', fecha, 'tienda', tienda, 'ruc', ruc, 'comprobante', comprobante, 'total_cent', total_cent, 'qr_ok', qr_ok, 'items', json(items), 'hora', hora, 'borrado', borrado, 'creado_por', creado_por, 'creado_en', creado_en, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM boletas WHERE 1`,
   `SELECT 'productos' AS tabla, rev, json_object( 'id', id, 'nombre', nombre, 'categoria', categoria, 'alias', json(alias), 'borrado', borrado, 'actualizado_en', actualizado_en, 'modificado_por', modificado_por, 'rev', rev) AS fila FROM productos WHERE 1`,
   ...SELECTS_NEGOCIOS,
 ];
@@ -129,16 +129,17 @@ function coordSql(n, previo) {
 function sqlBoleta(env, f, email, ahora) {
   return env.DB.prepare(
     `INSERT INTO boletas (id, fecha, tienda, ruc, comprobante, total_cent, qr_ok, items,
-                          borrado, creado_por, creado_en, actualizado_en, modificado_por, rev)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV})
+                          borrado, creado_por, creado_en, actualizado_en, modificado_por, rev, hora)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?10, ${REV}, COALESCE(?13, ''))
      ON CONFLICT(id) DO UPDATE SET
+       hora = COALESCE(?13, boletas.hora),   -- la versión anterior no la envía: se conserva
        fecha = excluded.fecha, tienda = excluded.tienda, ruc = excluded.ruc,
        comprobante = excluded.comprobante, total_cent = excluded.total_cent, qr_ok = excluded.qr_ok,
        items = excluded.items, borrado = excluded.borrado,
        actualizado_en = excluded.actualizado_en, modificado_por = excluded.modificado_por,
        rev = excluded.rev`
   ).bind(f.id, f.fecha, f.tienda, f.ruc, f.comprobante, f.total_cent, f.qr_ok, JSON.stringify(f.items),
-         f.borrado, email, ahora, f.actualizado_en);
+         f.borrado, email, ahora, f.actualizado_en, f.hora);
 }
 
 function sqlProducto(env, f, email) {
@@ -231,11 +232,11 @@ function limpiarTransaccion(f) {
   // Recorrido de un pasaje (null = no vino: se conserva)
   const viaje = f.viaje ?? null;
   if (viaje !== null && viaje !== '' && viaje !== SIN_RUTA && !leerViaje(viaje)) return { error: 'viaje inválido' };
-  // Hora del pago y si fue con Débito o Plin (null = no vino: se conserva)
+  // Hora del pago y si fue con débito, Plin o transferencia (null = no vino: se conserva)
   const hora = f.hora ?? null;
   if (hora !== null && (typeof hora !== 'string' || !HORA_RE.test(hora))) return { error: 'hora inválida' };
   const canal = f.canal ?? null;
-  if (canal !== null && !['', 'debito', 'plin'].includes(canal)) return { error: 'canal inválido' };
+  if (canal !== null && !['', 'debito', 'plin', 'transferencia'].includes(canal)) return { error: 'canal inválido' };
   // Quién pagó, si no fue quien lo anota (null = no vino: se conserva)
   const persona_id = f.persona_id ?? null;
   if (persona_id !== null && persona_id !== '' && (typeof persona_id !== 'string' || !ID_RE.test(persona_id))) return { error: 'persona_id inválido' };
@@ -281,6 +282,8 @@ function limpiarBoleta(f) {
   if (comprobante === null)                                      return { error: 'comprobante inválido' };
   if (!Number.isInteger(f.total_cent) || f.total_cent < 0 || f.total_cent > MAX_CENT) return { error: 'total inválido' };
   if (!Array.isArray(f.items) || f.items.length > MAX_ITEMS)     return { error: 'productos inválidos' };
+  const hora = f.hora ?? null;
+  if (hora !== null && (typeof hora !== 'string' || !HORA_RE.test(hora))) return { error: 'hora inválida' };
   const items = [];
   for (const it of f.items) {
     const r = limpiarItem(it);
@@ -291,7 +294,7 @@ function limpiarBoleta(f) {
   if (!fechaIsoOk(f.actualizado_en))                             return { error: 'actualizado_en inválido' };
   return { fila: {
     id: f.id, fecha: f.fecha, tienda, ruc, comprobante, total_cent: f.total_cent,
-    qr_ok: f.qr_ok ? 1 : 0, items, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
+    qr_ok: f.qr_ok ? 1 : 0, items, hora, borrado: f.borrado ? 1 : 0, actualizado_en: f.actualizado_en,
   } };
 }
 

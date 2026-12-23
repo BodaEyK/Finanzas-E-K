@@ -17,7 +17,7 @@ import { lugarEn } from '../lugares.js';
 import { MEDIOS, OTRO_SITIO, ordenarRutas, proponerRutas, escribirViaje, nombreRuta } from '../rutas.js';
 import { hoyISO } from '../formato.js';
 import { icono } from '../iconos.js';
-import { guardarDirecto, MINUTOS_AQUI, APP } from './por-revisar.js';
+import { guardarDirecto, faltaPlata, responderAlcancia, textoFalta, MINUTOS_AQUI, APP } from './por-revisar.js';
 
 /** id: el aviso que se tocó en la barra de notificaciones. */
 export function abrirPagoRapido(id) {
@@ -37,12 +37,17 @@ function abrir(x) {
   const habitual = categoriaHabitual(pago.quien, 'Gasto');
   const frecuentes = categoriasFrecuentes(estado.transacciones, 'Gasto', categoriasDe('Gasto')).filter(c => c !== habitual);
   const f = { categoria: habitual || null, todas: false };
+  const falta = faltaPlata(x);
+  let salio = null;   // ¿de la alcancía? null = todavía no lo dice
   const yaPaso = Date.now() - Date.parse(x.aviso.recibido_en) > MINUTOS_AQUI * 60_000;
 
   abrirHoja({
     titulo: pago.quien ? `${medio || 'Pago'} a ${pago.quien}` : `Pago con ${medio || 'tu cuenta'}`,
     cuerpo: `
       <div class="monto-grande"><span aria-hidden="true">S/</span><output class="pr-monto" aria-label="Monto">${centimosATexto(pago.cent)}</output></div>
+      ${falta ? `<div class="campo"><div class="aviso warn">${textoFalta(falta)}</div>
+        <div class="chips" id="prAlc" role="radiogroup" aria-label="¿Sacaste la plata de la alcancía?"><button type="button" class="chip" role="radio" aria-checked="false" data-alc="1">Sí, de la alcancía</button><button type="button" class="chip" role="radio" aria-checked="false" data-alc="">No, ya estaba</button></div>
+        <div id="prErrAlc" class="error-campo" aria-live="polite"></div></div>` : ''}
       <div id="prViaje" class="pr-viaje" hidden></div>
       <div id="prNormal" class="pr-normal">
       ${pago.quien ? '' : `<div class="campo"><label for="prQue">¿En qué fue?</label>
@@ -116,7 +121,16 @@ function abrir(x) {
         pintarCats();
       });
       $('#prQue')?.addEventListener('input', () => { $('#prErrQue').textContent = ''; });
+      $('#prAlc')?.addEventListener('click', e => {
+        const b = e.target.closest('[data-alc]');
+        if (!b) return;
+        salio = !!b.dataset.alc;
+        $('#prAlc').querySelectorAll('[data-alc]').forEach(y => y.setAttribute('aria-checked', String(y === b)));
+        $('#prErrAlc').textContent = '';
+      });
       $('#prGuardar').addEventListener('click', async e => {
+        if (falta && salio === null) { $('#prErrAlc').textContent = 'Dinos si la sacaste de la alcancía'; $('#prErrAlc').scrollIntoView({ block: 'center' }); return; }
+        if (falta) responderAlcancia(x, salio);
         if (!$('#prViaje').hidden) {
           const r = viaje?.elegida;
           if (!r) { if (viaje) $('#prErrViaje').textContent = 'Elige el viaje, o toca “No fue un pasaje”'; return; }

@@ -23,7 +23,7 @@ export function vistaProductos(cont) {
         <p>Toma una foto de la boleta del súper y la app registra el gasto, separa las categorías y aprende qué compran, cuánto y dónde está más barato.</p>
         <button type="button" class="btn btn-primario" data-escanear>${icono.camara(20)}Escanear boleta</button>
       </div>`;
-    cont.querySelector('[data-escanear]').addEventListener('click', abrirEscaner);
+    cont.querySelector('[data-escanear]').addEventListener('click', () => abrirEscaner());
     return;
   }
 
@@ -92,7 +92,7 @@ export function vistaProductos(cont) {
     </section>` : ''}
     </div>`;
 
-  cont.querySelectorAll('[data-escanear]').forEach(x => x.addEventListener('click', abrirEscaner));
+  cont.querySelectorAll('[data-escanear]').forEach(x => x.addEventListener('click', () => abrirEscaner()));
   cont.querySelectorAll('[data-vista]').forEach(x => x.addEventListener('click', () => {
     filtro.vista = x.dataset.vista; filtro.todos = false; vistaProductos(cont);
   }));

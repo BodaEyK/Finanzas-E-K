@@ -2,15 +2,15 @@
    El stock = lo comprado − lo vendido; el costo es el promedio de lo comprado. */
 
 import { textoHora, conHora } from '../momento.js';
-import { datosNegocio, stockPorProducto, valorStock, iconoSnack, resumenNegocio, prestamosNegocio, cubiertoPorCompras, gastosSinCompra } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
+import { datosNegocio, stockPorProducto, valorStock, iconoSnack, resumenNegocio, prestamosNegocio, cubiertoPorCompras, gastosSinCompra, nombreCortoNegocio } from '../negocio.js';
+import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio, guardarJuntos } from '../estado.js';
 import { nuevoId } from '../db.js';
 import { icono, dibujo } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { rutaNegocio, cabecera, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, conectarSegmento, valorSegmento } from './negocio-comun.js';
 import { iconoProductoNeg } from './venta.js';
-import { abrirPaseBoleta, pendientesDeBoleta, ultimoPase, olvidarPase } from './negocio-boleta.js';
+import { abrirPaseBoleta, pasarAlNegocio, paseListo, textoPase, pendientesDeBoleta, ultimoPase, olvidarPase } from './negocio-boleta.js';
 
 const ICONOS = [
   ['snack', 'Bolsa'], ['galleta', 'Galleta'], ['chocolate', 'Chocolate'], ['dona', 'Dona'],
@@ -383,17 +383,20 @@ export function abrirCompra(negocio, previa, productoId = '', inicial = {}) {
           .filter(c => c.t.id === txElegido || (c.falta > 0 && c.dias <= DIAS_GASTO))
           .sort((a, b) => (b.t.id === txElegido) - (a.t.id === txElegido) || a.dias - b.dias
             || Math.abs(a.falta - (x.costo || 0)) - Math.abs(b.falta - (x.costo || 0)))
-          .slice(0, 4);
+          .filter((c, i, xs) => i < 4 || c === xs.find(y => mismoOtroDia(y, x.costo)))
+          .slice(0, 5);
       };
+      const mismoOtroDia = (c, costo) => costo > 0 && c.dias > 0 && c.t.categoria === 'Negocio' && c.falta === costo;
+      const cuantoAntes = c => `${c.dias} día${c.dias > 1 ? 's' : ''} ${c.t.fecha < ($('#mFecha').value || hoyISO()) ? 'antes' : 'después'}`;
       const pintarPago = () => {
         const pago = valorSegmento(hoja, 'mPago');
         const caja = $('#mDetallePago');
         if (pago === 'casa') {
           const x = leer();
           const lista = candidatos();
-          // Si nadie eligió, se sugiere el gasto del mismo día y monto exacto (si hay)
+          // Si nadie eligió, se sugiere el gasto de monto exacto: del mismo día o, si es de Negocio, de hasta 3 días antes o después
           let elegido = txElegido;
-          if (!elegido) elegido = (lista.find(c => c.dias === 0 && c.falta === x.costo)
+          if (!elegido) elegido = (lista.find(c => c.dias === 0 && c.falta === x.costo) || lista.find(c => mismoOtroDia(c, x.costo))
             // …o uno de Negocio del mismo día al que le falta anotar (varias compras de una boleta)
             || lista.find(c => c.dias === 0 && c.t.categoria === 'Negocio' && x.costo > 0 && c.falta > x.costo))?.t.id || 'nuevo';
           caja.innerHTML = `
@@ -402,8 +405,8 @@ export function abrirCompra(negocio, previa, productoId = '', inicial = {}) {
               ${lista.map(c => `
                 <button type="button" class="mov" role="radio" data-tx="${esc(c.t.id)}" aria-checked="${c.t.id === elegido}">
                   <span class="marca" aria-hidden="true">${icono.check(12)}</span>
-                  <span class="izq"><span class="desc" style="display:block">${esc(c.t.descripcion)} · ${esc(tituloDia(c.t.fecha).replace(/^Hoy · /, 'hoy · '))}</span>
-                    <span class="meta" style="display:block">${esc(c.t.categoria)}${c.t.boleta_id ? ' · con boleta' : ''}${c.falta < c.t.monto_cent ? ` · falta anotar ${soles(c.falta)}` : ''}</span></span>
+                  <span class="izq"><span class="desc" style="display:block">${esc(c.t.descripcion)} · ${esc(fechaCorta(c.t.fecha).replace(/^(Hoy|Ayer)$/, m => m.toLowerCase()))}</span>
+                    <span class="meta completa" style="display:block">${esc(c.t.categoria)}${c.t.boleta_id ? ' · con boleta' : ''}${mismoOtroDia(c, x.costo) ? ` · mismo monto, ${cuantoAntes(c)}` : ''}${c.falta < c.t.monto_cent ? ` · falta anotar ${soles(c.falta)}` : ''}</span></span>
                   <span class="der"><span class="monto">${soles(c.t.monto_cent)}</span></span>
                 </button>`).join('')}
               <button type="button" class="mov" role="radio" data-tx="nuevo" aria-checked="${elegido === 'nuevo'}">
@@ -617,13 +620,44 @@ export function abrirAjusteStock(negocio, producto) {
 }
 
 /* ---------- Gasto de la casa en categoría Negocio → compra del negocio ---------- */
+/** Los productos de la boleta que son del negocio: pasan de una vez, o se corrigen antes. */
+function ofrecerPase(negocio, tx) {
+  const filas = pendientesDeBoleta(negocio, tx), listo = paseListo(filas), n = filas.length;
+  const corregir = () => {
+    cerrarHojaYVolver();
+    setTimeout(() => { location.hash = rutaNegocio(negocio.id, 'compras'); setTimeout(() => abrirPaseBoleta(negocio, tx), 350); }, 300);
+  };
+  abrirHoja({
+    titulo: `¿Pasar a ${nombreCortoNegocio(negocio)}?`,
+    cuerpo: `
+      <div class="lista">${filas.map(f => { const [a, b] = textoPase(f); return `
+        <button type="button" class="mov" data-corregir><span class="logo-l arena" aria-hidden="true">${icono.bolsa(19)}</span>
+          <span class="izq"><span class="desc" style="display:block">${esc(f.nombre)}</span><span class="meta completa" style="display:block">${esc(a)}</span>${b ? `<span class="meta completa" style="display:block">${esc(b)}</span>` : ''}</span>
+          <span class="der"><span class="monto">${soles(f.costo)}</span></span></button>`; }).join('')}</div>
+      <p class="ayuda" style="text-align:left">La compra queda unida a ese gasto: suma al stock y no se cuenta dos veces. Toca un producto para corregirlo.</p>`,
+    pie: `<button type="button" class="btn btn-primario btn-bloque" id="gPasar">${listo ? `Pasar ${n} producto${n > 1 ? 's' : ''}` : 'Completar lo que falta'}</button>
+      <button type="button" class="btn btn-secundario btn-bloque" id="gAhoraNo">Ahora no</button>`,
+    alMontar: hoja => {
+      hoja.querySelectorAll('[data-corregir]').forEach(b => b.addEventListener('click', corregir));
+      hoja.querySelector('#gPasar').addEventListener('click', e => {
+        if (!listo) { corregir(); return; }
+        e.currentTarget.disabled = true;
+        pasarAlNegocio(negocio, tx, filas);
+      });
+      hoja.querySelector('#gAhoraNo').addEventListener('click', () => cerrarHojaYVolver());
+    },
+  });
+}
 /** Después de guardar un gasto "Negocio" en tus finanzas: ¿es mercadería? */
 export function ofrecerCompraDeGasto(tx) {
+  // Si ya se anotó su compra a mano, la boleta no la repite
+  if ((cubiertoPorCompras(estado.neg_compras).get(tx.id) || 0) >= tx.monto_cent) return false;
   const deBoleta = n => pendientesDeBoleta(n, tx).length;
   const negocios = estado.negocios.filter(n => !n.archivado && n.usa_stock
     && (deBoleta(n) || estado.neg_productos.some(p => p.negocio_id === n.id)));
   if (!negocios.length) return false;
   const nBoleta = deBoleta(negocios[0]);
+  if (nBoleta && negocios.length === 1) { ofrecerPase(negocios[0], tx); return true; }
   const anotar = negocio => {
     cerrarHojaYVolver();
     setTimeout(() => {

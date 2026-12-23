@@ -4,10 +4,10 @@
    ============================================================ */
 
 import { horaDeIso, enLocal } from '../momento.js';
-import { estado, guardarJuntos } from '../estado.js';
+import { estado, guardarJuntos, avisar } from '../estado.js';
 import { nuevoId } from '../db.js';
 import { porRevisar, enEspera, categoriaHabitual, yaAnotados, decidir, deshacer, separar, misCuentas } from '../revisar.js';
-import { nombreCorto } from '../cuentas.js';
+import { nombreCorto, saldoCuenta, madreDe, idPaso, conQue } from '../cuentas.js';
 import { esMiNombre } from '../constancia.js';
 import { quitarConstancia, agregarConstancia } from '../compartir.js';
 import { sumarDias } from '../tarjeta.js';
@@ -17,6 +17,7 @@ import { icono } from '../iconos.js';
 import { datosNegocio, saldosClientes, yapeActual } from '../negocio.js';
 import { logoApp } from './plastico.js';
 import { abrirRegistro } from './registro.js';
+import { abrirEscaner } from './escanear.js';
 import { abrirTraspaso } from './cuentas.js';
 import { abrirAjuste } from './negocio-clientes.js';
 import { abrirConstancia, resumenConstancia } from './constancia.js';
@@ -88,6 +89,18 @@ export function vistaRevisar(cont) {
   }));
 }
 
+/* ---------- La cuenta no tiene esa plata: ¿salió de la alcancía? ---------- */
+const respuestas = new Map();   // id del aviso → true (sí) · false (ya estaba en la cuenta)
+/** { cuenta, alcancia, saldo } si el pago no alcanza en la cuenta y hay una alcancía; null si no hace falta preguntar. */
+export function faltaPlata(x) {
+  if (x.pago.sentido !== 'salio' || x.pago.usd || !x.cuenta) return null;
+  const alcancia = misCuentas().find(c => madreDe(c, misCuentas()) === x.cuenta), saldo = alcancia ? saldoCuenta(x.cuenta, estado) : 0;
+  return alcancia && saldo < x.pago.cent ? { cuenta: x.cuenta, alcancia, saldo } : null;
+}
+export const responderAlcancia = (x, si) => { respuestas.set(x.aviso.id, si); };
+const deAlcancia = x => { const f = faltaPlata(x); return f && respuestas.get(x.aviso.id) ? { de_id: f.alcancia.id } : null; };
+export const textoFalta = f => `<strong>Tu cuenta tiene ${f.saldo < 0 ? '− ' : ''}${soles(Math.abs(f.saldo))}.</strong> ¿Sacaste la plata de la alcancía?`;
+
 const botones = (si, hacerSi, no, hacerNo) => `
   <div class="rv-botones"><button type="button" class="btn btn-primario" data-hacer="${hacerSi}">${esc(si)}</button>
     <button type="button" class="btn btn-borde" data-hacer="${hacerNo}">${esc(no)}</button></div>`;
@@ -109,9 +122,16 @@ function htmlPago(x) {
   if (x.repetido) return `${cab}
     <p class="rv-pregunta">¿Es “${esc(x.repetido.descripcion)}”, que ya anotaste?</p>${botones('Sí, es el mismo', 'repetido', 'Es otro', 'separar')}`;
   if (entra) return cab + botones('Es un ingreso', 'ingreso', 'Otra cosa', 'otra');
+  const f = faltaPlata(x);
+  if (f && !respuestas.has(x.aviso.id)) return `${cab}
+    <div class="aviso warn rv-falta">${textoFalta(f)}</div>
+    <div class="rv-apilados"><button type="button" class="btn btn-primario btn-bloque" data-hacer="sacada">Sí, anotar el paso de la alcancía</button>
+      <button type="button" class="btn btn-borde btn-bloque" data-hacer="estaba">No, ya estaba en la cuenta</button></div>`;
+  const paso = deAlcancia(x) ? `<div class="aviso bien rv-falta">Se anota también ${esc(corta(f.alcancia))} » ${esc(corta(f.cuenta))}: ${monto(pago)}. <button type="button" class="btn-texto" data-hacer="repreguntar">Cambiar</button></div>` : '';
+  const boleta = pago.usd ? '' : `<div class="rv-apilados"><button type="button" class="btn btn-secundario btn-bloque" data-hacer="boleta">${icono.camara(18)}Tiene boleta: escanearla</button></div>`;
   const categoria = !pago.usd && categoriaHabitual(pago.quien, 'Gasto');
-  return categoria ? `${cab}<p class="rv-pregunta">¿${esc(categoria)}?</p>${botones('Sí, guardar', 'gasto', 'Cambiar', 'cambiar')}`
-    : cab + botones('Elegir categoría', 'cambiar', 'No es gasto', 'otra');
+  return cab + paso + (categoria ? `<p class="rv-pregunta">¿${esc(categoria)}?</p>${botones('Sí, guardar', 'gasto', 'Cambiar', 'cambiar')}`
+    : botones('Es un gasto', 'cambiar', 'No es gasto', 'otra')) + boleta;
 }
 
 function htmlEspera(x) {
@@ -136,17 +156,26 @@ function movimientoDe(x) {
     descripcion: pago.quien || (gasto ? '' : `Me pagaron por ${APP[app] || 'transferencia'}`),
     monto_cent: pago.usd ? 0 : pago.cent, notas: pago.canal || '', hora: enLocal(x.aviso.recibido_en).hm, canal: canalDePago(x),
     cuenta_id: cuenta?.id || '', tarjeta_id: tarjeta?.id || '', usado_por: tarjeta ? estado.usuario?.email : '', usd_cent: usd,
+    alcancia: gasto ? deAlcancia(x) : null,
   };
 }
 /** descripcion y ubicacion ({ lat, lng, lugar_id }): las pone el aviso de pago recién hecho. */
 export async function guardarDirecto(x, categoria, { descripcion, ubicacion, viaje = '', texto } = {}) {
-  const id = nuevoId(), m = { ...movimientoDe(x), ...(descripcion ? { descripcion: descripcion.slice(0, 120) } : {}) };
+  const { alcancia, ...lleno } = movimientoDe(x);
+  const id = nuevoId(), m = { ...lleno, ...(descripcion ? { descripcion: descripcion.slice(0, 120) } : {}) };
   // El viaje se llama como su ruta: a quién se pagó queda en las notas
   if (viaje && x.pago.quien) m.notas = `${x.pago.canal || APP[x.app] || 'Pago'} a ${x.pago.quien}`;
+  // Si la plata salió de la alcancía, su paso a la cuenta va un segundo antes
+  const paso = alcancia && { id: idPaso({ id }), tipo: 'traspaso', fecha: m.fecha, hora: m.hora, monto_cent: m.monto_cent, de_id: alcancia.de_id, a_id: m.cuenta_id, notas: '', creado_en: new Date(Date.now() - 1000).toISOString() };
   await decidir(avisosDe(x), m.tipo === 'Gasto' ? 'gasto' : 'ingreso', id, [{ tabla: 'transacciones', datos: {
     ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', ...(ubicacion || {}), recurrente_id: '', viaje,
-  } }]);
-  aviso(texto || `${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }]) });
+  } }, ...(paso ? [{ tabla: 'cuenta_movs', datos: paso }] : [])]);
+  aviso(texto || `${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }, ...(paso ? [{ tabla: 'cuenta_movs', id: paso.id }] : [])]) });
+}
+/** La boleta de ese pago: queda un solo gasto, con la cuenta y la hora del aviso. */
+function conBoleta(x) {
+  const m = movimientoDe(x), corto = conQue({ ...m, tipo: 'Gasto' }, estado.cuentas).corto.split(' · ')[0];
+  abrirEscaner({ titulo: tituloDe(x), cent: x.pago.cent, como: corto ? `pago de ${corto}` : 'pago', base: { ...m, categoria: '' }, avisos: avisosDe(x) });
 }
 const abrirLleno = x => {
   const m = movimientoDe(x);
@@ -168,17 +197,22 @@ async function guardarTraspaso(x, datos) {
 async function unir(x, t) {
   const completar = !t.cuenta_id && !t.tarjeta_id && (x.cuenta || x.tarjeta);
   const datos = x.tarjeta ? { tarjeta_id: x.tarjeta.id, usado_por: estado.usuario?.email } : { cuenta_id: x.cuenta?.id, canal: canalDePago(x) };
-  // El aviso también dice la hora exacta del pago
-  const hora = !t.hora && t.fecha === x.fecha ? { hora: enLocal(x.aviso.recibido_en).hm } : null;
+  // El aviso también dice la hora exacta del pago: vale más que la impresa en la boleta
+  const antes = t.hora || '', impresa = t.boleta_id && estado.boletas.find(b => b.id === t.boleta_id)?.hora;
+  const hora = (!antes || antes === impresa) && t.fecha === x.fecha ? { hora: enLocal(x.aviso.recibido_en).hm } : null;
   await decidir([x.aviso], 'repetido', t.id, completar || hora ? [{ tabla: 'transacciones', datos: { id: t.id, ...(completar ? datos : {}), ...hora } }] : []);
-  aviso(`Es “${t.descripcion}”: no se repite`, { ...DESHACER, alAccion: () => decidirAtras(x, t, completar, hora) });
+  aviso(`Es “${t.descripcion}”: no se repite`, { ...DESHACER, alAccion: () => decidirAtras(x, t, completar, hora && { hora: antes }) });
 }
 const decidirAtras = async (x, t, completado, hora) => {
   await deshacer([x.aviso]);
-  if (completado || hora) await guardarJuntos([{ tabla: 'transacciones', datos: { id: t.id, ...(completado ? { cuenta_id: '', canal: '', tarjeta_id: '', usado_por: '' } : {}), ...(hora ? { hora: '' } : {}) } }]);
+  if (completado || hora) await guardarJuntos([{ tabla: 'transacciones', datos: { id: t.id, ...(completado ? { cuenta_id: '', canal: '', tarjeta_id: '', usado_por: '' } : {}), ...(hora || {}) } }]);
 };
 
 const ACCIONES = {
+  boleta: conBoleta,
+  sacada: x => { responderAlcancia(x, true); avisar(); },
+  estaba: x => { responderAlcancia(x, false); avisar(); },
+  repreguntar: x => { respuestas.delete(x.aviso.id); avisar(); },
   gasto: x => guardarDirecto(x, categoriaHabitual(x.pago.quien, 'Gasto')),
   cambiar: abrirLleno,
   // En otra moneda hay que escribir el monto en soles

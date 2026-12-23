@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '50cd4b5c87';
-const FECHA = '2026-12-17';
-const NOVEDADES = 'Pon lo que ya debías en tu tarjeta de crédito y verás cuánto te queda de verdad';
+const VERSION = '4e0a5c900e';
+const FECHA = '2026-12-23';
+const NOVEDADES = 'Adjunta la boleta (foto o PDF) a un pago que ya anotaste, y paga desde tu alcancía con sus dos pasos';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
@@ -38,7 +38,7 @@ const ARCHIVOS = [
   '/js/ui.js', '/js/version.js',
   '/js/excel.js',
   '/js/exportar.js',
-  '/js/vistas/boleta.js',
+  '/js/vistas/boleta.js', '/js/vistas/adjuntar.js',
   '/js/vistas/entrar.js',
   '/js/vistas/escanear.js',
   '/js/vistas/producto.js',

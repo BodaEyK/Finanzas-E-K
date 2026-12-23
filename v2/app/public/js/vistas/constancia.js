@@ -10,7 +10,7 @@ import { nuevoId } from '../db.js';
 import { entender, categoriaHabitual, decidir, deshacer, misCuentas } from '../revisar.js';
 import { agregarConstancia, quitarConstancia } from '../compartir.js';
 import { notaOperacion, desdeElOrigen } from '../constancia.js';
-import { nombreCorto, cuentaDeApp, BANCOS } from '../cuentas.js';
+import { nombreCorto, cuentaDeApp, BANCOS, idPaso } from '../cuentas.js';
 import { categoriasDe } from '../categorias.js';
 import { categoriasFrecuentes } from '../calculos.js';
 import { soles, dolares, aCentimos, centimosATexto, hoyISO, fechaCorta, fechaBoton, esc } from '../formato.js';
@@ -254,7 +254,7 @@ function abrirPago(l, e) {
           if (e.juntos.length) await decidir(e.juntos, tipo === 'Gasto' ? 'gasto' : 'ingreso', fila.id);
           const volver = await cerrar(l);
           cerrarHojaYVolver();
-          aviso(`${tipo} de ${soles(cent)} guardado en ${f.categoria}`, conDeshacer(async () => { await deshacer(e.juntos, [{ tabla: 'transacciones', id: fila.id }]); await volver(); }));
+          aviso(`${tipo} de ${soles(cent)} guardado en ${f.categoria}`, conDeshacer(async () => { await deshacer(e.juntos, [{ tabla: 'transacciones', id: fila.id }, { tabla: 'cuenta_movs', id: idPaso(fila) }]); await volver(); }));
         } catch (err) {
           console.error(err);
           aviso('No se pudo guardar. Inténtalo de nuevo.');

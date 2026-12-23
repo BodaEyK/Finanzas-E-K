@@ -28,6 +28,58 @@ const falta = f => !f.porPaq || !f.precio || !f.nombre;
 const unidades = f => f.cant * f.porPaq;
 const plural = (n, uno, varios = uno + 's') => `${n} ${n === 1 ? uno : varios}`;
 
+/** Guarda las filas elegidas como compras del negocio, unidas a su gasto. Cierra la hoja abierta. */
+export async function pasarAlNegocio(negocio, gasto, van) {
+  const prod = id => estado.neg_productos.find(p => p.id === id);
+  const cambios = [], deshacer = [], nuevos = new Map(), precios = new Set();
+  for (const f of van) {
+    let producto_id = f.neg_id;
+    if (!producto_id) {
+      const clave = f.nombre.toLowerCase();
+      if (!nuevos.has(clave)) {
+        nuevos.set(clave, nuevoId());
+        cambios.push({ tabla: 'neg_productos', datos: { id: nuevos.get(clave), negocio_id: negocio.id, nombre: f.nombre,
+          icono: iconoSnack(f.nombre), precio_cent: f.precio, stock_minimo: 3, archivado: 0 } });
+      }
+      producto_id = nuevos.get(clave);
+    } else if (prod(producto_id).precio_cent !== f.precio && !precios.has(producto_id)) {
+      precios.add(producto_id);
+      cambios.push({ tabla: 'neg_productos', datos: { ...prod(producto_id), precio_cent: f.precio } });
+      deshacer.push({ tabla: 'neg_productos', datos: { ...prod(producto_id) } });
+    }
+    const id = nuevoId();
+    cambios.push({ tabla: 'neg_compras', datos: {
+      id, negocio_id: negocio.id, fecha: gasto.fecha, producto_id, paquetes: f.porPaq > 1 ? f.cant : 0, unidades: unidades(f),
+      costo_cent: f.costo, notas: gasto.descripcion.slice(0, 200), pago: 'casa', transaccion_id: gasto.id, prestamo_id: '',
+      origen_id: f.item.producto_id || '',
+    } });
+    deshacer.push({ tabla: 'neg_compras', datos: { id }, borrar: true });
+  }
+  for (const id of nuevos.values()) deshacer.push({ tabla: 'neg_productos', datos: { id }, borrar: true });
+  const t = estado.transacciones.find(x => x.id === gasto.id);
+  if (t && t.negocio_id !== negocio.id) {
+    cambios.push({ tabla: 'transacciones', datos: { ...t, negocio_id: negocio.id } });
+    deshacer.push({ tabla: 'transacciones', datos: { ...t } });
+  }
+  ultimoPase = { negocio: negocio.id, n: van.length, unidades: van.reduce((s, f) => s + unidades(f), 0),
+    total: van.reduce((s, f) => s + f.costo, 0), nuevos: nuevos.size };
+  await guardarJuntos(cambios);
+  cerrarHojaYVolver();
+  aviso(van.length === 1 ? 'Compra registrada' : `Compra de ${van.length} productos registrada`, {
+    accion: 'Deshacer', ms: 10000, alAccion: () => { olvidarPase(); guardarJuntos(deshacer); },
+  });
+}
+
+/** ¿Se puede pasar sin preguntar nada más? */
+export const paseListo = filas => filas.length > 0 && !filas.some(falta);
+/** "1 paquete × 12 · vender a S/ 2.00" y "Costo S/ 1.00 c/u · ganas S/ 1.00" */
+export function textoPase(f) {
+  const soles_ = cent => soles(cent).replace(' ', '\u00a0');   // no se parte en dos líneas
+  const cu = f.porPaq ? f.costo / unidades(f) : 0, gana = f.precio - cu;
+  return [f.porPaq ? `${f.porPaq === 1 ? plural(unidades(f), 'unidad', 'unidades') : `${plural(f.cant, 'paquete')} × ${f.porPaq}`} · ${f.precio ? `vender a ${soles_(f.precio)}` : 'falta el precio'}` : 'Falta decir cuántas unidades trae',
+    cu ? `Costo ${soles_(Math.round(cu))} c/u${f.precio ? ` · ${gana >= 0 ? 'ganas' : 'pierdes'} ${soles_(Math.round(Math.abs(gana)))}` : ''}` : ''];
+}
+
 export function abrirPaseBoleta(negocio, gasto) {
   const filas = pendientesDeBoleta(negocio, gasto);
   if (!filas.length) { aviso('Los productos de esa boleta ya están en el negocio.'); return; }
@@ -170,43 +222,7 @@ export function abrirPaseBoleta(negocio, gasto) {
     const van = filas.filter(f => f.marcado);
     if (!van.length || van.some(falta)) return;
     $('#pbTodo').disabled = true;
-    const cambios = [], deshacer = [], nuevos = new Map(), precios = new Set();
-    for (const f of van) {
-      let producto_id = f.neg_id;
-      if (!producto_id) {
-        const clave = f.nombre.toLowerCase();
-        if (!nuevos.has(clave)) {
-          nuevos.set(clave, nuevoId());
-          cambios.push({ tabla: 'neg_productos', datos: { id: nuevos.get(clave), negocio_id: negocio.id, nombre: f.nombre,
-            icono: iconoSnack(f.nombre), precio_cent: f.precio, stock_minimo: 3, archivado: 0 } });
-        }
-        producto_id = nuevos.get(clave);
-      } else if (prod(producto_id).precio_cent !== f.precio && !precios.has(producto_id)) {
-        precios.add(producto_id);
-        cambios.push({ tabla: 'neg_productos', datos: { ...prod(producto_id), precio_cent: f.precio } });
-        deshacer.push({ tabla: 'neg_productos', datos: { ...prod(producto_id) } });
-      }
-      const id = nuevoId();
-      cambios.push({ tabla: 'neg_compras', datos: {
-        id, negocio_id: negocio.id, fecha: gasto.fecha, producto_id, paquetes: f.porPaq > 1 ? f.cant : 0, unidades: unidades(f),
-        costo_cent: f.costo, notas: gasto.descripcion.slice(0, 200), pago: 'casa', transaccion_id: gasto.id, prestamo_id: '',
-        origen_id: f.item.producto_id || '',
-      } });
-      deshacer.push({ tabla: 'neg_compras', datos: { id }, borrar: true });
-    }
-    for (const id of nuevos.values()) deshacer.push({ tabla: 'neg_productos', datos: { id }, borrar: true });
-    const t = estado.transacciones.find(x => x.id === gasto.id);
-    if (t && t.negocio_id !== negocio.id) {
-      cambios.push({ tabla: 'transacciones', datos: { ...t, negocio_id: negocio.id } });
-      deshacer.push({ tabla: 'transacciones', datos: { ...t } });
-    }
-    ultimoPase = { negocio: negocio.id, n: van.length, unidades: van.reduce((s, f) => s + unidades(f), 0),
-      total: van.reduce((s, f) => s + f.costo, 0), nuevos: nuevos.size };
-    await guardarJuntos(cambios);
-    cerrarHojaYVolver();
-    aviso(van.length === 1 ? 'Compra registrada' : `Compra de ${van.length} productos registrada`, {
-      accion: 'Deshacer', ms: 10000, alAccion: () => { olvidarPase(); guardarJuntos(deshacer); },
-    });
+    await pasarAlNegocio(negocio, gasto, van);
   }
 
   pintar();

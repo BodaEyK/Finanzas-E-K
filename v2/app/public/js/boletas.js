@@ -99,6 +99,19 @@ export function emparejar(items, compras, nombreDe) {
   return m;
 }
 
+/**
+ * Reparte lo que de verdad se pagó entre las categorías de la boleta, en proporción
+ * (un descuento que la boleta no trae). reparto: [[categoria, cent]] → igual, sumando `pagado`.
+ */
+export function repartirPago(reparto, pagado) {
+  const suma = reparto.reduce((s, [, c]) => s + c, 0);
+  if (!pagado || !suma || suma === pagado) return reparto;
+  const r = reparto.map(([cat, c]) => [cat, Math.floor(c * pagado / suma)]);
+  const mayor = r.reduce((m, x) => x[1] > m[1] ? x : m, r[0]);
+  mayor[1] += pagado - r.reduce((s, [, c]) => s + c, 0);
+  return r.filter(([, c]) => c > 0);
+}
+
 /** Precio de venta sugerido: costo por unidad + 70 %, redondeado a 10 céntimos. */
 export const precioSugerido = costoUnidad => costoUnidad > 0 ? Math.max(10, Math.ceil(costoUnidad * 1.7 / 10) * 10) : 0;
 

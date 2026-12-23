@@ -4,6 +4,9 @@ import { estado, borrarBoleta, restaurarBoleta } from '../estado.js';
 import { soles, esc, fechaBoton, cantidadTexto } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
+import { pasoDe } from '../cuentas.js';
+import { preguntarPaso } from './adjuntar.js';
+import { hora12 } from '../momento.js';
 import { abrirProducto } from './producto.js';
 import { editarBoleta } from './revision.js';
 
@@ -20,7 +23,7 @@ export function abrirBoleta(id) {
         <div class="boleta-cab-btn" style="cursor:default">
           <span class="izq">
             <span class="tienda">${esc(b.tienda)}</span>
-            <span class="meta">${b.comprobante ? `${esc(b.comprobante)} · ` : ''}${esc(fechaBoton(b.fecha))}${b.ruc ? ` · RUC ${esc(b.ruc)}` : ''}</span>
+            <span class="meta">${b.comprobante ? `${esc(b.comprobante)} · ` : ''}${esc(fechaBoton(b.fecha))}${b.hora ? `, ${esc(hora12(b.hora))}` : ''}${b.ruc ? ` · RUC ${esc(b.ruc)}` : ''}</span>
           </span>
           <span class="total">${soles(b.total_cent)}</span>
         </div>
@@ -51,9 +54,11 @@ export function abrirBoleta(id) {
         setTimeout(() => editarBoleta(id), 300);
       });
       hoja.querySelector('#bBorrar').addEventListener('click', async () => {
-        await borrarBoleta(id);
         cerrarHojaYVolver();
-        aviso('Boleta eliminada', { accion: 'Deshacer', ms: 8000, alAccion: () => restaurarBoleta(b, gastos) });
+        const paso = gastos[0] && pasoDe(gastos[0], estado.cuenta_movs), conPaso = paso ? await preguntarPaso(paso) : true;
+        if (conPaso === null) return;
+        await borrarBoleta(id, { paso: conPaso });
+        aviso('Boleta eliminada', { accion: 'Deshacer', ms: 8000, alAccion: () => restaurarBoleta(b, gastos, conPaso ? paso : null) });
       });
     },
   });

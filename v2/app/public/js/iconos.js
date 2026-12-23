@@ -29,6 +29,7 @@ export const icono = {
   ruta:        (t) => svg('<circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><path d="M8.5 18.5H15a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h6.5"/>', t),
   bolsa:       (t) => svg('<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/>', t),
   lapiz:       (t) => svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', t),
+  cerdito:     (t) => svg('<path d="M19 9h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1l-2 3v3h-3v-2h-4v2H7v-3a6 6 0 0 1 3-11h4a6 6 0 0 1 5 3z"/><path d="M15 10h.01"/>', t),
   unir:        (t) => svg('<path d="M8 3v6a4 4 0 0 0 4 4h0a4 4 0 0 1 4 4v4M16 3v6a4 4 0 0 1-4 4"/>', t),
   qr:          (t) => svg('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>', t),
   tendenciaSube: (t) => svg('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>', t),
