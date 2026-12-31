@@ -120,6 +120,29 @@ export function saldosClientes(d) {
   return m;
 }
 
+/**
+ * Cómo quedó cada cliente al terminar el día `hasta`, y qué pasó después:
+ * Map clienteId → { saldo, queda, cerradoEl, como }
+ *   queda    : cuánto de ese saldo sigue sin cerrar hoy (mismo signo; un pago cubre primero lo más antiguo)
+ *   cerradoEl: día en que se terminó de cerrar ('' si falta) · como: con qué ('venta' o tipo de ajuste)
+ */
+export function saldosAl(d, hasta) {
+  const res = new Map();
+  for (const c of d.clientes) {
+    const lineas = cuentaCliente(d, c.id);
+    const saldo = lineas.reduce((s, l) => l.fila.fecha <= hasta ? s + l.efecto : s, 0);
+    let queda = saldo, cerradoEl = '', como = '';
+    for (const l of lineas) {
+      if (!queda) break;
+      if (l.fila.fecha <= hasta || !l.efecto || (l.efecto > 0) === (saldo > 0)) continue;
+      queda = saldo > 0 ? Math.max(0, queda + l.efecto) : Math.min(0, queda + l.efecto);
+      if (!queda) { cerradoEl = l.fila.fecha; como = l.tipo; }
+    }
+    res.set(c.id, { saldo, queda, cerradoEl, como });
+  }
+  return res;
+}
+
 /** Plata que entró: lo pagado en ventas + abonos + adelantos/vueltos recibidos − lo devuelto. */
 function cobradoDe(ventas, ajustes) {
   let s = 0;

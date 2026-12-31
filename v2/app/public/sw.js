@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = 'd7eb2a48b3';
+const VERSION = '65855169c1';
 const FECHA = '2026-12-31';
-const NOVEDADES = 'El saldo de Inicio ahora es la plata real de tus cuentas, y te avisa si algo no cuadra';
+const NOVEDADES = 'En Clientes, al cambiar de mes ves quién te debía y si ya te pagó';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',

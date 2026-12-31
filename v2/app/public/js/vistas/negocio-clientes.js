@@ -4,8 +4,8 @@
    Los ajustes son los de la hoja: abono, le debo (vuelto o adelanto) y le devolví. */
 
 import { textoHora, conHora } from '../momento.js';
-import { datosNegocio, saldosClientes, cuentaCliente, efectoAjuste, pendientePorVenta, textoVuelto } from '../negocio.js';
-import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCentimos, centimosATexto } from '../formato.js';
+import { datosNegocio, saldosClientes, saldosAl, cuentaCliente, efectoAjuste, pendientePorVenta, textoVuelto } from '../negocio.js';
+import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, mesSolo, mesActual, normalizar, aCentimos, centimosATexto } from '../formato.js';
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
@@ -51,16 +51,24 @@ export function vistaFiados(cont, negocio) {
 function pintarFiados(cont, negocio) {
   const d = datosNegocio(estado, negocio.id);
   const saldos = saldosClientes(d);
+  const op = filtroCli.opcion;
+  // Mes actual: cómo está cada quien hoy. Un mes pasado: cómo terminó ese mes ("Todos" siempre es hoy)
+  const mes = estado.mes, pasado = mes < mesActual() && op !== 'az';
+  const cierre = pasado ? `${mes}-${String(new Date(Number(mes.slice(0, 4)), Number(mes.slice(5)), 0).getDate()).padStart(2, '0')}` : '';
+  const alCierre = pasado ? saldosAl(d, cierre) : null;
   // Última compra y cuánto compró cada cliente (para ordenar y mostrar)
-  const ultima = new Map(), compras = new Map();
+  const ultima = new Map(), compras = new Map(), veces = new Map();
   for (const v of d.ventas) {
     if (!v.cliente_id) continue;
-    if ((ultima.get(v.cliente_id) || '') < v.fecha) ultima.set(v.cliente_id, v.fecha);
+    const delMes = v.fecha.startsWith(mes);
+    if ((!pasado || delMes) && (ultima.get(v.cliente_id) || '') < v.fecha) ultima.set(v.cliente_id, v.fecha);
+    if (!delMes) continue;
     compras.set(v.cliente_id, (compras.get(v.cliente_id) || 0) + v.total_cent);
+    veces.set(v.cliente_id, (veces.get(v.cliente_id) || 0) + 1);
   }
   const q = normalizar(filtroCli.texto);
   const coincide = c => !q || normalizar(`${c.nombre} ${c.notas || ''}`).includes(q);
-  const filas = d.clientes.filter(c => !c.archivado).map(c => ({ c, ...(saldos.get(c.id) || { saldo: 0, consumido: 0 }) }));
+  const filas = d.clientes.filter(c => !c.archivado).map(c => ({ c, ...(saldos.get(c.id) || { saldo: 0, consumido: 0 }), ...alCierre?.get(c.id) }));
   const deben = filas.filter(f => f.saldo > 0);
   const debo = filas.filter(f => f.saldo < 0);
   const totalDeben = deben.reduce((s, f) => s + f.saldo, 0);
@@ -88,9 +96,9 @@ function pintarFiados(cont, negocio) {
         `<button type="button" class="btn btn-primario btn-chico" id="fNuevoCli">${icono.mas(16)}Cliente</button>`)}
       ${conSaldos ? `
       <section class="card resumen-fiados">
-        <div><span class="etq">Te deben</span><strong class="c-ahorro">${soles(totalDeben)}</strong>
-          <span class="meta">${deben.length ? `${deben.length} cliente${deben.length > 1 ? 's' : ''}` : 'Nadie te debe'}</span></div>
-        <div><span class="etq">Tú debes</span><strong class="c-ingreso">${soles(totalDebo)}</strong>
+        <div><span class="etq">${pasado ? 'Te debían' : 'Te deben hoy'}</span><strong class="c-ahorro">${soles(totalDeben)}</strong>
+          <span class="meta">${deben.length ? `${deben.length} cliente${deben.length > 1 ? 's' : ''}` : pasado ? 'Nadie te debía' : 'Nadie te debe'}</span></div>
+        <div><span class="etq">${pasado ? 'Tú debías' : 'Tú debes hoy'}</span><strong class="c-ingreso">${soles(totalDebo)}</strong>
           <span class="meta">${debo.length ? 'vueltos y adelantos' : 'Nada pendiente'}</span></div>
       </section>
       <a class="btn btn-secundario btn-bloque" href="${rutaNegocio(negocio.id, 'ajustes')}">${icono.billetera(18)}Ver todos los ajustes</a>
@@ -98,30 +106,60 @@ function pintarFiados(cont, negocio) {
       : '<p class="ayuda" style="margin:0 4px">Toca un nombre para ver su historial o editarlo.</p>'}`;
 
   const az = (a, b) => a.c.nombre.localeCompare(b.c.nombre, 'es');
-  const op = filtroCli.opcion;
   let todos = filas.filter(f => coincide(f.c));
   if (op === 'deben') todos = todos.filter(f => f.saldo > 0).sort((a, b) => b.saldo - a.saldo || az(a, b));
   else if (op === 'favor') todos = todos.filter(f => f.saldo < 0).sort((a, b) => a.saldo - b.saldo || az(a, b));
+  else if (op === 'compras') todos = todos.filter(f => veces.has(f.c.id)).sort((a, b) => compras.get(b.c.id) - compras.get(a.c.id) || az(a, b));
+  else if (pasado) todos = todos.filter(f => ultima.has(f.c.id)).sort((a, b) => ultima.get(b.c.id).localeCompare(ultima.get(a.c.id)) || az(a, b));
   else todos.sort({
     recientes: (a, b) => (ultima.get(b.c.id) || '').localeCompare(ultima.get(a.c.id) || '') || az(a, b),
-    compras: (a, b) => (compras.get(b.c.id) || 0) - (compras.get(a.c.id) || 0) || az(a, b),
   }[op] || az);
 
-  const titulos = { deben: 'Te deben', favor: 'Tienen a favor', recientes: 'Compraron hace poco', compras: 'Los que más compran' };
+  const alDia = `al ${Number(cierre.slice(8))} de ${mesSolo(mes)}`;
+  const titulos = { compras: `Los que más compraron en ${mesSolo(mes)}`,
+    ...(pasado ? { deben: `Debían ${alDia}`, favor: `Tenían a favor ${alDia}`, recientes: `Compraron en ${mesSolo(mes)}` }
+      : { deben: 'Te deben hoy', favor: 'Tienen a favor', recientes: 'Compraron hace poco' }) };
   cont.querySelector('#fTodosTit').textContent = q
     ? `Clientes (${todos.length} de ${filas.length})`
     : `${titulos[op] || 'Todos los clientes'} (${todos.length})`;
   cont.querySelector('.filtros-caja').hidden = filas.length < 2;
 
   const detalle = f => {
+    if (pasado) return `Última compra del mes: ${fechaCorta(ultima.get(f.c.id)).toLowerCase()}`;
     // Con saldo, el monto ya está a la derecha: aquí va desde cuándo debe o que tiene a favor
     if (f.saldo > 0) return conFavor(f.c.id) || desde(f.c.id) || `Consumió ${soles(f.consumido)}`;
     if (f.saldo < 0) return 'Tiene saldo a favor';
-    if (op === 'compras' && compras.get(f.c.id)) return `${describirSaldo(f.saldo, soles).replace(/^./, x => x.toUpperCase())} · compró ${soles(compras.get(f.c.id))}`;
     return metaCliente(f.c, f.saldo, ultima.get(f.c.id));
   };
   // Con saldo: monto y botón (Cobrar / Ya le di). Al día: flecha.
-  const fila = f => f.saldo ? `
+  const filaCompras = f => `
+    <a class="mov" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
+      <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
+      <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
+        <span class="meta" style="display:block">${veces.get(f.c.id)} compra${veces.get(f.c.id) > 1 ? 's' : ''}</span></span>
+      <span class="der"><span class="monto">${soles(compras.get(f.c.id))}</span></span>
+    </a>`;
+  // Un mes pasado: lo que debía (o tenía a favor) entonces, y qué pasó después
+  const despues = f => {
+    const falta = Math.abs(f.queda), igual = f.queda === f.saldo;
+    if (f.saldo > 0) return igual ? 'Todavía lo debe' : falta ? `Pagó una parte · falta ${soles(falta).replace(' ', '\u00a0')}` : `Ya pagó ${cuando(f.cerradoEl)}`;
+    return igual ? 'Todavía lo tiene a favor' : falta ? `Usó una parte · quedan ${soles(falta).replace(' ', '\u00a0')}` : `${f.como === 'venta' ? 'Ya lo usó' : 'Ya se lo diste'} ${cuando(f.cerradoEl)}`;
+  };
+  const filaPasada = f => `
+    <div class="mov fiado-fila">
+      <a class="fiado-cli" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
+        <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
+        <span class="izq"><span class="desc" style="display:block">${esc(f.c.nombre)}</span>
+          <span class="meta completa ${!f.queda ? 'c-ingreso' : f.queda !== f.saldo ? 'c-ahorro' : ''}" style="display:block">${esc(despues(f))}</span></span>
+      </a>
+      <span class="der fiado-der">
+        <span class="monto ${f.queda === f.saldo ? (f.saldo > 0 ? 'c-ahorro' : 'c-ingreso') : ''}">${soles(Math.abs(f.saldo))}</span>
+        ${!f.queda ? '' : f.saldo > 0
+          ? `<button type="button" class="btn btn-primario btn-chico" data-cobrar="${esc(f.c.id)}">Cobrar</button>`
+          : `<button type="button" class="btn btn-secundario btn-chico" data-devolver="${esc(f.c.id)}">Ya le di</button>`}
+      </span>
+    </div>`;
+  const fila = f => op === 'compras' ? filaCompras(f) : pasado && op !== 'recientes' ? filaPasada(f) : f.saldo && !pasado ? `
     <div class="mov fiado-fila">
       <a class="fiado-cli" href="${rutaNegocio(negocio.id, 'cliente', { c: f.c.id })}">
         <span class="avatar" aria-hidden="true">${inicial(f.c.nombre)}</span>
@@ -160,7 +198,10 @@ function pintarFiados(cont, negocio) {
     if (!grupos.length || grupos.at(-1).g !== g) grupos.push({ g, filas: [] });
     grupos.at(-1).filas.push(f);
   }
-  const vacio = op === 'deben' ? ['Nadie te debe', 'Todos están al día.'] : op === 'favor' ? ['Nadie tiene saldo a favor', 'No le debes vuelto a nadie.']
+  const vacio = q ? ['Nadie con ese nombre', 'Revisa cómo está escrito o búscalo en “Todos”.']
+    : op === 'compras' || (pasado && op === 'recientes') ? [`Sin compras en ${mesSolo(mes)}`, 'Cambia de mes para ver otras.']
+    : pasado && op === 'deben' ? ['Nadie te debía', `Todos estaban al día ${alDia}.`] : pasado && op === 'favor' ? ['Nadie tenía saldo a favor', `No le debías vuelto a nadie ${alDia}.`]
+    : op === 'deben' ? ['Nadie te debe', 'Todos están al día.'] : op === 'favor' ? ['Nadie tiene saldo a favor', 'No le debes vuelto a nadie.']
     : ['Nadie con ese nombre', 'Revisa cómo está escrito o agrégalo con “+ Cliente”.'];
   cont.querySelector('#fLista').innerHTML = !filas.length
     ? `<div class="card vacio">${icono.cuenta(40)}<h3>Sin clientes todavía</h3><p>Se agregan al registrar una venta o con “+ Cliente”.</p></div>`
