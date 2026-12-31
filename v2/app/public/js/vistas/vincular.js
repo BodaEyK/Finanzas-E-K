@@ -54,7 +54,7 @@ const nuevaCuenta = datos => {
   const ahora = new Date().toISOString();
   return {
     banco: '', desde: hoyISO(), abierta_en: ahora, comprobado_en: ahora,
-    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, tarjeta_de: '', persona_id: '', alcancia: 0, ...datos,
+    tarjeta: 0, tarjeta_nombre: '', tarjeta_banco: '', termina: '', diseno: '', archivado: 0, tarjeta_de: '', persona_id: '', alcancia: 0, inicial_ok: 0, ...datos,
   };
 };
 const campoSaldo = (etiqueta, id) => `

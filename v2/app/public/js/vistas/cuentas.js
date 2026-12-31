@@ -25,7 +25,6 @@ import { rutaNegocio } from './negocio-comun.js';
 import { abrirPersona, htmlPasar, conectarPasar } from './persona.js';
 
 const PRIMEROS = 40;
-const CLAVE_NOTA = 'cuentas-nota-vista';
 let filtro = 'mias';            // 'mias' · 'todas' · id de la otra persona
 let mostrados = PRIMEROS, abierta = '';
 
@@ -67,24 +66,16 @@ export function htmlCuentasInicio() {
   const lista = mias.some(c => madreDe(c, mias)) ? xs.filter(x => x.c.clase === 'banco') : [], grilla = xs.filter(x => !lista.includes(x));
   const puesto = c => madreDe(c, mias) ? 1 : c.tarjeta ? 0 : 2;
   lista.sort((a, b) => puesto(a.c) - puesto(b.c));
-  let vista = false;
-  try { vista = !!localStorage.getItem(CLAVE_NOTA); } catch { /* sin almacenamiento */ }
+  // El total de todas ya está arriba, en el saldo; aquí solo si hay cuentas de alguien más
+  const ajenas = estado.cuentas.some(x => !x.archivado && !esMio(x));
   return `
     <section class="card cta-inicio" aria-label="En mis cuentas">
-      <div class="cta-cab"><div><p class="et">En mis cuentas</p><p class="total">${conSigno(xs.reduce((s, x) => s + x.saldo, 0))}</p></div><a class="enlace" href="#/cuentas">Ver</a></div>
+      <div class="cta-cab"><div><p class="et">En mis cuentas</p>${ajenas ? `<p class="total">${conSigno(xs.reduce((s, x) => s + x.saldo, 0))}</p>` : ''}</div><a class="enlace" href="#/cuentas">Ver</a></div>
       ${lista.length ? `<div class="cta-lista">${lista.map(({ c, saldo }) => `
         <a href="${rutaCuenta(c)}">${logoUso(c)}<span class="izq"><span class="t">${esc(corta(c))}</span><span class="d">${esc(paraQue(c, mias) || 'Otras cuentas')}</span></span><strong>${conSigno(saldo)}</strong></a>`).join('')}</div>` : ''}
       <div class="cta-grilla">${grilla.map(({ c, saldo }) => `
         <a href="${rutaCuenta(c)}"><span class="n"><i style="background:${colorCuenta(c)}"></i>${esc(corta(c))}</span><strong>${numero(saldo)}</strong></a>`).join('')}</div>
-    </section>${tarjetas}
-    ${vista ? '' : `<div class="aviso bien cta-nota">El <strong>saldo acumulado</strong> no cambia: es ingresos menos gastos desde que usas la app. <strong>En mis cuentas</strong> es la plata que hay hoy en cada una.
-      <button type="button" class="btn-texto" data-nota-vista>Entendido</button></div>`}`;
-}
-export function conectarCuentasInicio(cont) {
-  cont.querySelector('[data-nota-vista]')?.addEventListener('click', e => {
-    try { localStorage.setItem(CLAVE_NOTA, '1'); } catch { /* sin almacenamiento */ }
-    e.target.closest('.aviso').remove();
-  });
+    </section>${tarjetas}`;
 }
 
 /* ---------- Lista ---------- */

@@ -240,8 +240,9 @@ const DEF = {
       tarjeta_de: opcional(idRef(false)),   // otra cuenta suya: la dueña de la tarjeta de débito
       persona_id: opcional(idRef(false)),   // de quién es, si no es de quien la creó
       alcancia: opcional(bool),             // guarda ahorro dentro de `tarjeta_de`: no paga directo
+      inicial_ok: opcional(bool),           // su saldo inicial ya se aceptó como punto de partida
     },
-    conservar: { tarjeta_de: "''", persona_id: "''", alcancia: '0' },
+    conservar: { tarjeta_de: "''", persona_id: "''", alcancia: '0', inicial_ok: '0' },
     revisar: f => f.tarjeta_de && (f.tarjeta || f.tarjeta_de === f.id) ? 'una cuenta con tarjeta no va dentro de otra' : null,
   },
   // No es de negocios: alguien de la casa que todavía no usa la app

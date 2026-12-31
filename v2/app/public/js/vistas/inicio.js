@@ -13,7 +13,8 @@ import { abrirRegistro } from './registro.js';
 import { esMio, dueno } from '../personas.js';
 import { cajaDe, gastoDeCaja, nombreCortoNegocio } from '../negocio.js';
 import { abrirMovimiento } from './gasto.js';
-import { htmlCuentasInicio, conectarCuentasInicio } from './cuentas.js';
+import { htmlCuentasInicio } from './cuentas.js';
+import { htmlSaldo, htmlPorPagar, conectarSaldo } from './cuadre.js';
 import { htmlRevisarInicio, conectarRevisarInicio } from './por-revisar.js';
 import { htmlPasar, conectarPasar } from './persona.js';
 
@@ -38,7 +39,6 @@ export function vistaInicio(cont) {
 
   const tasa = r.tasaAhorro === null ? '—' : `${r.tasaAhorro.toFixed(1)}%`;
   const notaTasa = r.ahorro > 0 ? `Incluye ${soles(r.ahorro)} en Ahorro` : (r.ingresos ? 'Del total de ingresos' : 'Sin ingresos este mes');
-  const notaSaldo = r.saldoAnterior !== 0 ? `Viene ${soles(r.saldoAnterior)} de meses anteriores` : 'Sin arrastre de meses anteriores';
 
   /* Gastos por categoría (consumo real: sin Ahorro/Inversión) */
   const cats = gastoPorCategoria(r.txMes, { incluirAhorro: false });
@@ -67,21 +67,12 @@ export function vistaInicio(cont) {
     <div class="col-a">
     <p class="saludo">${esc(saludo())}</p>
 
-    <section class="card hero saldo" aria-label="Saldo acumulado">
-      <div>
-        <div class="etiqueta">Saldo acumulado</div>
-        <div class="cifra${r.saldo < 0 ? ' neg' : ''}">${soles(r.saldo)}</div>
-        <div class="nota">${esc(notaSaldo)}</div>
-      </div>
-      <div class="hero-cajas">
-        <div><span>Ingresos</span><strong class="i">${soles(r.ingresos)}</strong></div>
-        <div><span>Gastos</span><strong class="g">${soles(r.gastos)}</strong></div>
-      </div>
-    </section>
+    ${htmlSaldo(r)}
 
     ${htmlPasar()}
     ${htmlRevisarInicio()}
     ${htmlCuentasInicio()}
+    ${htmlPorPagar()}
     ${avisoMensual()}
 
     <div class="kpis">
@@ -111,7 +102,7 @@ export function vistaInicio(cont) {
 
   conectarRevisarInicio(cont);
   conectarPasar(cont);
-  conectarCuentasInicio(cont);
+  conectarSaldo(cont);
   cont.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => {
     const t = estado.transacciones.find(x => x.id === b.dataset.id);
     if (t) abrirMovimiento(t);

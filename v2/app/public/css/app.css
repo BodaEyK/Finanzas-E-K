@@ -663,6 +663,9 @@ a.enlace:hover { text-decoration: underline; }
 .hero.saldo .etiqueta, .hero.saldo .nota { color: var(--hero-suave); }
 .hero.saldo .cifra { color: var(--hero-texto); font-size: 38px; margin-top: 2px; }
 .hero.saldo .cifra.neg { color: var(--hero-texto); }
+.cuadre-linea { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin: 2px 0 -10px; padding: 0; background: none; border: 0; color: var(--hero-texto); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.cuadre-linea svg { flex: none; }
+.cuadre-item { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 .hero-cajas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .hero-cajas > div { background: var(--hero-caja); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .hero-cajas span { font-size: 12px; color: var(--hero-suave); }
