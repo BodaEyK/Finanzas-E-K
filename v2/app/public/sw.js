@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '65855169c1';
+const VERSION = '450f3b84e7';
 const FECHA = '2026-12-31';
-const NOVEDADES = 'En Clientes, al cambiar de mes ves quién te debía y si ya te pagó';
+const NOVEDADES = 'El botón Guardar ya no queda detrás de los botones del celular';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
