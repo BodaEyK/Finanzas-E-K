@@ -1,6 +1,7 @@
 /* Piezas comunes de las pantallas de un negocio. */
 
-import { esc, normalizar, soles, fechaCorta, centimosATexto } from '../formato.js';
+import { esc, normalizar, soles, fechaCorta, centimosATexto, MESES_CORTOS } from '../formato.js';
+import { diasEntre } from '../tarjeta.js';
 import { icono } from '../iconos.js';
 
 /** Enlace a una pantalla del negocio: #/negocios?id=…&ver=…&c=… */
@@ -68,10 +69,37 @@ export const htmlVueltoDado = (vuelto, f, { puedeDeber = true, nota = '' } = {})
     </div>`}${nota}
   </div>`;
 
-/** Etiqueta del fiado de una venta: "fiado", "fiado · falta S/ x" o "✓ fiado · pagado". */
-export function etiquetaFiado(v, falta, soles) {
+/** "el 23 dic", "hoy", "ayer" o "el mismo día" en que se pagó una venta fiada. */
+const cuandoPago = (v, fecha) => {
+  if (fecha === v.fecha) return ' el mismo día';
+  const f = fechaCorta(fecha);
+  return /^(Hoy|Ayer)$/.test(f) ? ` ${f.toLowerCase()}` : ` el ${f}`;
+};
+/** "Al día siguiente" / "A los 4 días" ('' si fue el mismo día o no se sabe). */
+export function cuantoTardo(v, fecha) {
+  const dias = fecha ? diasEntre(v.fecha, fecha) : 0;
+  return dias <= 0 ? '' : dias === 1 ? 'Al día siguiente' : `A los ${dias} días`;
+}
+/** "19 y 22 dic" · "28 nov y 2 dic" */
+const unirDias = fechas => {
+  const partes = fechas.map(f => { const [a, m, dia] = f.split('-').map(Number); return { mes: `${a}-${m}`, dia, corto: `${dia} ${MESES_CORTOS[m - 1]}` }; });
+  const xs = partes.map((p, i) => partes[i + 1]?.mes === p.mes ? String(p.dia) : p.corto);
+  return xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}` : xs[0];
+};
+/** Qué fiados cubrió un pago: "Cubrió lo del 19 dic y S/ 1.30 del 22 dic" ('' si ninguno). */
+export function textoCubrio(cubrio, soles) {
+  const ventas = cubrio.filter(c => c.linea.tipo === 'venta');
+  if (!ventas.length) return '';
+  const parte = ventas.find(c => !c.completa);   // solo la última puede quedar a medias
+  const dias = [...new Set(ventas.filter(c => c.completa).map(c => c.linea.fila.fecha))];
+  const todo = !dias.length ? '' : dias.length > 4 ? `${ventas.filter(c => c.completa).length} compras, del ${unirDias([dias[0]])} al ${unirDias([dias.at(-1)])}` : `lo del ${unirDias(dias)}`;
+  return `Cubrió ${[todo, parte && `${soles(parte.monto)} del ${unirDias([parte.linea.fila.fecha])}`].filter(Boolean).join(' y ')}`;
+}
+
+/** Etiqueta del fiado de una venta: "fiado", "fiado · falta S/ x" o "✓ fiado · pagado el 23 dic". */
+export function etiquetaFiado(v, falta, soles, fecha = '') {
   if (!v.fiado_cent) return '';
-  if (falta === 0) return `<span class="fiado-pagado">${icono.check(12)}fiado · pagado</span>`;
+  if (falta === 0) return `<span class="fiado-pagado">${icono.check(12)}fiado · pagado${fecha ? esc(cuandoPago(v, fecha)) : ''}</span>`;
   if (falta != null && falta < v.fiado_cent) return `<span class="c-ahorro">fiado · falta ${soles(falta)}</span>`;
   return `<span class="c-ahorro">fiado${v.pagado_cent || v.saldo_cent ? ' ' + soles(v.fiado_cent) : ''}</span>`;
 }

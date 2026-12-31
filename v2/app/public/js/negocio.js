@@ -273,12 +273,14 @@ export const efectoAjuste = (tipo, monto) => tipo === 'le_devolvi' ? monto : -mo
 /**
  * La cuenta de un cliente, de lo más viejo a lo más nuevo. Cada línea:
  *   { tipo: 'venta' | tipo de ajuste, fila, efecto, conSaldo, saldo,
- *     sobro, resta, usos: [{ linea, monto }] }
+ *     sobro, resta, usos: [{ linea, monto }], pagadaEl, cubrio: [{ linea, monto, completa }] }
  *   efecto:   cuánto movió lo que debe (0 = pagó en el momento)
  *   conSaldo: parte de la venta que cubrió lo que tenía a favor
  *   saldo:    cómo quedó después (positivo = debe)
  *   sobro:    en un pago, lo que quedó a favor después de cubrir su deuda
  *   resta:    cuánto de eso sigue a favor hoy · usos: en qué se fue el resto
+ *   pagadaEl: en lo fiado, el día en que se terminó de pagar ('' si falta)
+ *   cubrio:   en un pago, qué fiados cubrió (primero el más antiguo)
  */
 export function cuentaCliente(d, clienteId) {
   const orden = (a, b) => a.fecha.localeCompare(b.fecha) || (a.actualizado_en || '').localeCompare(b.actualizado_en || '');
@@ -287,9 +289,10 @@ export function cuentaCliente(d, clienteId) {
     ...d.ajustes.filter(a => a.cliente_id === clienteId).map(a => ({ tipo: a.tipo, fila: a, efecto: efectoAjuste(a.tipo, a.monto_cent) })),
   ].sort((a, b) => orden(a.fila, b.fila));
   const aFavor = [];   // pagos con algo a favor, el más antiguo primero
+  const deudas = [];   // lo fiado que falta pagar, lo más antiguo primero
   let saldo = 0;
   return filas.map(f => {
-    const linea = { ...f, conSaldo: 0, sobro: 0, resta: 0, usos: [] };
+    const linea = { ...f, conSaldo: 0, sobro: 0, resta: 0, usos: [], pagadaEl: '', cubrio: [] };
     if (f.efecto > 0) {
       let falta = f.efecto;
       while (falta > 0 && aFavor.length) {
@@ -300,9 +303,18 @@ export function cuentaCliente(d, clienteId) {
         falta -= monto;
         if (!pago.resta) aFavor.shift();
       }
+      if (falta) deudas.push({ linea, falta });
     } else if (f.efecto < 0) {
       linea.sobro = linea.resta = Math.max(0, -f.efecto - Math.max(0, saldo));
       if (linea.resta) aFavor.push(linea);
+      let queda = -f.efecto;
+      while (queda > 0 && deudas.length) {
+        const deuda = deudas[0], monto = Math.min(deuda.falta, queda);
+        deuda.falta -= monto;
+        queda -= monto;
+        linea.cubrio.push({ linea: deuda.linea, monto, completa: !deuda.falta });
+        if (!deuda.falta) { deuda.linea.pagadaEl = f.fila.fecha; deudas.shift(); }
+      }
     }
     saldo += f.efecto;
     linea.saldo = saldo;
@@ -331,6 +343,15 @@ export function pendientePorVenta(d) {
       res.set(v.id, falta);
       queda -= falta;
     }
+  }
+  return res;
+}
+
+/** Qué día terminó de pagarse cada venta fiada (Map ventaId → fecha). */
+export function pagoPorVenta(d) {
+  const res = new Map();
+  for (const cliente of new Set(d.ventas.filter(v => v.fiado_cent && v.cliente_id).map(v => v.cliente_id))) {
+    for (const l of cuentaCliente(d, cliente)) if (l.tipo === 'venta' && l.pagadaEl) res.set(l.fila.id, l.pagadaEl);
   }
   return res;
 }

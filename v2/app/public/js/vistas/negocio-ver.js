@@ -3,7 +3,7 @@
    Las ventas se pueden buscar por cliente o producto y filtrar por pago. */
 
 import { conHora, masNuevo } from '../momento.js';
-import { datosNegocio, resumenNegocio, resumenDia, pendientePorVenta, gastoDeCaja, textoVuelto } from '../negocio.js';
+import { datosNegocio, resumenNegocio, resumenDia, pendientePorVenta, pagoPorVenta, gastoDeCaja, textoVuelto } from '../negocio.js';
 import { soles, esc, hoyISO, tituloDia, mesCorto, nombreMes, normalizar } from '../formato.js';
 import { estado } from '../estado.js';
 import { icono, dibujo } from '../iconos.js';
@@ -179,7 +179,7 @@ function pintarVentas(cont, negocio) {
     return;
   }
 
-  const pendiente = pendientePorVenta(d);
+  const pendiente = pendientePorVenta(d), pagoEl = pagoPorVenta(d);
   const porDia = new Map();
   for (const v of ventas) {
     if (!porDia.has(v.fecha)) porDia.set(v.fecha, []);
@@ -193,7 +193,7 @@ function pintarVentas(cont, negocio) {
     const mixta = [v.pagado_cent, v.saldo_cent, v.fiado_cent].filter(Boolean).length > 1;
     if (v.pagado_cent) pagos.push(mixta ? `<span class="parte ${v.medio}">${soles(v.pagado_cent)} ${v.medio === 'yape' ? 'Yape/Plin' : 'efectivo'}</span>` : MEDIO[v.medio] || 'Pagado');
     if (v.saldo_cent) pagos.push(mixta ? `<span class="parte saldo">${soles(v.saldo_cent)} con su saldo</span>` : 'con su saldo');
-    if (v.fiado_cent) pagos.push(etiquetaFiado(v, pendiente.get(v.id), soles));
+    if (v.fiado_cent) pagos.push(etiquetaFiado(v, pendiente.get(v.id), soles, pagoEl.get(v.id)));
     if (v.con_cent) pagos.push(esc(textoVuelto(v, soles).replace(/^P/, 'p')));
     const vuelto = estado.neg_ajustes.find(a => a.id === `${v.id}-vuelto`);
     if (vuelto) pagos.push(`<span class="c-ingreso">le debes ${soles(vuelto.monto_cent)}</span>`);

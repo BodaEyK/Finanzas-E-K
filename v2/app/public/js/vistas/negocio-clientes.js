@@ -9,7 +9,7 @@ import { soles, esc, hoyISO, tituloDia, fechaCorta, nombreMes, normalizar, aCent
 import { estado, guardarNegocio, borrarNegocio } from '../estado.js';
 import { icono } from '../iconos.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
-import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado, clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente, SIN_VUELTO } from './negocio-comun.js';
+import { rutaNegocio, cabecera, MEDIOS, TIPOS_AJUSTE, inicial, describirSaldo, hayQueMontar, htmlBuscador, htmlFiltros, conectarFiltros, etiquetaFiado, cuantoTardo, textoCubrio, clientesParecidos, htmlParecidos, textoAgregarCliente, metaCliente, SIN_VUELTO } from './negocio-comun.js';
 import { abrirVenta, iconoProductoNeg } from './venta.js';
 import { abrirCobroWhatsApp, abrirHistorialWhatsApp, icoWhatsApp, htmlCelular, leerCelular } from './negocio-cobro.js';
 import { celularTexto } from '../cobro.js';
@@ -340,12 +340,17 @@ export function vistaCliente(cont, negocio, clienteId) {
   const filaHist = h => {
     const v = h.fila;
     const vuelto = textoVuelto(v, soles);
-    let que, como, monto, dato;
+    let que, como, monto, dato, extra = '';
     if (h.tipo === 'venta') {
       const fiado = h.efecto - h.conSaldo, partes = [];
       if (v.pagado_cent) partes.push(h.efecto ? `${soles(v.pagado_cent)} ${esc(MEDIOS[v.medio] || 'pagado')}` : `Pagó con ${esc(MEDIOS[v.medio] || 'otro medio')}`);
       if (h.conSaldo) partes.push(fiado || v.pagado_cent ? `${soles(h.conSaldo)} con su saldo` : 'Con su saldo');
-      if (fiado) partes.push(v.fiado_cent && pendiente.get(v.id) === 0 ? etiquetaFiado(v, 0, soles) : partes.length ? 'fiado' : 'Fiado');
+      if (fiado) {
+        const falta = v.fiado_cent ? pendiente.get(v.id) : null;
+        const algo = falta != null && falta < v.fiado_cent;   // ya dio todo o una parte
+        partes.push(algo ? etiquetaFiado(v, falta, soles, h.pagadaEl) : partes.length ? 'fiado' : 'Fiado');
+        if (falta === 0) extra = cuantoTardo(v, h.pagadaEl);
+      }
       que = v.items.map(it => `${it.nombre} × ${it.cantidad}`).join(', ');
       como = partes.join(' + ');
       monto = h.efecto ? `+ ${soles(h.efecto)}` : soles(v.total_cent);
@@ -354,13 +359,14 @@ export function vistaCliente(cont, negocio, clienteId) {
       que = h.tipo !== 'abono' ? TIPOS_AJUSTE[h.tipo].nombre : h.saldo > 0 ? 'Pagó una parte' : 'Pagó su deuda';
       como = [h.tipo !== 'le_debo' && v.medio ? MEDIOS[v.medio] : '', v.notas].filter(Boolean).map(esc).join(' · ');
       monto = `${h.efecto < 0 ? '−' : '+'} ${soles(v.monto_cent)}`;
+      if (h.tipo === 'abono') extra = textoCubrio(h.cubrio, soles);
       dato = `data-ajuste="${esc(v.id)}"`;
     }
     const num = soles(Math.abs(h.saldo)).replace('S/ ', '');
     return `
       <button type="button" class="hist" ${dato}>
         <span class="f">${esc(fechaCorta(v.fecha))}</span>
-        <span class="q"><strong>${esc(que)}</strong>${vuelto ? `<span>${esc(vuelto)}</span>` : ''}${como || textoHora(v) ? `<span>${[como, esc(textoHora(v))].filter(Boolean).join(' · ')}</span>` : ''}</span>
+        <span class="q"><strong>${esc(que)}</strong>${vuelto ? `<span>${esc(vuelto)}</span>` : ''}${como || textoHora(v) ? `<span>${[como, esc(textoHora(v))].filter(Boolean).join(' · ')}</span>` : ''}${extra ? `<span>${esc(extra)}</span>` : ''}</span>
         <span class="m"><strong>${monto}</strong>
           <span class="${h.saldo > 0 ? 'c-ahorro' : h.saldo < 0 ? 'c-ingreso' : ''}">${h.saldo > 0 ? `Debe ${num}` : h.saldo < 0 ? `A favor ${num}` : 'Al día'}</span></span>
       </button>`;
