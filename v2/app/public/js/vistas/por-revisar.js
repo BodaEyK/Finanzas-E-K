@@ -11,6 +11,7 @@ import { nombreCorto, saldoCuenta, madreDe, idPaso, conQue } from '../cuentas.js
 import { esMiNombre } from '../constancia.js';
 import { quitarConstancia, agregarConstancia } from '../compartir.js';
 import { sumarDias } from '../tarjeta.js';
+import { conMotivo } from '../rutas.js';
 import { soles, dolares, fechaCorta, esc } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
@@ -160,17 +161,18 @@ function movimientoDe(x) {
   };
 }
 /** descripcion y ubicacion ({ lat, lng, lugar_id }): las pone el aviso de pago recién hecho. */
-export async function guardarDirecto(x, categoria, { descripcion, ubicacion, viaje = '', texto } = {}) {
+export async function guardarDirecto(x, categoria, { descripcion, ubicacion, viaje = '', texto, motivo = '', mas = [] } = {}) {
   const { alcancia, ...lleno } = movimientoDe(x);
   const id = nuevoId(), m = { ...lleno, ...(descripcion ? { descripcion: descripcion.slice(0, 120) } : {}) };
   // El viaje se llama como su ruta: a quién se pagó queda en las notas
   if (viaje && x.pago.quien) m.notas = `${x.pago.canal || APP[x.app] || 'Pago'} a ${x.pago.quien}`;
+  if (motivo) m.notas = conMotivo(motivo, m.notas);
   // Si la plata salió de la alcancía, su paso a la cuenta va un segundo antes
   const paso = alcancia && { id: idPaso({ id }), tipo: 'traspaso', fecha: m.fecha, hora: m.hora, monto_cent: m.monto_cent, de_id: alcancia.de_id, a_id: m.cuenta_id, notas: '', creado_en: new Date(Date.now() - 1000).toISOString() };
   await decidir(avisosDe(x), m.tipo === 'Gasto' ? 'gasto' : 'ingreso', id, [{ tabla: 'transacciones', datos: {
     ...m, id, categoria, evento: '', boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', lat: '', lng: '', lugar_id: '', ...(ubicacion || {}), recurrente_id: '', viaje,
-  } }, ...(paso ? [{ tabla: 'cuenta_movs', datos: paso }] : [])]);
-  aviso(texto || `${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }, ...(paso ? [{ tabla: 'cuenta_movs', id: paso.id }] : [])]) });
+  } }, ...(paso ? [{ tabla: 'cuenta_movs', datos: paso }] : []), ...mas]);
+  aviso(texto || `${m.tipo} de ${soles(m.monto_cent)} guardado en ${categoria}`, { ...DESHACER, alAccion: () => volver(x, [{ tabla: 'transacciones', id }, ...(paso ? [{ tabla: 'cuenta_movs', id: paso.id }] : []), ...mas.map(y => ({ tabla: y.tabla, id: y.datos.id }))]) });
 }
 /** La boleta de ese pago: queda un solo gasto, con la cuenta y la hora del aviso. */
 function conBoleta(x) {

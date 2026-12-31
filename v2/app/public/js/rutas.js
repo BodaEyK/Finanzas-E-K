@@ -8,8 +8,8 @@
 import { claveGasto } from './lugares.js';
 
 export const MEDIOS = {
-  moto: { nombre: 'Moto', emoji: '🛺' },
-  colectivo: { nombre: 'Colectivo', emoji: '🚐' },
+  moto: { nombre: 'Mototaxi', emoji: '🛺' },
+  colectivo: { nombre: 'Colectivo', emoji: '🚗' },
   taxi: { nombre: 'Taxi', emoji: '🚕' },
 };
 export const MAX_PUNTOS = 6;
@@ -100,6 +100,33 @@ export function ahorroPosible(resumen, rutas) {
     }
   }
   return mejor;
+}
+
+/* ---------- Cuando el pasaje cuesta distinto ---------- */
+export const MOTIVOS = ['🌧️ Lluvia', '🌙 De noche', '🚦 Tráfico', '🎉 Feriado'];
+/** El motivo va al inicio de las notas: "🌧️ Lluvia · Plin a Juan" */
+export const conMotivo = (motivo, notas = '') => [motivo, notas].filter(Boolean).join(' · ');
+export function motivoDe(t) {
+  if (t.tipo !== 'Gasto' || !t.viaje) return '';
+  const p = (t.notas || '').split(' · ')[0];
+  return MOTIVOS.includes(p) || p.startsWith('📝 ') ? p : '';
+}
+/** Montos para tocar en "¿Cuánto pagaste?": lo que ya se pagó antes en esa ruta y un poco más. */
+export function montosSugeridos(precio, pagados = []) {
+  const antes = [...new Set(pagados)].filter(x => x > 0 && x !== precio).slice(0, 2);
+  return [...new Set([...antes, precio + 50, precio + 100, precio + 200])].slice(0, 4).sort((a, b) => a - b);
+}
+const VIAJES_IGUALES = 3;
+/**
+ * Si los últimos viajes de una ruta costaron lo mismo, pero distinto al precio guardado: { cent, ultimo }.
+ * Solo cuentan los anotados después de poner ese precio.
+ */
+export function precioNuevo(ruta, transacciones) {
+  const clave = claveRuta(ruta);
+  const xs = transacciones.filter(t => { const v = t.viaje && (t.creado_en || '') > (ruta.actualizado_en || '') ? viajeDe(t) : null; return v && claveRuta(v) === clave; })
+    .sort((a, b) => (b.fecha + b.creado_en).localeCompare(a.fecha + a.creado_en)).slice(0, VIAJES_IGUALES);
+  const cent = xs[0]?.monto_cent;
+  return xs.length === VIAJES_IGUALES && cent !== ruta.precio_cent && xs.every(t => t.monto_cent === cent) ? { cent, ultimo: xs[0].id, ids: xs.map(t => t.id) } : null;
 }
 
 const esPasajeSinRuta = t => t.tipo === 'Gasto' && t.categoria === 'Transporte' && !t.viaje;

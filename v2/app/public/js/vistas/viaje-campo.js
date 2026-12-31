@@ -13,6 +13,7 @@ import { buscarDireccion } from '../ubicacion.js';
 import { soles, aCentimos, centimosATexto, esc, hoyISO } from '../formato.js';
 import { icono } from '../iconos.js';
 import { crearSelectorMapa } from './lugar-mapa.js';
+import { montarViajeNuevo } from './origen-viaje.js';
 
 const lugarDe = id => estado.lugares.find(l => l.id === id) || null;
 const VISIBLES = 8, RUTAS_VISIBLES = 3;
@@ -36,7 +37,7 @@ export function lugaresOrdenados() {
 }
 
 /** Elegir un lugar guardado o crear uno nuevo, dentro de `caja`. */
-function montarElegir(caja, { excluir = [], alElegir }) {
+export function montarElegir(caja, { excluir = [], alElegir }) {
   const lista = lugaresOrdenados().filter(l => !excluir.includes(l.id));
   let todos = false, selector = null, nuevo = null;
   const pintar = () => {
@@ -154,9 +155,11 @@ export async function mapaRecorrido(div, puntos) {
 /* ---------- Campo del formulario ---------- */
 /**
  * inicial: { medio, puntos, tramos } o null. monto(): céntimos escritos en el formulario.
+ * nuevoViaje(): opciones de montarViajeNuevo para un gasto que se está anotando (o null).
  * abierto: empieza con un recorrido por llenar. alCambiar(ruta|null): ruta elegida de la lista, si fue una.
  */
-export function montarCampoViaje(caja, { inicial = null, abierto = false, monto, alCambiar = () => {} }) {
+export function montarCampoViaje(caja, { inicial = null, abierto = false, nuevoViaje = null, monto, alCambiar = () => {} }) {
+  let nv = null;         // "¿De dónde vienes?", mientras no tenga paradas
   const nuevo = () => ({ medio: 'taxi', puntos: ['', ''], tramos: [0], aMano: false });
   let v = inicial ? { medio: inicial.medio, puntos: [...inicial.puntos], tramos: [...inicial.tramos], aMano: true } : abierto ? nuevo() : null;
   let puntos = null, mapa = null, dibujado = '', rutas = [], todas = false, turno = 0;
@@ -190,6 +193,7 @@ export function montarCampoViaje(caja, { inicial = null, abierto = false, monto,
   }
   function pintar() {
     mapa?.remove(); mapa = null; dibujado = ''; puntos = null; turno++;
+    nv?.cerrar(); nv = null;
     if (!v) {
       rutas = ordenarRutas(estado.rutas, estado.transacciones, hoyISO());
       const xs = todas ? rutas : rutas.slice(0, RUTAS_VISIBLES);
@@ -212,10 +216,22 @@ export function montarCampoViaje(caja, { inicial = null, abierto = false, monto,
     });
     pintarNota(); pintarMapa();
   }
-  caja.addEventListener('click', e => {
+  function pintarNuevo() {
+    caja.innerHTML = `<div data-nv class="ov"></div>
+      <div class="rt-pie"><button type="button" class="btn btn-texto" data-con-parada>+ Agregar parada</button><button type="button" class="btn btn-texto" data-sin>Sin recorrido</button></div>`;
+    // Avisa solo cuando ya está listo: al dibujarse por primera vez todavía no hay a quién preguntar
+    nv = montarViajeNuevo(caja.querySelector('[data-nv]'), { ...nuevoViaje(), monto: () => monto() || 0, alCambiar: () => { if (nv) alCambiar(null); } });
+    alCambiar(null);
+  }
+  caja.addEventListener('click', async e => {
     const b = e.target.closest('button');
-    if (!b || b.closest('[data-puntos]')) return;
-    if (b.dataset.ruta) {
+    if (!b || b.closest('[data-puntos], [data-nv]')) return;
+    if (b.hasAttribute('data-con-parada')) {
+      b.disabled = true;
+      const [desde, hasta] = await nv.puntos();
+      v = { ...nuevo(), medio: nv.medio(), puntos: [desde, '', hasta] };
+      pintar(); alCambiar(null);
+    } else if (b.dataset.ruta) {
       const r = rutas[Number(b.dataset.ruta)];
       v = { medio: r.medio, puntos: [...r.puntos], tramos: [], aMano: false };
       alCambiar(r); pintar();
@@ -223,7 +239,7 @@ export function montarCampoViaje(caja, { inicial = null, abierto = false, monto,
       const n = caja.querySelectorAll('[data-ruta]').length;
       todas = true; pintar();
       caja.querySelector(`[data-ruta="${n}"]`)?.focus({ preventScroll: true });
-    } else if (b.hasAttribute('data-otro')) { v = nuevo(); pintar(); alCambiar(null); }
+    } else if (b.hasAttribute('data-otro')) { if (nuevoViaje) pintarNuevo(); else { v = nuevo(); pintar(); alCambiar(null); } }
     else if (b.hasAttribute('data-sin')) { v = null; pintar(); alCambiar(null); }
     else if (b.dataset.medio) { v.medio = b.dataset.medio; caja.querySelectorAll('[data-medio]').forEach(x => x.setAttribute('aria-checked', String(x === b))); }
   });
@@ -242,14 +258,21 @@ export function montarCampoViaje(caja, { inicial = null, abierto = false, monto,
   });
   pintar();
   return {
-    hay: () => !!v,
+    hay: () => !!v || !!nv,
+    /** "Casa » Trabajo" si el recorrido nuevo ya está completo. */
+    nombreNuevo: () => nv?.nombre() || '',
+    /** Lo que se guarda con el gasto; crea el destino si es un lugar nuevo. */
+    async preparar(cent) {
+      return nv ? nv.preparar(cent) : { viaje: this.valor(cent), ubicacion: this.destino(), motivo: '', rutas: [] };
+    },
     /** Texto para guardar. cent: el monto final del gasto. */
     valor: cent => v ? escribirViaje(v, cent) : '',
     nombre: r => nombreRuta(r.puntos, estado.lugares),
     destino: () => { const l = v && lugarDe(v.puntos.at(-1)); return l ? { lat: l.lat, lng: l.lng, lugar_id: l.id } : null; },
-    error: () => !v ? '' : puntos.error() || (suma() !== (monto() || 0) ? 'Los tramos no suman el total del pago' : ''),
+    error: () => nv ? nv.error() : !v ? '' : puntos.error() || (suma() !== (monto() || 0) ? 'Los tramos no suman el total del pago' : ''),
     /** Cambió el monto del formulario. */
     refrescar() {
+      nv?.refrescar();
       if (!v) return;
       v.aMano = false; cuadrar();
       caja.querySelectorAll('[data-tramo]').forEach((x, i) => { x.value = centimosATexto(v.tramos[i]); });

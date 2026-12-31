@@ -9,9 +9,9 @@
    NOVEDADES se escribe a mano: qué trae esta versión, en una frase corta sin punto final.
    ============================================================ */
 
-const VERSION = '450f3b84e7';
+const VERSION = 'ed89e93c2d';
 const FECHA = '2026-12-31';
-const NOVEDADES = 'El botón Guardar ya no queda detrás de los botones del celular';
+const NOVEDADES = 'Elige de dónde vienes al pagar un pasaje y cambia el precio cuando costó distinto';
 const CACHE = `finanzas-ek-${VERSION}`;
 const ARCHIVOS = [
   '/',
@@ -23,6 +23,7 @@ const ARCHIVOS = [
   '/js/constancia.js',
   '/js/compartir.js',
   '/js/vistas/constancia.js',
+  '/js/vistas/origen-viaje.js',
   '/js/api.js',
   '/js/calculos.js',
   '/js/negocio.js',

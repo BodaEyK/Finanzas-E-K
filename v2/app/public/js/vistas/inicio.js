@@ -7,7 +7,7 @@ import { CATEGORIAS_GASTO, CATEGORIA_AHORRO } from '../categorias.js';
 import { abrirHoja, cerrarHojaYVolver } from '../ui.js';
 import { textoHora, masNuevo } from '../momento.js';
 import { conQue } from '../cuentas.js';
-import { viajeDe, nombreRuta } from '../rutas.js';
+import { viajeDe, nombreRuta, motivoDe } from '../rutas.js';
 import { icono, iconoCategoria, iconoMovimiento, chipIcono } from '../iconos.js';
 import { abrirRegistro } from './registro.js';
 import { esMio, dueno } from '../personas.js';
@@ -236,7 +236,7 @@ export function filaMovimiento(t, { fecha = true } = {}) {
   const con = caja ? nombreCortoNegocio(estado.negocios.find(n => n.id === caja.negocio_id), false) : conQue(t, estado.cuentas).corto;
   const viaje = viajeDe(t), ruta = viaje ? nombreRuta(viaje.puntos, estado.lugares) : '';
   const boleta = t.boleta_id && estado.boletas.find(b => b.id === t.boleta_id);
-  const meta = [t.categoria, t.evento, con, textoHora(t), boleta && (boleta.hora && boleta.hora === t.hora ? 'de la boleta' : 'con boleta')].filter(Boolean).map(esc).join(' · ');
+  const meta = [t.categoria, motivoDe(t), t.evento, con, textoHora(t), boleta && (boleta.hora && boleta.hora === t.hora ? 'de la boleta' : 'con boleta')].filter(Boolean).map(esc).join(' · ');
   return `
     <button type="button" class="mov mov-tx" data-id="${esc(t.id)}">
       ${chipIcono(iconoMovimiento(t), t.tipo === 'Ingreso' ? 'ingreso' : '')}

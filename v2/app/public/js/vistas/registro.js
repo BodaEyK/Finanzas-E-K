@@ -5,7 +5,7 @@
    ============================================================ */
 
 import { hora12, horaDe, enLocal } from '../momento.js';
-import { estado, guardarTransaccion, borrarTransaccion, restaurarTransaccion, nombreDe } from '../estado.js';
+import { estado, guardarTransaccion, borrarTransaccion, restaurarTransaccion, guardarJuntos, nombreDe } from '../estado.js';
 import { ofrecerCompraDeGasto } from './negocio-catalogo.js';
 import { categoriasDe } from '../categorias.js';
 import { sugerenciasDescripcion, categoriasFrecuentes, pareceProducto } from '../calculos.js';
@@ -17,7 +17,7 @@ import { abrirBoleta } from './boleta.js';
 import { montarCampoLugar } from './lugar-campo.js';
 import { montarCampoViaje } from './viaje-campo.js';
 import { montarRapidas } from './rutas.js';
-import { viajeDe, SIN_RUTA } from '../rutas.js';
+import { viajeDe, conMotivo, SIN_RUTA } from '../rutas.js';
 import { montarCampoEvento } from './evento-campo.js';
 import { montarCampoPago, tarjetasActivas } from './pago-campo.js';
 import { abrirPagar } from './tarjeta.js';
@@ -220,8 +220,11 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
   inMonto.addEventListener('input', () => { pintarMoneda(); campoPago.refrescar(); campoViaje.refrescar(); });
 
   /* --- Recorrido de un pasaje: de dónde a dónde (el lugar del gasto es su destino) --- */
+  let nombreAuto = '';
   const campoViaje = montarCampoViaje($('#rViaje'), {
     inicial: existente ? viajeDe(existente) : null,
+    // Recién pagado: está en el destino. A mano: solo se ofrece, y si fue hoy
+    nuevoViaje: existente ? null : () => ({ aqui: opciones.yaPaso === false, ofrecerAqui: opciones.yaPaso === undefined && f.fecha === hoyISO() }),
     monto: () => enDolares() ? solesDe(aCentimos(inMonto.value)) || 0 : aCentimos(inMonto.value) || 0,
     alCambiar: r => {
       $('#eViaje').textContent = '';
@@ -229,6 +232,9 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
         if (!inDesc.value.trim()) { inDesc.value = campoViaje.nombre(r); $('#eDesc').textContent = ''; }
         if (!inMonto.value.trim() && r.precio_cent) { inMonto.value = centimosATexto(r.precio_cent); $('#eMonto').textContent = ''; pintarMoneda(); campoPago.refrescar(); }
       }
+      // El recorrido nuevo le da nombre al gasto, si no se escribió otro
+      const nombre = campoViaje?.nombreNuevo();
+      if (nombre && (!inDesc.value.trim() || inDesc.value === nombreAuto)) { inDesc.value = nombreAuto = nombre.slice(0, inDesc.maxLength > 0 ? inDesc.maxLength : 120); $('#eDesc').textContent = ''; }
       pintarViaje();
     },
   });
@@ -464,8 +470,9 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
     btn.disabled = true;
     try {
       const conRuta = esPasaje() && campoViaje.hay();
-      const ubicacion = f.tipo !== 'Gasto' ? null : conRuta ? campoViaje.destino() : await campoLugar.valor(f.categoria);
-      const viaje = conRuta ? campoViaje.valor(monto) : esPasaje() && existente?.viaje === SIN_RUTA ? SIN_RUTA : '';
+      const recorrido = conRuta ? await campoViaje.preparar(monto) : null;
+      const ubicacion = f.tipo !== 'Gasto' ? null : conRuta ? recorrido.ubicacion : await campoLugar.valor(f.categoria);
+      const viaje = conRuta ? recorrido.viaje : esPasaje() && existente?.viaje === SIN_RUTA ? SIN_RUTA : '';
       const pago = campoPago.hay ? campoPago.valor() : f.persona_id !== (base?.persona_id || '') ? { cuenta_id: '', tarjeta_id: '', canal: '', caja: null, alcancia: null } : {};
       // Un cobro que se repite queda unido a su pago recurrente, aunque se anote a mano
       const recurrente_id = base?.recurrente_id || (pago.tarjeta_id && recurrenteDe(descripcion, estado.recurrentes, pago.tarjeta_id)?.id) || '';
@@ -474,9 +481,10 @@ function montar(hoja, f, existente, sugerencias, opciones = {}, base = null) {
         persona_id: f.persona_id,
         id: f.id, tipo: f.tipo, descripcion, monto_cent: monto, categoria: f.categoria, fecha: f.fecha, hora: f.hora,
         evento: $('#rEventoCampo').hidden ? '' : campoEvento.valor(),
-        notas: $('#rNotasCampo').hidden ? '' : $('#rNotas').value,
+        notas: conMotivo(recorrido?.motivo, $('#rNotasCampo').hidden ? '' : $('#rNotas').value),
         ...(f.puedeProducto ? { producto_id: f.tipo === 'Gasto' ? f.producto_id : '', cantidad: f.tipo === 'Gasto' && f.producto_id ? f.cantidad : 0 } : {}),
       });
+      if (recorrido?.rutas.length) await guardarJuntos(recorrido.rutas);
       campoPago.recordar();
       await opciones.alGuardar?.(fila);
       cerrarHojaYVolver();

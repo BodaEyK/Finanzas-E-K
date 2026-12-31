@@ -8,13 +8,14 @@
 
 import { estado, guardarNegocio, guardarJuntos } from '../estado.js';
 import { nuevoId } from '../db.js';
-import { MEDIOS, SIN_RUTA, claveRuta, nombreRuta, ordenarRutas, resumenViajes, ahorroPosible, pasajesSinRuta, gruposSinRuta, escribirViaje, viajeDe } from '../rutas.js';
+import { MEDIOS, SIN_RUTA, conMotivo, montosSugeridos, precioNuevo, claveRuta, nombreRuta, ordenarRutas, resumenViajes, ahorroPosible, pasajesSinRuta, gruposSinRuta, escribirViaje, viajeDe } from '../rutas.js';
 import { enRango } from '../lugares.js';
 import { porRevisar, misCuentas } from '../revisar.js';
 import { soles, esc, hoyISO, mesActual, mesSolo, fechaCorta, fechaBoton, aCentimos, centimosATexto } from '../formato.js';
 import { abrirHoja, cerrarHojaYVolver, aviso } from '../ui.js';
 import { icono } from '../iconos.js';
 import { guardarDirecto } from './por-revisar.js';
+import { crearMotivo, diferencia } from './origen-viaje.js';
 import { filaRuta, chipsMedio, montarPuntos, lugaresOrdenados } from './viaje-campo.js';
 import { abrirLugar } from './lugar-editar.js';
 import { ultimaCuenta } from './pago-campo.js';
@@ -44,23 +45,89 @@ function cuentaHabitual(clave) {
   return t ? { cuenta_id: t.cuenta_id, canal: canalDe(t) } : ultimaCuenta();
 }
 
-async function anotar(r, fecha) {
-  const cent = r.precio_cent, viaje = escribirViaje(r, cent), texto = `${nombre(r)}, ${soles(cent)} anotado`;
+async function anotar(r, fecha, cent = r.precio_cent, motivo = '') {
+  const viaje = escribirViaje(r, cent), texto = `${nombre(r)}, ${soles(cent)} anotado`;
   // Si el celular ya avisó de ese pago, se anota con él y no queda repetido en "Por revisar"
   const x = porRevisar().find(y => y.tipo === 'pago' && !y.repetido && y.pago.sentido === 'salio' && !y.pago.usd && y.pago.cent === cent && y.fecha === fecha);
   if (x) {
-    await guardarDirecto(x, 'Transporte', { descripcion: nombre(r), ubicacion: destinoDe(r.puntos), viaje, texto: `${texto}, con su aviso de pago` });
+    await guardarDirecto(x, 'Transporte', { descripcion: nombre(r), ubicacion: destinoDe(r.puntos), viaje, motivo, texto: `${texto}, con su aviso de pago` });
     return;
   }
   const id = nuevoId();
   await guardarJuntos([{ tabla: 'transacciones', datos: {
-    id, fecha, descripcion: nombre(r).slice(0, 120), categoria: 'Transporte', tipo: 'Gasto', monto_cent: cent, notas: '', evento: '',
+    id, fecha, descripcion: nombre(r).slice(0, 120), categoria: 'Transporte', tipo: 'Gasto', monto_cent: cent, notas: conMotivo(motivo), evento: '',
     boleta_id: '', producto_id: '', cantidad: 0, negocio_id: '', medio: '', ...destinoDe(r.puntos),
     tarjeta_id: '', usd_cent: 0, usado_por: '', recurrente_id: '', ...cuentaHabitual(claveRuta(r)), viaje,
   } }]);
   aviso(fecha === hoyISO() ? texto : `${texto} (${fechaCorta(fecha).toLowerCase()})`, { accion: 'Deshacer', ms: 8000,
     alAccion: () => guardarJuntos([{ tabla: 'transacciones', datos: { id }, borrar: true }]) });
 }
+
+/** Esta vez costó distinto: solo cambia este viaje. */
+function abrirPrecio(r, fecha) {
+  const pagados = estado.transacciones.filter(t => { const v = viajeDe(t); return v && claveRuta(v) === claveRuta(r); })
+    .sort((a, b) => (b.fecha + b.creado_en).localeCompare(a.fecha + a.creado_en)).map(t => t.monto_cent);
+  const motivo = crearMotivo(), sugeridos = montosSugeridos(r.precio_cent, pagados);
+  abrirHoja({
+    titulo: '¿Cuánto pagaste?',
+    cuerpo: `
+      <p class="rt-cual">${MEDIOS[r.medio].emoji} ${esc(nombre(r))}${fecha === hoyISO() ? '' : ` <span class="c-muted">· ${esc(fechaCorta(fecha).toLowerCase())}</span>`}</p>
+      <div class="monto-grande rt-pagaste"><span aria-hidden="true">S/</span><input id="rtPagado" inputmode="decimal" autocomplete="off" aria-label="Cuánto pagaste" value="${centimosATexto(r.precio_cent)}" /></div>
+      <div class="chips ov-chips" role="group" aria-label="Montos sugeridos">${sugeridos.map(c => `<button type="button" class="chip" data-cent="${c}" aria-pressed="false">${soles(c)}</button>`).join('')}</div>
+      <div id="rtMotivo"></div>
+      <div class="aviso bien" id="rtDif" hidden></div>
+      <div class="error-campo" id="rtErrPago" aria-live="polite"></div>`,
+    pie: '<button type="button" class="btn btn-primario btn-bloque" id="rtAnotar"></button>',
+    alMontar: hoja => {
+      const $ = s => hoja.querySelector(s), campo = $('#rtPagado'), leer = () => aCentimos(campo.value) || 0;
+      $('#rtMotivo').replaceWith(motivo.el);
+      const pintar = () => {
+        const cent = leer(), distinto = cent > 0 && cent !== r.precio_cent;
+        hoja.querySelectorAll('[data-cent]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.cent) === cent)));
+        motivo.el.hidden = !distinto; $('#rtDif').hidden = !distinto;
+        if (distinto) $('#rtDif').innerHTML = `${diferencia(cent, r.precio_cent)} que siempre. <strong>El precio de la ruta sigue en ${soles(r.precio_cent)}.</strong>`;
+        $('#rtAnotar').textContent = cent ? `Anotar ${soles(cent)}` : 'Anotar';
+        $('#rtErrPago').textContent = '';
+      };
+      hoja.addEventListener('click', e => { const b = e.target.closest('[data-cent]'); if (b) { campo.value = centimosATexto(Number(b.dataset.cent)); pintar(); } });
+      campo.addEventListener('input', pintar);
+      campo.addEventListener('focus', () => campo.select());
+      campo.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#rtAnotar').click(); } });
+      $('#rtAnotar').addEventListener('click', async e => {
+        const cent = leer();
+        if (!cent) { $('#rtErrPago').textContent = 'Escribe cuánto pagaste'; campo.focus(); return; }
+        e.currentTarget.disabled = true;      // un doble toque no lo anota dos veces
+        cerrarHojaYVolver();
+        try { await anotar(r, fecha, cent, cent !== r.precio_cent ? motivo.valor() : ''); } catch (x) { console.error(x); aviso('No se pudo guardar'); }
+      });
+      pintar();
+    },
+  });
+}
+
+/* ---------- ¿Cambió el precio de siempre? ---------- */
+// "No, fue por esos días": se vuelve a preguntar recién con tres viajes nuevos
+const CLAVE_NO = 'rutas-precio-no';
+const respuestasNo = () => { try { return JSON.parse(localStorage.getItem(CLAVE_NO)) || {}; } catch { return {}; } };
+const preciosPorConfirmar = rutas => {
+  const no = respuestasNo();
+  return rutas.map(r => ({ r, p: precioNuevo(r, estado.transacciones) })).filter(x => x.p && !x.p.ids.includes(no[x.r.id]));
+};
+const htmlPrecios = xs => xs.map(({ r, p }) => `
+  <section class="card rt-subio"><p class="t">${MEDIOS[r.medio].emoji} ${esc(nombre(r))}</p>
+    <div class="aviso warn"><strong>Tus 3 últimos viajes costaron ${soles(p.cent)}.</strong> ¿Ese es el nuevo precio de siempre?</div>
+    <button type="button" class="btn btn-primario btn-bloque" data-precio-si="${esc(r.id)}">Sí, cambiar a ${soles(p.cent)}</button>
+    <button type="button" class="btn btn-borde btn-bloque" data-precio-no="${esc(r.id)}">No, fue por esos días</button></section>`).join('');
+const rangoPagado = movs => {
+  const xs = movs.map(t => t.monto_cent), a = Math.min(...xs), b = Math.max(...xs);
+  return a === b ? '' : ` · entre ${soles(a)} y ${soles(b)}`;
+};
+
+/** Fila para anotar: el nombre anota con el precio de siempre; el precio deja cambiarlo. */
+const filaRapida = r => `
+  <div class="rt-fila rt-doble"><button type="button" class="rt-anota" data-anotar="${esc(r.id)}"><span class="emo" aria-hidden="true">${MEDIOS[r.medio].emoji}</span>
+      <span class="izq"><span class="t">${esc(nombre(r))}</span><span class="d">${MEDIOS[r.medio].nombre}${r.puntos.length > 2 ? ` · ${r.puntos.length - 1} tramos` : ''}</span></span></button>
+    <button type="button" class="rt-cambia" data-precio="${esc(r.id)}" aria-label="${soles(r.precio_cent)}. Escribir otro precio">${soles(r.precio_cent)}${icono.lapiz(14)}</button></div>`;
 
 /**
  * Lo primero al tocar +: qué día fue y tus rutas.
@@ -77,7 +144,8 @@ export function montarRapidas(caja, dia) {
       <div class="segmento rt-dias" role="radiogroup" aria-label="¿Qué día fue?">${op(hoy, 'Hoy')}${op(ayer, 'Ayer')}
         <label class="rt-otro${f !== hoy && f !== ayer ? ' si' : ''}">${f !== hoy && f !== ayer ? esc(fechaBoton(f)) : 'Otro día'}<input type="date" value="${f}" max="${hoy}" aria-label="Otro día" data-otro-dia /></label></div>
       <span class="etiqueta">Tus rutas</span>
-      ${xs.map(r => filaRuta(r, { attr: `data-anotar="${esc(r.id)}"` })).join('')}
+      ${xs.map(filaRapida).join('')}
+      <p class="mg-nota"><strong>Toca el nombre:</strong> se anota con el precio de siempre.<br><strong>Toca el precio:</strong> escribes cuánto pagaste esta vez.</p>
       <div class="rt-pie">${rutas.length > xs.length ? '<button type="button" class="btn btn-texto" data-todas-rutas>Ver todas</button>' : ''}<button type="button" class="btn btn-texto" data-crear-ruta>+ Crear ruta</button></div>`;
   };
   caja.addEventListener('change', e => { if (e.target.matches('[data-otro-dia]') && e.target.value) dia.poner(e.target.value); });
@@ -87,6 +155,10 @@ export function montarRapidas(caja, dia) {
     if (b.dataset.dia) dia.poner(b.dataset.dia);
     else if (b.hasAttribute('data-todas-rutas')) { todas = true; pintar(); }
     else if (b.hasAttribute('data-crear-ruta')) luego(() => abrirRuta());
+    else if (b.dataset.precio) {
+      const r = estado.rutas.find(x => x.id === b.dataset.precio), fecha = dia.leer();
+      if (r) luego(() => abrirPrecio(r, fecha));
+    }
     else if (b.dataset.anotar) {
       const r = estado.rutas.find(x => x.id === b.dataset.anotar), fecha = dia.leer();
       if (!r || hecho) return;
@@ -169,12 +241,13 @@ export function vistaRutas(cont) {
         <section class="card rt-total"><p class="meta">Pasajes de ${esc(mes)}</p><p class="cifra">${soles(r.total)}</p><p class="meta">${unidades(r.viajes, 'viaje', 'viajes')} · ${soles(Math.round(r.total / r.viajes))} cada uno</p></section>
         <section class="card mg-rank"><div class="mg-rank-tit"><strong>En qué viajas</strong></div>${ranking(r.medios, m => MEDIOS[m.medio].emoji, m => MEDIOS[m.medio].nombre, m => unidades(m.viajes, 'viaje', 'viajes'))}</section>
         <section class="card mg-rank"><div class="mg-rank-tit"><strong>Tus rutas</strong></div>${ranking(r.rutas, x => MEDIOS[x.medio].emoji, nombre,
-          x => x.puntos.length > 2 ? `${unidades(x.veces, 'vez', 'veces')} · ${x.puntos.length - 1} tramos` : unidades(x.viajes, 'viaje', 'viajes'), x => `data-clave="${esc(x.clave)}"`)}</section>
+          x => x.puntos.length > 2 ? `${unidades(x.veces, 'vez', 'veces')} · ${x.puntos.length - 1} tramos` : `${unidades(x.viajes, 'viaje', 'viajes')}${rangoPagado(x.movs)}`, x => `data-clave="${esc(x.clave)}"`)}</section>
         ${ahorro ? `<div class="aviso bien"><strong>${textoAhorro(ahorro, esc(mes))}</strong></div>` : ''}`
       : `<div class="card vacio"><span class="rt-grande" aria-hidden="true">🛺</span><h3>Sin viajes en ${esc(mes)}</h3><p>${rutas.length ? 'Toca + y elige una ruta para anotar un viaje.' : 'Guarda tus viajes de siempre y anótalos con un toque, aunque sea en la noche.'}</p></div>`}
       ${sin ? `<p class="mg-nota">${unidades(sin, 'pasaje', 'pasajes')} de ${esc(mes)} sin ruta: no ${sin === 1 ? 'suma' : 'suman'} aquí.</p>` : ''}
     </div>
     <div class="col-b mg">
+      ${htmlPrecios(preciosPorConfirmar(rutas))}
       ${rutas.length ? `<h2 class="sm-tit">RUTAS GUARDADAS</h2>${rutas.map(x => filaRuta(x, { attr: `data-ruta="${esc(x.id)}"` })).join('')}` : ''}
       <button type="button" class="btn ${rutas.length ? 'btn-borde' : 'btn-primario'} btn-bloque" data-nueva>+ Crear una ruta</button>
       ${lugares.length ? `<h2 class="sm-tit">TUS LUGARES</h2>
@@ -192,6 +265,21 @@ export function vistaRutas(cont) {
   cont.onclick = e => {
     const b = e.target.closest('button');
     if (!b || !cont.contains(b)) return;
+    const conPrecio = b.dataset.precioSi || b.dataset.precioNo;
+    if (conPrecio) {
+      const ruta = estado.rutas.find(x => x.id === conPrecio), p = ruta && precioNuevo(ruta, estado.transacciones);
+      if (!p) return;
+      b.disabled = true;
+      if (b.dataset.precioSi) {
+        guardarJuntos([{ tabla: 'rutas', datos: { id: ruta.id, precio_cent: p.cent } }])
+          .then(() => aviso(`Desde ahora, ${soles(p.cent)}`, { accion: 'Deshacer', ms: 8000, alAccion: () => guardarJuntos([{ tabla: 'rutas', datos: { id: ruta.id, precio_cent: ruta.precio_cent } }]) }))
+          .catch(x => { console.error(x); aviso('No se pudo guardar'); b.disabled = false; });
+      } else {
+        try { localStorage.setItem(CLAVE_NO, JSON.stringify({ ...respuestasNo(), [ruta.id]: p.ultimo })); } catch { /* sin espacio: se volverá a preguntar */ }
+        vistaRutas(cont);
+      }
+      return;
+    }
     if (b.hasAttribute('data-nueva')) abrirRuta();
     else if (b.dataset.ruta) abrirRuta(estado.rutas.find(x => x.id === b.dataset.ruta));
     else if (b.dataset.lugar) abrirLugar({ lugar: estado.lugares.find(x => x.id === b.dataset.lugar) });
